@@ -68,12 +68,13 @@ __pycache__/
 /state.json.bak-*
 /cache.json
 
-# ---------- 文档目录里的影像与压缩包 ----------
-# 截图和分享包是验证材料，体积大、历史价值低。
-# 以后要留关键截图，放进 VidSlim_devdocs/screenshots/ 并在此处放开。
-/VidSlim_devdocs/*.png
-/VidSlim_devdocs/*.zip
-/VidSlim_devdocs/*.log
+# ---------- docs/ 里只留 Markdown ----------
+# 开发记录、方案文档进库；截图和分享包体积大、历史价值低。
+# 以后要留关键截图，放进 docs/screenshots/ 并在下面放开对应规则。
+/docs/**/*.png
+/docs/**/*.jpg
+/docs/**/*.zip
+# !/docs/screenshots/
 
 # ---------- 用户层面的东西（随包分发，不是开发资料）----------
 # 2026-12-05 用户定原则：仓库只放"对开发有用"的，
