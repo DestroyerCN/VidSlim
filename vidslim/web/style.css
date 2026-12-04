@@ -1,0 +1,1013 @@
+/* ============ 设计变量 ============ */
+:root{
+  --bg:#141518;
+  --window:#1b1d22;
+  --sidebar:#181a1f;
+  --panel:#22242b;
+  --card:#282b33;
+  --card-2:#2f323b;
+  --border:#363a43;
+  --border-soft:#2c2f37;
+  --text:#e9ebef;
+  --text-2:#a6acb6;
+  --text-3:#737984;
+  --accent:#2f7cf6;
+  --accent-hover:#4a8df8;
+  --accent-soft:rgba(47,124,246,.16);
+  --ok:#34c77b;
+  --warn:#f5a623;
+  --err:#ef5b5b;
+  --skip:#8a8f98;
+  --radius:8px;
+  --radius-sm:6px;
+  --shadow:0 18px 50px rgba(0,0,0,.55);
+  /* 内容区四周的统一边距。左右下三边必须一致 */
+  --gutter:22px;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+html,body{
+  margin:0;padding:0;height:100%;overflow:hidden;
+}
+/* 应用里 body 就是窗口本体，不能再留演示用的外边距/圆角/阴影：
+   那些是"把界面当卡片摆在页面上"的样式，放进真窗口就成了外面一圈深色边。 */
+body{
+  font-family:"Noto Sans SC","Microsoft YaHei",-apple-system,"Segoe UI",Roboto,sans-serif;
+  background:var(--bg);color:var(--text);
+  -webkit-font-smoothing:antialiased;
+}
+.desktop{
+  width:100%;height:100%;
+  background:var(--bg);overflow:hidden;
+  display:flex;flex-direction:column;
+}
+
+/* ============ 顶部标题栏 ============ */
+.titlebar{
+  height:35px;flex:none;display:flex;align-items:center;gap:7px;
+  padding:0 6px 0 12px;background:var(--window);
+  border-bottom:1px solid var(--border-soft);
+  /* 拖动由 JS 实现（app.js 的 bindTitlebarDrag）：按下记原点，
+     移动算位移。pywebview 的 drag-region 会先归位再跟手，拖起来跳一下 */
+  user-select:none;
+}
+.titlebar .tb-ico{width:15px;height:15px;flex:none;display:block}
+.titlebar .tb-name{font-size:12px;font-weight:600;color:var(--text-2)}
+/* ===== 统一图标：线性描边，尺寸靠 font-size 无关的显式宽高控制 ===== */
+.i{
+  width:18px;height:18px;flex:none;
+  fill:none;stroke:currentColor;stroke-width:1.75;
+  stroke-linecap:round;stroke-linejoin:round;
+}
+.i-sm{width:15px;height:15px;stroke-width:1.7}
+.i-xs{width:13px;height:13px;stroke-width:1.8}
+
+/* 品牌图标（SVG，图形自带圆角底，不要再加 border-radius） */
+/* 高度与右侧三行文字等高（实测 47.4px），视觉上成为一个整体 */
+.brand-ico{width:48px;height:48px;flex:none;display:block}
+.tb-spacer{flex:1}
+.win-btns{display:flex;gap:4px}
+.win-btns button{width:29px;height:26px;border:none;background:transparent;color:var(--text-2);border-radius:6px;cursor:pointer;font-size:13px}
+.win-btns button:hover{background:var(--card-2);color:var(--text)}
+.win-btns .close:hover{background:var(--err);color:#fff}
+
+/* ============ 主体：侧边栏 + 内容 ============ */
+.body{flex:1;display:flex;min-height:0}
+
+/* ----- 侧边栏 ----- */
+.sidebar{
+  width:208px;flex:none;background:var(--sidebar);border-right:1px solid var(--border-soft);
+  padding:14px 10px;display:flex;flex-direction:column;gap:4px;
+}
+/* 品牌区：高度写死。
+   英文副标题较长时会折成两行，把整个区块撑高、下面的导航整体下移
+   （用户反馈）。固定高度 + 每行都单行省略，换哪种语言都不会动布局。 */
+.side-brand{
+  display:flex;align-items:center;gap:11px;
+  padding:2px 10px 18px;height:86px;flex:none;
+}
+.side-brand .brand-ico{width:40px;height:40px;flex:none}
+.side-brand .brand-text{display:flex;flex-direction:column;gap:1px;min-width:0;flex:1}
+.side-brand .name,
+.side-brand .tag,
+.side-brand .ver{
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.side-brand .name{font-size:14px;font-weight:700;color:var(--text);line-height:1.25}
+.side-brand .tag{font-size:11px;color:var(--text-2);line-height:1.3}
+.side-brand .ver{font-size:10.5px;color:var(--text-3);line-height:1.3}
+.nav-item{
+  display:flex;align-items:center;gap:11px;padding:10px 12px;border-radius:8px;
+  font-size:13.5px;color:var(--text-2);cursor:pointer;border:1px solid transparent;
+}
+.nav-item .ico{width:18px;text-align:center;font-size:15px}
+.nav-item:hover{background:var(--card);color:var(--text)}
+.nav-item.active{background:var(--accent-soft);color:var(--accent);font-weight:600}
+.nav-item .count{margin-left:auto;font-size:11px;background:var(--card-2);color:var(--text-2);border-radius:10px;padding:1px 7px}
+.nav-item.active .count{background:rgba(47,124,246,.25);color:var(--accent)}
+.nav-item .count.err{background:rgba(239,91,91,.18);color:var(--err)}
+.side-sep{height:1px;background:var(--border-soft);margin:10px 8px}
+.side-foot{margin-top:auto;padding:10px;display:flex;flex-direction:column;gap:6px;font-size:11.5px;color:var(--text-3)}
+.side-foot .row{display:flex;align-items:center;gap:8px}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--ok);flex:none}
+.dot.warn{background:var(--warn)}
+
+/* ----- 内容区 ----- */
+/* 内容区设最小宽度：窗口再窄也不把表格挤变形。
+   配合 window.MIN_WINDOW_W，多出来的部分交给表格自己横向滚动。
+   720 = 880 窗口宽 - 200 侧栏 - 边距 */
+.content{flex:1;min-width:720px;display:flex;flex-direction:column;background:var(--bg)}
+.view{display:none;flex:1;flex-direction:column;min-height:0}
+.view.active{display:flex}
+
+.view-head{
+  display:flex;align-items:center;gap:12px;padding:16px var(--gutter) 13px;
+}
+.view-head h2{font-size:17px;font-weight:700}
+/* 副标题：窄窗口下必须单行省略。
+   它是 flex 容器（里面可能放图标），文字会被当成弹性项压窄并逐字换行，
+   实测 880px 时变成"添加视频文件/夹，开始批量压/缩"三行，很难看。 */
+.view-head .sub{
+  font-size:12.5px;color:var(--text-3);display:flex;align-items:center;gap:8px;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  min-width:0;
+}
+/* 标题块本身也要能收缩，否则 ellipsis 不生效 */
+.view-head > div:first-child{min-width:0;flex:0 1 auto}
+.view-head .sub .vsep{width:1px;height:11px;background:var(--border);flex:none}
+.view-head .spacer{flex:1}
+
+/* ============ 按钮 ============ */
+.btn{
+  height:34px;padding:0 14px;border-radius:var(--radius-sm);border:1px solid var(--border);
+  background:var(--card);color:var(--text);font-size:13px;cursor:pointer;
+  display:inline-flex;align-items:center;gap:7px;white-space:nowrap;transition:background .15s,border-color .15s,color .15s;
+}
+.btn:hover{background:var(--card-2);border-color:#444853}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600;padding:0 20px}
+.btn.primary:hover{background:var(--accent-hover);border-color:var(--accent-hover)}
+.btn.ghost{background:transparent}
+.btn.danger-soft{color:var(--err)}
+.btn:disabled{opacity:.42;cursor:not-allowed}
+.btn.sm{height:28px;padding:0 10px;font-size:12px}
+.btn-group{display:flex;gap:8px;align-items:center}
+.view-head .sep-v{width:1px;height:20px;background:var(--border-soft);margin:0 4px}
+
+/* ============ 表格 ============ */
+/* 左右下三边距一律 22px：下边原来 12px，视觉上贴得太紧，
+   和大左距不对称。改成一个变量方便以后统一调 */
+.table-wrap{flex:1 1 auto;min-height:0;margin:0 var(--gutter) var(--gutter);border:1px solid var(--border-soft);border-radius:var(--radius);overflow:auto;background:var(--panel)}
+table{width:100%;border-collapse:collapse;font-size:13px}
+/* 队列表格用固定布局：列宽严格按 th 上的 width 分配，
+   否则内容撑开会让整张表超出容器、出现横向滚动条（踩过） */
+#table-wrap table,#draft-wrap table{table-layout:fixed}
+#table-wrap td,#draft-wrap td{overflow:hidden}
+thead th{text-align:left;color:var(--text-3);font-weight:500;font-size:12px;padding:10px 12px;border-bottom:1px solid var(--border-soft);background:var(--window);position:sticky;top:0;z-index:2}
+tbody td{padding:11px 12px;border-bottom:1px solid var(--border-soft);color:var(--text-2)}
+/* 这条只清"普通表格"的最后一行（例如报告表），
+   列表区（虚线容器）用下面的规则自己控制 */
+tbody tr:last-child td{border-bottom:none}
+tbody tr.row:hover{background:var(--card)}
+tbody tr.path-row{background:var(--window)}
+tbody tr.path-row:hover{background:#20232a}
+/* 路径列的对齐尺寸集中在这里 —— 路径行和子行的文字必须落在同一条竖线上。
+   改任一尺寸只改这几个变量，别在别处另写死数字。 */
+:root{
+  --path-gap:7px;          /* 路径行图标之间的间距 */
+  --caret-w:14px;          /* 展开三角占位（收起时也占，文字不左右跳） */
+  --folder-w:15px;         /* 路径行文件夹图标宽 */
+  --sub-ico-w:26px;        /* 子行文件图标块宽 */
+  --sub-gap:10px;          /* 子行图标与文件名的间距 */
+  /* 文字相对 td 左边缘的偏移：路径行 = 三角 + 间距 + 文件夹 + 间距 */
+  --path-text-x:calc(var(--caret-w) + var(--path-gap) + var(--folder-w) + var(--path-gap));
+}
+.path-name{display:flex;align-items:center;gap:var(--path-gap);color:var(--text);font-weight:600}
+.file-name{display:flex;align-items:center;gap:var(--sub-gap)}
+.file-ico{width:26px;height:26px;border-radius:6px;background:var(--card-2);display:flex;align-items:center;justify-content:center;color:var(--text-3);flex:none}
+.file-ico svg{width:14px;height:14px}
+/* 子行要把文字对到路径文字的位置上：
+   padding 要等于「路径行 tp 的 padding + 路径文字偏移」，再减去子行自己的图标块宽和间距 */
+.sub-row td:nth-child(2){padding-left:calc(12px + var(--path-text-x) - var(--sub-ico-w) - var(--sub-gap))}
+tr.sub-row.collapsed{display:none}
+.caret{width:var(--caret-w);flex:none;color:var(--text-3);cursor:pointer;user-select:none;display:inline-flex;align-items:center;justify-content:center}
+.cb{width:15px;height:15px;accent-color:var(--accent);cursor:pointer}
+/* 状态徽章：统一等宽。文字 2~3 字（失败/未处理/已跳过）都能对齐，
+   同行并排时右边缘不会参差不齐。 */
+.badge{display:inline-flex;align-items:center;justify-content:center;gap:5px;
+  font-size:12px;padding:3px 9px;border-radius:20px;font-weight:500;
+  min-width:62px;white-space:nowrap}
+/* 未处理：中性灰，无底色强调 —— 它是最"无信息量"的状态 */
+.badge.pending{background:rgba(138,143,152,.14);color:var(--text-2)}
+/* 已跳过：加深一档的灰 + 更暗的底，与未处理拉开差异，且暗示"不会处理" */
+.badge.skip{background:rgba(138,143,152,.07);color:var(--text-3);border:1px solid var(--border-soft)}
+.badge.ok{background:rgba(52,199,123,.15);color:var(--ok)}
+.badge.err{background:rgba(239,91,91,.15);color:var(--err)}
+/* 处理中：蓝色 + 呼吸圆点。圆点用绝对定位，不占布局宽度 ——
+   否则会比其他徽章宽 2px，一列看下来边缘不齐。 */
+.badge.run{background:rgba(47,124,246,.16);color:var(--accent);position:relative}
+.badge.run::before{content:"";position:absolute;left:-9px;top:50%;width:5px;height:5px;
+  margin-top:-2.5px;border-radius:50%;background:var(--accent);
+  animation:pulse 1.1s ease-in-out infinite}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.25}}
+.row-ops{display:flex;gap:6px;justify-content:flex-end}
+.icon-btn{width:26px;height:26px;border-radius:6px;border:none;background:transparent;color:var(--text-3);cursor:pointer;display:flex;align-items:center;justify-content:center}
+.icon-btn:hover{background:var(--card-2);color:var(--text)}
+
+/* ============ 任务统计条（表格上方，两行） ============ */
+.task-strip{
+  display:flex;flex-direction:column;gap:8px;padding:10px 14px;flex:none;
+  margin:0 22px 12px;border:1px solid var(--border-soft);border-radius:var(--radius);
+  font-size:12.5px;color:var(--text-2);background:#1f2127;
+}
+/* 第一行：七项统计 */
+.strip-row1{display:flex;align-items:center;gap:16px;flex-wrap:wrap;row-gap:6px}
+.strip-row1 .spacer{flex:1}
+.task-strip b{color:var(--text);font-weight:600}
+.task-strip .sep-v{width:1px;height:13px;background:var(--border-soft);flex:none}
+/* 第二行：进度条占满剩余宽度，百分比文字靠右 */
+.strip-row2{display:flex;align-items:center;gap:12px}
+.strip-row2 .bar{flex:1;height:6px;border-radius:3px;background:var(--card-2);overflow:hidden;min-width:80px}
+.strip-row2 .bar>i{display:block;height:100%;width:15%;background:var(--accent);border-radius:3px;transition:width .2s}
+/* 百分比拆成四段固定宽度控件，每段居中：
+   完成数 / 总数 / 百分数 / % 号。任何一段变宽都不会挤动别的段。 */
+.strip-row2 .pct{flex:none;display:flex;align-items:center;gap:1px;font-size:12px;
+  font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--text-3)}
+.strip-row2 .pct .done,
+.strip-row2 .pct .total,
+.strip-row2 .pct .num{text-align:center}
+.strip-row2 .pct .done,
+.strip-row2 .pct .total{color:var(--text);font-weight:600}
+/* 各段宽度按实测定；段间靠 gap 拉开，不再靠固定宽度硬挤 */
+.strip-row2 .pct .done,
+.strip-row2 .pct .total{width:20px}
+.strip-row2 .pct .slash{width:7px;text-align:center;flex:none}
+/* 百分比前留一道空隙，否则 "14 14%" 会粘成一片 */
+.strip-row2 .pct .num{width:24px;text-align:right;margin-left:6px}
+.strip-row2 .pct .sign{width:12px;text-align:left;flex:none}
+
+/* ============ 全局固定栏（所有页面常驻） ============ */
+/* 底栏：左右内距和内容区一致（--gutter），元素才和上方表格对齐 */
+.global-bar{
+  display:flex;align-items:center;gap:16px;flex:none;
+  padding:0 var(--gutter);height:34px;
+  border-top:1px solid var(--border-soft);font-size:12px;color:var(--text-3);
+  background:var(--window);
+}
+.global-bar .spacer{flex:1}
+.hw-group{display:flex;align-items:center;gap:18px}
+.hw-item{display:flex;align-items:center;gap:6px}
+.hw-item b{color:var(--text-2);font-weight:600;font-variant-numeric:tabular-nums}
+.opt-check{display:flex;align-items:center;gap:7px;cursor:pointer;color:var(--text-2)}
+.cb-circle{
+  appearance:none;-webkit-appearance:none;width:16px;height:16px;border-radius:50%;
+  border:1.5px solid var(--border);background:var(--card);cursor:pointer;position:relative;flex:none;
+}
+.cb-circle:hover{border-color:#444853}
+.cb-circle:checked{background:var(--accent);border-color:var(--accent)}
+.cb-circle:checked::after{content:"";position:absolute;inset:4px;border-radius:50%;background:#fff}
+
+/* ============ 空状态 ============ */
+/* 空状态虚线框：左右下三边和表格容器用同一个 --gutter，
+   否者虚线框比上面的表格宽出一截，边缘对不上 */
+.empty{
+  margin:0 var(--gutter) var(--gutter);
+  border:1.5px dashed var(--border);border-radius:var(--radius);
+  padding:46px 20px;text-align:center;color:var(--text-2);
+  flex:1;display:flex;flex-direction:column;justify-content:center;align-items:center;
+}
+/* 空状态三段的间距：图标 → 标题 → 提示行。
+   原来是图标 margin-bottom 0、标题 margin-bottom 6px，
+   图标和标题贴在一起、两行文字却被 line-height 拉开（用户反馈）。
+   改成明确的 16px / 8px 两档。 */
+.empty .drop{
+  margin:0 auto 16px;width:96px;height:96px;border-radius:16px;
+  background:var(--card);display:flex;align-items:center;justify-content:center;
+  color:var(--text-3);
+}
+.empty .big{font-size:15px;color:var(--text);margin:0 0 8px}
+
+/* ============ 右键菜单 ============ */
+.ctx-menu{position:fixed;z-index:60;min-width:196px;padding:6px;background:#2b2e36;border:1px solid var(--border);border-radius:10px;box-shadow:var(--shadow);display:none}
+.ctx-menu .item{padding:8px 12px;border-radius:6px;font-size:13px;color:var(--text);display:flex;align-items:center;gap:9px;cursor:pointer}
+.ctx-menu .item .i{color:var(--text-3)}
+.ctx-menu .item.danger .i{color:var(--err)}
+.ctx-menu .item:hover{background:var(--card-2)}
+.ctx-menu .item.active{background:var(--accent-soft);color:var(--accent)}
+.ctx-menu .item.danger{color:var(--err)}
+.ctx-menu .sep{height:1px;background:var(--border-soft);margin:6px 4px}
+
+/* ============ 规则视图：双栏 ============ */
+.rules-body{flex:1;display:flex;min-height:0;margin:0 22px 16px;border:1px solid var(--border-soft);border-radius:var(--radius);overflow:hidden;background:var(--panel)}
+/* 198 是实测下来的舒服值：再宽右边内容区就窄，再窄规则名会折。
+   左右 padding 收到 10，给底部三个按钮留出铺满的空间 */
+.rule-pane{width:198px;flex:none;border-right:1px solid var(--border-soft);padding:14px 10px;display:flex;flex-direction:column;gap:8px}
+/* 规则名限一行，超出的用 … 截断。名字在数据层已限 12 全角字符，
+   这里再限一次是为了中文之外的语言（英文 24 字符会顶出去）。
+   max-width 按 8 个全角字算：13px 字号下一个全角约 13px。 */
+/* 内边距收到 10，给名字多留点；名字用 flex 让位，不写死像素 */
+.rule-item{padding:11px 10px;border:1px solid var(--border-soft);border-radius:8px;cursor:pointer;font-size:13px;color:var(--text-2);display:flex;align-items:center;gap:8px;min-width:0}
+.rule-item > .rule-name-txt{flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rule-item.active{border-color:var(--accent);background:var(--accent-soft);color:var(--text)}
+.rule-item .tag{margin-left:auto;font-size:10.5px;color:var(--text-3);border:1px solid var(--border);border-radius:9px;padding:1px 6px}
+.rule-item.active .tag{color:var(--accent);border-color:rgba(47,124,246,.4)}
+/* 正在被处理的规则：整条锁死，用橙字提示不能改 */
+.rule-item.locked{opacity:.62;cursor:default}
+.rule-item .tag.lock{color:var(--warn,#e0a33a);border-color:rgba(224,163,58,.45)}
+/* 列表自己滚动，按钮和计数钉在底部 —— 列表项增删不会推动按钮 */
+/* flex:1 1 0 而不是 auto：auto 会按内容撑开，在没有剩余空间时
+   高度可能算成 0，列表就"看不见"（内容其实在 DOM 里）。
+   align-content:flex-start 防止项少时被拉伸。 */
+.rule-list{
+  flex:1 1 0;min-height:0;overflow-y:auto;overflow-x:hidden;
+  display:flex;flex-direction:column;gap:8px;align-content:flex-start;
+}
+.rule-foot{flex:none;padding-top:8px;border-top:1px solid var(--border-soft)}
+/* 三个按钮等分铺满整行，别在右边空一块 */
+.rule-pane .rule-actions{display:flex;gap:6px}
+.rule-pane .rule-actions .btn{
+  flex:1 1 0;min-width:0;padding:0 4px;justify-content:center;
+}
+.rule-count{font-size:12px;color:var(--text-3);padding:6px 2px 0}
+/* 底部留 120px：最后一项的下拉翻上去时要放得下，
+   否则菜单会顶到容器边缘被裁（踩过） */
+.rule-content{flex:1;padding:16px var(--gutter) 120px;overflow:auto}
+
+/* ============ 设置视图 ============
+   所有设置在同一页滚动显示，左侧只是**快速跳转**（锚点导航），
+   不是切页。滚动时左侧高亮会自动跟随当前看到的分组。 */
+.settings-body{flex:1;display:flex;min-height:0;margin:0 22px 16px;border:1px solid var(--border-soft);border-radius:var(--radius);overflow:hidden;background:var(--panel)}
+.settings-nav{width:180px;flex:none;border-right:1px solid var(--border-soft);padding:12px 10px;display:flex;flex-direction:column;gap:4px;
+  overflow:auto;position:relative}
+.settings-nav .n-item{display:flex;align-items:center;gap:9px;padding:9px 12px;border-radius:8px;font-size:13px;color:var(--text-2);cursor:pointer;
+  transition:background .15s,color .15s}
+.settings-nav .n-item:hover{background:var(--card);color:var(--text)}
+.settings-nav .n-item.active{background:var(--accent-soft);color:var(--accent);font-weight:600}
+.settings-content{flex:1;padding:16px var(--gutter) var(--gutter);overflow:auto;scroll-behavior:smooth}
+/* 每个分组的小标题：跳转时会被滚到顶部，留出上边距 */
+.set-sec{margin-bottom:22px;scroll-margin-top:8px}
+.set-sec>.sec-title{font-size:14px;font-weight:700;color:var(--text);margin-bottom:12px;
+  display:flex;align-items:center;gap:8px;padding-bottom:8px;border-bottom:1px solid var(--border-soft)}
+.set-sec>.sec-title .badge-mini{font-size:10.5px;font-weight:500;color:var(--text-3);
+  border:1px solid var(--border);border-radius:9px;padding:1px 7px}
+
+/* ============ 分组卡片 / 表单 ============ */
+.group-card{background:var(--panel);border:1px solid var(--border-soft);border-radius:var(--radius);padding:16px 18px;margin-bottom:16px}
+.group-card h3{font-size:13.5px;font-weight:600;margin-bottom:14px;display:flex;align-items:center;gap:8px}
+.group-card h3::before{content:"";width:3px;height:14px;border-radius:2px;background:var(--accent)}
+.form-row{display:grid;grid-template-columns:170px 1fr;gap:14px;align-items:center;padding:9px 0}
+.form-row .label{font-size:13px;color:var(--text-2)}
+.form-row .hint{font-size:11.5px;color:var(--text-3);margin-top:4px;grid-column:2}
+.form-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px 22px}
+.select{position:relative}
+.select-box{height:36px;border:1px solid var(--border);background:var(--card);border-radius:var(--radius-sm);display:flex;align-items:center;justify-content:space-between;padding:0 12px;cursor:pointer;font-size:13px}
+.select-box:hover{border-color:#444853}
+.select-box.sm{height:28px;padding:0 9px;font-size:12px;min-width:118px}
+/* 主界面表格里的规则下拉：空间比规则页更小，只给 6 个全角字宽。
+   下拉菜单自己可以宽一点，但选项名同样单行截断。 */
+.rule-select .select-box > span{max-width:78px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rule-select .select-menu{min-width:118px;max-width:150px}
+.select-box .chev{color:var(--text-3);font-size:10px;transition:transform .15s;flex:none;margin-left:6px}
+.select.open .chev{transform:rotate(180deg)}
+/* 下拉菜单用 fixed 定位、坐标由 JS 算（见 app.js 的 openSelect）。
+   原因：菜单原来 absolute 定位在 .select 里，而表格单元格是
+   overflow:hidden、表格容器是 overflow:auto —— 两层都会把它裁掉，
+   在列表里点开只能看到一窄条（用户反馈）。
+   fixed 相对视口定位，不受任何祖先的 overflow 影响。 */
+.select-menu{
+  position:fixed;left:0;top:0;z-index:300;
+  min-width:118px;background:#2b2e36;border:1px solid var(--border);
+  border-radius:8px;padding:5px;box-shadow:var(--shadow);display:none;
+}
+/* 菜单被移到 body 下（见 app.js 的 adoptMenu），用独立类控制显隐 */
+.select-menu.is-open{display:block;max-height:260px;overflow-y:auto}
+.select-menu .opt{padding:8px 10px;border-radius:6px;font-size:13px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.select-menu .opt:hover{background:var(--card-2)}
+.select-menu .opt.active{color:var(--accent)}
+.seg{display:inline-flex;background:var(--card);border:1px solid var(--border);border-radius:8px;padding:3px;gap:3px}
+.seg button{border:none;background:transparent;color:var(--text-2);padding:6px 16px;border-radius:6px;font-size:13px;cursor:pointer}
+.seg button.active{background:var(--accent);color:#fff;font-weight:600}
+.input{height:36px;border:1px solid var(--border);background:var(--card);border-radius:var(--radius-sm);padding:0 12px;font-size:13px;color:var(--text);width:100%}
+.input:focus{outline:none;border-color:var(--accent)}
+.swatches{display:flex;gap:10px;align-items:center}
+.swatch{width:26px;height:26px;border-radius:8px;cursor:pointer;border:2px solid transparent}
+.swatch.active{border-color:#fff}
+.check-row{display:flex;align-items:center;gap:12px;padding:12px 4px;border-bottom:1px solid var(--border-soft);cursor:pointer}
+.check-row:last-child{border-bottom:none}
+.check-row .meta{flex:1;font-size:13px}
+.check-row .count{color:var(--text-3);font-size:12.5px}
+/* 勾选行里的补充说明（第二行小字） */
+.check-row .meta .sub-hint{display:block;margin-top:3px;font-size:11.5px;color:var(--text-3);font-weight:400}
+/* 数据清理底部：提示 + 清理按钮 */
+.clean-foot{display:flex;align-items:center;gap:12px;margin-top:10px}
+.clean-foot .spacer{flex:1}
+.notice{display:flex;gap:10px;padding:12px 14px;border-radius:var(--radius);font-size:12.5px;background:var(--accent-soft);color:var(--text-2);margin-bottom:16px;line-height:1.6}
+.empty-tip{color:var(--text-3);font-size:12.5px;padding:10px 4px}
+.disabled-row{opacity:.45;pointer-events:none}
+.unsupported{font-size:11px;color:var(--text-3);border:1px solid var(--border);border-radius:10px;padding:1px 7px;margin-left:8px}
+
+/* ============ 报告视图 ============ */
+.summary-cards{display:flex;align-items:center;gap:22px;margin:0 22px 14px;padding:10px 16px;
+  background:var(--panel);border:1px solid var(--border-soft);border-radius:var(--radius);
+  font-size:12.5px;color:var(--text-2);flex-wrap:wrap}
+.sum-item{display:flex;align-items:baseline;gap:6px}
+.sum-item .num{font-size:15px;font-weight:700;color:var(--text);font-variant-numeric:tabular-nums}
+.sum-item .lbl{font-size:12px;color:var(--text-3)}
+.sum-item.ok .num{color:var(--ok)} .sum-item.skip .num{color:var(--skip)} .sum-item.err .num{color:var(--err)}
+.sum-vsep{width:1px;height:14px;background:var(--border-soft)}
+
+/* ===== 报告列表（点侧边栏直接进入时显示） ===== */
+.rlist{flex:1;margin:0 22px 16px;overflow:auto;border:1px solid var(--border-soft);border-radius:var(--radius);background:var(--panel)}
+.rlist .rrow{display:flex;align-items:center;gap:14px;padding:13px 16px;border-bottom:1px solid var(--border-soft);cursor:pointer}
+.rlist .rrow:last-child{border-bottom:none}
+.rlist .rrow:hover{background:var(--card)}
+.rlist .rpath{flex:1;min-width:0;color:var(--text);font-weight:600;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rlist .rmeta{font-size:12px;color:var(--text-3);font-variant-numeric:tabular-nums;flex:none}
+.rlist .rmeta b{color:var(--text-2);font-weight:600}
+.rlist .rarrow{color:var(--text-3);font-size:12px;flex:none}
+.report-list{flex:1;margin:0 22px 16px;overflow:auto;border:1px solid var(--border-soft);border-radius:var(--radius);background:var(--panel)}
+.report-warn{display:flex;gap:10px;align-items:center;margin:0 22px 16px;padding:12px 14px;border-radius:var(--radius);background:rgba(245,166,35,.12);color:var(--warn);font-size:13px;line-height:1.6}
+.report-warn .i{flex:none}
+.metrics{margin:0 22px 16px;border:1px solid var(--border-soft);border-radius:var(--radius);background:var(--panel);padding:14px 16px}
+.metrics h4{font-size:12.5px;font-weight:600;color:var(--text-2);margin-bottom:10px}
+.metric-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px 20px;font-size:12.5px;color:var(--text-2)}
+.metric-grid .k{color:var(--text-3);font-size:11.5px}
+.metric-grid .v{font-variant-numeric:tabular-nums}
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-thumb{background:#3a3e47;border-radius:6px;border:2px solid var(--window)}
+
+/* ============ 编码格式选择 ============ */
+/* 三个按钮尺寸完全一致 —— 状态不写在按钮里，否则"推荐"两字会把
+   AV1 撑宽，三个按钮参差不齐。 */
+/* 三格等宽，但整组不铺满一行：宽度按最长项（H.264）定，
+   靠左排列。铺满一整行会让三个按钮大得离谱，看着像三个大色块。 */
+.enc-seg{
+  display:inline-grid;grid-auto-flow:column;grid-auto-columns:minmax(76px,auto);
+  gap:0;
+  border:1px solid var(--border);border-radius:var(--radius);
+  background:var(--card);padding:3px;
+}
+.enc-seg button{
+  height:30px;padding:0 20px;border:none;background:transparent;color:var(--text-2);
+  font-size:13px;font-weight:500;border-radius:var(--radius-sm);
+  cursor:pointer;transition:background .12s,color .12s;
+  display:flex;align-items:center;justify-content:center;
+  white-space:nowrap;
+}
+.enc-seg button:hover:not(:disabled):not(.active){
+  background:var(--card-2);color:var(--text);
+}
+/* 选中态：支持时蓝色，点到了不支持的格式则变红（可以点，但不给保存） */
+.enc-seg button.active{
+  background:var(--accent);color:#fff;
+}
+.enc-seg button.active.unsupported{
+  background:var(--err);color:#fff;
+}
+
+/* 状态徽标 + 说明：徽标统一宽度，三态靠底色区分，文字居中 */
+.enc-desc{
+  display:flex;align-items:flex-start;gap:8px;
+  margin-top:11px;
+  font-size:11.5px;line-height:1.6;color:var(--text-3);
+}
+/* 徽标宽度随文字走，不再写死 48px。
+   英文 "Recommended" 比中文「推荐」宽得多，固定宽会溢出去压住右边的说明。
+   给一个最小宽度保持中文的视觉一致，超出就自然变宽。 */
+.enc-badge{
+  flex:none;min-width:48px;height:19px;margin-top:1px;padding:0 7px;
+  display:flex;align-items:center;justify-content:center;
+  font-size:10.5px;font-weight:600;border-radius:4px;
+  background:var(--card-2);color:var(--text-2);
+  white-space:nowrap;
+}
+.enc-badge.rec{background:rgba(47,124,246,.18);color:var(--accent)}
+.enc-badge.ok{background:var(--card-2);color:var(--text-2)}
+.enc-badge.bad{background:rgba(239,91,91,.16);color:var(--err)}
+/* 说明文字预留两行高度。
+   这段文案（"AV1 是同画质下体积最小的格式…"）在宽窗口是一行、
+   窄窗口变两行，一变就把下面的「编码方式」整体顶下去，
+   看着像界面在跳。
+   按两行占位后，一行时多出的空白无感，两行时刚好占满，
+   两种情况布局一致。
+   ⚠️ 单位必须跟着 line-height 走：这里是 1.6，两行 = 3.2em。
+   写成 2em 只有 23px，比两行实际需要的 36.8px 少，照样会顶开（踩过） */
+.enc-text{flex:1;min-width:0;min-height:3.2em}
+
+/* ============ 自定义画质值 ============ */
+/* 质量档位 + 质量值：固定两行（档位一行、质量值一行）。
+   为什么不是横排：英文 "High / Medium / Low / Custom" 四个按钮
+   在 1fr 内容区里放不下，最后那个会被挤没（踩过：Medium 不显示）。
+   纵排后每行各占满宽度，加哪种语言都不会挤。 */
+.quality-row{
+  display:flex;flex-direction:column;align-items:stretch;
+  gap:11px;
+}
+
+/* 四个档位等分整行。原来 inline-flex + padding 16px，
+   英文文案宽了就溢出；改 flex:1 后不管译文多长都四等分 */
+.quality-row .seg{display:flex;flex:none}
+.quality-row .seg button{
+  flex:1 1 0;min-width:0;padding:6px 4px;
+  text-align:center;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+
+.cq-input{
+  display:flex;align-items:center;gap:9px;
+  width:100%;min-width:0;flex-wrap:nowrap;
+}
+/* 滑条两端各留一点，别和"高画质 / 小体积"贴死 */
+.cq-input .cq-slider{flex:1 1 auto;min-width:90px;margin:0 4px}
+/* 标签、数字框、区间文字都保住自然宽度，只让滑条伸缩 */
+.cq-input .cq-label,
+.cq-input .cq-field,
+.cq-input .cq-range{flex:none}
+
+/* 非自定义档位：整行暗下去，滑条和数字框都不给动。
+   用 opacity 而不是 display:none —— 位置要留着，不能消失 */
+.cq-input.locked{opacity:.5}
+.cq-input.locked .cq-slider,
+.cq-input.locked .cq-field{cursor:not-allowed}
+.cq-input.locked .cq-field{background:var(--card-2);color:var(--text-2)}
+
+/* 两端含义：一左一右，位置由 JS 对齐到滑条两端（见 alignCqEnds）。
+   为什么不用 padding 硬算：左边「质量值」标签、右边数字框和区间文字的
+   宽度都随语言变，硬算一定对不齐。 */
+/* 两端含义直接排在滑条两侧，不再单独占一行
+   —— 原来放下面一行要用 JS 去对滑条位置，绕且容易错。
+   排进 flex 流里自然贴着滑条两端，不需要计算。 */
+.cq-end{
+  font-size:11px;color:var(--text-3);
+  white-space:nowrap;flex:none;
+}
+/* 锁定时两端文字一起暗（它们现在在 .cq-input 里面） */
+.cq-input.locked .cq-end{opacity:.6}
+.cq-input[hidden]{display:none}
+.cq-label{font-size:12px;color:var(--text-3);white-space:nowrap}
+.cq-field{
+  width:64px;height:30px;padding:0 8px;text-align:center;
+  font-size:13px;font-variant-numeric:tabular-nums;
+  white-space:nowrap;
+}
+/* 去掉数字框的上下箭头：空间太小，误触比方便多 */
+.cq-field::-webkit-outer-spin-button,
+.cq-field::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+.cq-range{font-size:11.5px;color:var(--text-3);white-space:nowrap}
+
+/* 滑条：轨道画三层 —— 暗（无效区）/亮（有效区）/再暗，
+   用 CSS 变量传各段百分比，由 JS 按当前编码器算好写上。 */
+.cq-slider{
+  -webkit-appearance:none;appearance:none;
+  width:180px;height:22px;background:transparent;cursor:pointer;
+}
+.cq-slider::-webkit-slider-runnable-track{
+  height:4px;border-radius:2px;
+  background:linear-gradient(90deg,
+    var(--card-2) 0%,
+    var(--card-2) var(--lo,0%),
+    var(--accent) var(--lo,0%),
+    var(--accent) var(--hi,100%),
+    var(--card-2) var(--hi,100%),
+    var(--card-2) 100%);
+}
+.cq-slider::-webkit-slider-thumb{
+  -webkit-appearance:none;appearance:none;
+  width:13px;height:13px;border-radius:50%;
+  background:#fff;border:2px solid var(--accent);
+  margin-top:-4.5px;
+  box-shadow:0 1px 3px rgba(0,0,0,.4);
+}
+.cq-slider:active::-webkit-slider-thumb{
+  background:var(--accent);border-color:#fff;
+}
+.cq-slider:focus{outline:none}
+
+/* ============ 保存动效 ============ */
+/* 卡片亮一下：边框和底色从左往右扫一遍再退回去 */
+.rule-item.just-saved{
+  position:relative;
+  overflow:hidden;
+  animation:savedGlow .85s ease-out;
+}
+.rule-item.just-saved::after{
+  content:'';
+  position:absolute;inset:0;
+  background:linear-gradient(90deg,transparent 0%,rgba(52,199,123,.28) 45%,rgba(52,199,123,.05) 100%);
+  transform:translateX(-100%);
+  animation:savedSweep .8s ease-out;
+  pointer-events:none;
+}
+@keyframes savedGlow{
+  0%   {border-color:var(--ok);box-shadow:0 0 0 0 rgba(52,199,123,.35)}
+  35%  {border-color:var(--ok);box-shadow:0 0 0 4px rgba(52,199,123,.12)}
+  100% {box-shadow:0 0 0 0 rgba(52,199,123,0)}
+}
+@keyframes savedSweep{
+  0%   {transform:translateX(-100%);opacity:1}
+  70%  {opacity:1}
+  100% {transform:translateX(100%);opacity:0}
+}
+
+/* 彩片层：定位到卡片中心，每个小块自己飞出去 */
+.confetti-layer{
+  position:fixed;
+  width:0;height:0;
+  pointer-events:none;
+  z-index:200;
+}
+.confetti-layer i{
+  position:absolute;
+  display:block;
+  border-radius:1px;
+  opacity:0;
+  animation:confettiFly 1s cubic-bezier(.15,.6,.4,1) forwards;
+}
+@keyframes confettiFly{
+  0%{
+    opacity:1;
+    transform:translate(0,0) rotate(0deg) scale(1);
+  }
+  25%{opacity:1}
+  100%{
+    opacity:0;
+    transform:translate(var(--dx),var(--dy)) rotate(var(--rot)) scale(.4);
+  }
+}
+
+/* ============ 固定宽度按钮 ============ */
+/* 用于「保存 / 取消」这类状态会变的按钮：
+   宽度不随文字长短变化，避免按下前后跳动。
+   76px 能容纳中文两字（保存/儲存/取消）与英文 Cancel，留了内边距。 */
+.btn.fixed-btn{
+  min-width:76px;
+  justify-content:center;
+  padding-left:10px;
+  padding-right:10px;
+}
+
+/* ============ 悬浮通知层 ============
+   从右边缘滑入，停几秒后向上淡出，新的从下方顶上来。
+   只承载"完成时"的事件；"进行时"留在对应行里。 */
+.vs-notify-stack{
+  /* right 留 12px：贴到 0 的话右侧圆角会被窗口边缘吃掉 */
+  position:fixed;right:12px;bottom:56px;z-index:120;
+  display:flex;flex-direction:column;justify-content:flex-end;
+  gap:8px;pointer-events:none;
+  /* 容器不挡鼠标，条目本身也不接收点击 */
+}
+/* 实色底 + 白字。底色刻意压低明度：纯亮色配白字看不清，
+   这里几种都是深一档的同色系（对白字的对比度都在 4.5:1 以上）。
+   文字单行不折，宽度随内容走，最长到窗口 60% 才截。 */
+.vs-notify{
+  display:flex;align-items:center;
+  max-width:60vw;
+  padding:9px 18px;border-radius:6px;
+  background:#3a3d46;color:#fff;
+  font-size:13px;line-height:1.35;font-weight:500;
+  box-shadow:0 6px 20px rgba(0,0,0,.45);
+  /* 起始态：贴右边缘外侧，完全透明 */
+  transform:translateX(110%);opacity:0;
+  transition:transform .22s cubic-bezier(.22,.61,.36,1),opacity .22s ease;
+  will-change:transform,opacity;
+}
+.vs-notify.in{transform:translateX(0);opacity:1}
+/* 退出：往上走一点并淡出，下面的条目平滑顶上 */
+.vs-notify.out{transform:translateX(0) translateY(-10px);opacity:0}
+/* 实色底不需要圆点区分类型，底色本身就是类型 */
+.vs-notify-dot{display:none}
+/* 不换行：通知一句话放不下就整行加宽，折成两截反而更难读。
+   上限是 46vw，太长时 ellipsis 收尾。 */
+/* 无论多少字都一行：不折行，超长才用省略号 */
+.vs-notify-text{
+  flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+/* 四种实色底。明度都比"纯色"低一档 —— 白字要压得住 */
+.vs-notify.ok{background:#2c7a4e}
+.vs-notify.warn{background:#8a6218}
+.vs-notify.err{background:#98332f}
+.vs-notify.info{background:#2a5c9e}
+
+/* ============ 任务队列 ============ */
+.queue-tabs{
+  display:flex;gap:6px;padding:0 var(--gutter) 10px;
+}
+/* 页签：只靠文字状态区分，不做胶囊背景 + 计数底块。
+   当前项白字加粗，其余灰字；计数一律彩色，和标签文字拉开层次 */
+.qtab{
+  display:inline-flex;align-items:baseline;gap:6px;
+  padding:6px 0;margin-right:26px;
+  cursor:pointer;border:none;background:none;
+  color:var(--text-3);font-size:13.5px;font-family:inherit;
+  transition:color .15s;
+}
+.qtab:hover{color:var(--text-2)}
+.qtab.active{color:var(--text);font-weight:600}
+/* 数字：默认跟随标签的灰度，只有当前页签的数字才上主色。
+   两个数字颜色不一致会显得杂乱，统一按"当前项强调"处理 */
+.qtab b{
+  font-weight:600;font-size:12.5px;font-variant-numeric:tabular-nums;
+  color:var(--text-3);transition:color .15s;
+}
+.qtab.active b{color:var(--accent)}
+
+/* 任务行摘要：单行截断，不换行 */
+.summary-cell{color:var(--text-2);font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rule-name-cell{font-size:12.5px;color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block;max-width:104px}
+.path-cell{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* 状态标签 */
+/* 状态标签不许折行：列被挤窄时中文会一列一个字竖下来 */
+.task-state{font-size:12px;color:var(--text-3);white-space:nowrap;display:inline-block}
+.task-state.running{color:var(--accent)}
+.task-state.done{color:var(--ok)}
+/* 复核失败：黄字，和压缩失败的红色区分开 */
+.task-state.stale{color:var(--warn)}
+.queue-row.stale{background:rgba(245,166,35,.06)}
+.queue-row.running{background:var(--accent-soft)}
+
+/* ===== 列表条目感 =====
+   原来只有 td 的下边框，看着像"一条分隔线"而不是"一个个条目"。
+   现在：每行底部一条线 + 悬停整行变色 + 状态色优先于悬停色 */
+tbody tr.queue-row, tbody tr.draft-row{
+  transition:background .12s;
+}
+tbody tr.queue-row > td, tbody tr.draft-row > td{
+  border-bottom:1px solid var(--border-soft);
+}
+tbody tr.queue-row:hover > td, tbody tr.draft-row:hover > td{
+  background:rgba(255,255,255,.035);
+}
+/* 有状态色的行，悬停时在自身底色上再提亮一点 */
+tbody tr.queue-row.running:hover > td,
+tbody tr.queue-row.stale:hover > td{
+  background:rgba(255,255,255,.06);
+}
+/* 最后一行**也保留**底部分隔线：容器有圆角边框，
+   最后那条线和容器底边距开，整行才像一个"条目"，而不是悬空的一行 */
+tbody tr.queue-row:last-child > td,
+tbody tr.draft-row:last-child > td{border-bottom:1px solid var(--border-soft)}
+
+/* 草稿区状态 */
+.draft-state{font-size:12.5px;color:var(--text-3)}
+.draft-state.scanning{color:var(--accent)}
+
+/* 只读（已完成页签）：淡化操作感 */
+.queue-readonly .btn.sm{opacity:.45;pointer-events:none}
+
+/* 图标按钮：上下移 */
+.btn.icon-only{width:22px;min-width:22px;padding:0;justify-content:center;font-size:9px}
+/* 队列行里的操作按钮排一行不换行，间距统一用 gap */
+.queue-row td:last-child{
+  white-space:nowrap;
+  display:flex;align-items:center;justify-content:center;gap:4px;
+}
+.queue-row td:last-child .btn{padding:0 8px}
+
+/* 设置页里并排的按钮组 */
+.btn-row{display:flex;gap:8px;flex-wrap:wrap}
+
+/* ============ 草稿区：计数 / 展开 / 行内确认 ============ */
+.i-xs{width:11px;height:11px;vertical-align:middle}
+
+/* 展开箭头：默认朝右，展开后转 90 度 */
+.expander{
+  display:inline-flex;align-items:center;justify-content:center;
+  width:16px;height:16px;margin-right:6px;border-radius:3px;
+  color:var(--text-3);cursor:pointer;flex:none;vertical-align:middle;
+  transition:transform .15s;
+}
+.expander:hover{background:var(--card-2);color:var(--text)}
+.expander.disabled{opacity:.25;cursor:default;pointer-events:none}
+.draft-row.open .expander{transform:rotate(90deg)}
+
+.draft-count{font-variant-numeric:tabular-nums;color:var(--text)}
+.draft-count.dim{color:var(--text-3)}
+.draft-size{color:var(--text-3);font-size:12px;margin-left:6px;font-variant-numeric:tabular-nums}
+
+/* 展开后的文件行：比主行矮、底色更暗，一眼能分出层级 */
+tr.file-head td{
+  padding:6px 12px;font-size:11.5px;color:var(--text-3);
+  background:rgba(255,255,255,.02);border-bottom:1px solid var(--border-soft);
+}
+tr.file-row td{
+  padding:5px 12px;font-size:12px;color:var(--text-2);
+  background:rgba(255,255,255,.015);
+  border-bottom:1px solid rgba(255,255,255,.03);
+}
+tr.file-row td:first-child{padding-left:38px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+tr.file-row td:nth-child(2),tr.file-row td:nth-child(3){white-space:nowrap;font-variant-numeric:tabular-nums}
+tr.file-head td:first-child{padding-left:38px}
+
+/* 表格里的行内按钮：不许被压缩换行或截字。
+   列宽不够时优先挤路径列，按钮保持完整 */
+.draft-row .btn:not(.icon-only),
+.queue-row .btn:not(.icon-only){white-space:nowrap;flex:none}
+/* 操作列：两个按钮之间留 6px，纵向居中对齐。
+   用 flex 而不是靠 margin —— 按钮数量会随状态变（移除/确认移除），
+   margin 方案容易只给了一个按钮设间距 */
+.draft-row td:last-child{
+  white-space:nowrap;
+  display:flex;align-items:center;justify-content:center;gap:6px;
+}
+/* 同一个单元格里两个按钮必须同高同基线，否则"确认移除"看着偏高 */
+.draft-row td:last-child .btn,
+.queue-row td:last-child .btn{height:30px;line-height:1;}
+
+/* 「确认移除」：实色红，和普通按钮区分开 */
+.btn.danger{background:var(--err);border-color:var(--err);color:#fff}
+.btn.danger:hover{background:#ff6b6b;border-color:#ff6b6b}
+
+/* 行内「移除 / 确认移除」按钮两态尺寸必须一样。
+   文案从 2 字变 4 字会把整行挤动，看起来在跳。
+   宽度、高度、内边距三样都写死，两态逐像素一致 */
+.btn[data-act="remove"],.btn[data-tact="remove"]{
+  min-width:78px;width:78px;height:30px;
+  padding:0;justify-content:center;align-items:center;
+  line-height:1;
+}
+
+/* ============ 完成后关机：开关 + 说明气泡 ============ */
+.shutdown-ctl{position:relative;display:flex;align-items:center;gap:5px}
+
+/* 开关：轨道 34×18，滑块 14。开是品牌蓝，关是灰 */
+.switch{display:flex;align-items:center;gap:7px;cursor:pointer;user-select:none}
+.switch input{position:absolute;opacity:0;width:0;height:0}
+.switch-track{
+  position:relative;width:32px;height:18px;flex:none;border-radius:9px;
+  background:#3a3d46;transition:background .18s;
+}
+.switch-knob{
+  position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;
+  background:#fff;transition:transform .18s;
+}
+.switch input:checked + .switch-track{background:var(--accent)}
+.switch input:checked + .switch-track .switch-knob{transform:translateX(14px)}
+/* 键盘聚焦时给个可见焦点，鼠标点不给外圈 */
+.switch input:focus-visible + .switch-track{outline:2px solid var(--accent);outline-offset:2px}
+.switch-label{font-size:12px;color:var(--text-2);white-space:nowrap}
+.switch input:checked ~ .switch-label{color:var(--text)}
+
+/* ⓘ 小图标：只用来看说明，不占点击目标 */
+.info-dot{
+  position:relative;
+  display:inline-flex;align-items:center;justify-content:center;
+  width:15px;height:15px;border-radius:50%;color:var(--text-3);
+  cursor:help;flex:none;transition:color .15s;
+}
+.info-dot:hover{color:var(--text-2)}
+
+/* 说明气泡：悬停 ⓘ 时出现在上方，纯文字块。
+   定位基准是 ⓘ 自己（.info-dot 是 position:relative），
+   不是外层容器 —— 容器的右边缘比 ⓘ 靠左，按容器定位会顶出窗口 */
+.info-pop{
+  position:absolute;right:0;bottom:calc(100% + 9px);
+  width:224px;padding:9px 11px;border-radius:7px;
+  background:#2b2e36;border:1px solid var(--border);
+  color:var(--text-2);font-size:11.5px;line-height:1.55;
+  box-shadow:0 8px 24px rgba(0,0,0,.5);
+  opacity:0;visibility:hidden;transform:translateY(3px);
+  transition:opacity .15s,transform .15s,visibility .15s;
+  pointer-events:none;z-index:60;
+}
+.info-dot:hover .info-pop,
+.info-dot:focus-within .info-pop,
+.info-dot:focus .info-pop{opacity:1;visibility:visible;transform:translateY(0)}
+
+/* ============ 通用确认弹窗 ============ */
+.vs-modal-mask{
+  /* z-index 要高于下拉菜单（300）和右键菜单（100），否则弹窗会被盖住 */
+  position:fixed;inset:0;z-index:400;background:rgba(0,0,0,.55);
+  display:flex;align-items:center;justify-content:center;
+  opacity:0;visibility:hidden;transition:opacity .16s,visibility .16s;
+}
+.vs-modal-mask.show{opacity:1;visibility:visible}
+.vs-modal{
+  width:420px;max-width:calc(100vw - 48px);
+  background:#252830;border:1px solid var(--border);border-radius:12px;
+  box-shadow:0 24px 60px rgba(0,0,0,.6);
+  padding:20px 22px 18px;transform:translateY(6px);
+  transition:transform .16s;
+}
+.vs-modal-mask.show .vs-modal{transform:translateY(0)}
+.vs-modal-head{display:flex;align-items:center;gap:9px;margin-bottom:13px}
+.vs-modal-head .i{color:var(--text-2)}
+.vs-modal-title{font-size:14.5px;font-weight:600;color:var(--text)}
+.vs-modal-close{
+  margin-left:auto;width:24px;height:24px;border:none;background:none;
+  color:var(--text-3);cursor:pointer;border-radius:5px;font-size:15px;
+  display:flex;align-items:center;justify-content:center;
+}
+.vs-modal-close:hover{background:var(--card-2);color:var(--text)}
+.vs-modal-body{font-size:13px;line-height:1.7;color:var(--text-2);margin-bottom:18px}
+.vs-modal-foot{display:flex;align-items:center;gap:10px}
+.vs-modal-foot .spacer{flex:1}
+.vs-modal-foot .btn{height:32px;padding:0 18px}
+/* 「不再提示」：方框勾选，和右侧按钮同一行左对齐 */
+.modal-check{display:flex;align-items:center;gap:7px;cursor:pointer;color:var(--text-3);font-size:12.5px}
+.modal-check input{
+  appearance:none;-webkit-appearance:none;width:14px;height:14px;flex:none;
+  border:1.4px solid #4a4e58;border-radius:3px;background:transparent;cursor:pointer;position:relative;
+}
+.modal-check input:checked{background:var(--accent);border-color:var(--accent)}
+.modal-check input:checked::after{
+  content:"";position:absolute;left:4px;top:1px;width:4px;height:8px;
+  border:solid #fff;border-width:0 1.6px 1.6px 0;transform:rotate(42deg);
+}
+
+/* 弹窗主操作：浅色实底（和参考图一致，不和品牌蓝抢）
+   危险操作仍用 .btn.danger，别混 */
+.btn.confirm-light{
+  background:#e8eaee;border-color:#e8eaee;color:#1a1c21;font-weight:600;
+}
+.btn.confirm-light:hover{background:#f4f5f7;border-color:#f4f5f7}
+
+/* ============ 空状态里的行内链接 ============
+   和正文同一行、同一字号，只靠颜色区分可点。
+   下划线常驻（不是 hover 才出），否则在深色背景上辨识度太低 */
+/* 1.9 是给"链接 + 前后文"留的可点高度，但整行两段文字因此被拉得太开。
+   收到 1.6，够点击又不散。 */
+.empty-line{font-size:13px;color:var(--text-3);line-height:1.6}
+.empty-link{
+  color:var(--accent);cursor:pointer;text-decoration:none;
+  border-bottom:1px solid rgba(47,124,246,.45);
+  padding-bottom:1px;transition:color .15s,border-color .15s;
+}
+.empty-link:hover{color:var(--accent-hover);border-bottom-color:var(--accent-hover)}
+.empty-link:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:2px}
+
+/* ============ 草稿表：文件数 / 体积两列各自居中 ============
+   分开两列的理由：合成一格时数字右对齐、体积紧跟，两个值宽度不同，
+   视觉上永远对不齐（踩过）。现在每格独立居中 */
+.draft-row .c-count,.draft-row .c-size{
+  text-align:center;white-space:nowrap;
+  font-variant-numeric:tabular-nums;
+}
+.draft-row .c-count .draft-count{font-size:13px;color:var(--text)}
+.draft-row .c-count .draft-count.dim{color:var(--text-3)}
+.draft-row .c-size .draft-size{
+  margin-left:0;font-size:12px;color:var(--text-3);
+}
+
+/* ============ 通用确认框 ============ */
+/* 危险操作（删除）时图标和主按钮转红，其余保持中性 */
+#confirm-modal.danger .vs-modal-head .i{color:var(--err)}
+#confirm-modal.danger #confirm-ok{
+  background:var(--err);border-color:var(--err);color:#fff;
+}
+#confirm-modal.danger #confirm-ok:hover{background:#ff6b6b;border-color:#ff6b6b}
+/* 确认按钮两态等宽，避免文案长短变化时按钮跳动 */
+#confirm-ok{min-width:84px;justify-content:center}
+#confirm-cancel{min-width:68px;justify-content:center}
+
+/* ============ 整行开关（文字在左、开关在右） ============
+   「启动」那两项用它。和 .check-row 的区别是：开关贴右边，
+   标签占满剩余宽度，长文案（含副标题）不会被挤压换行 */
+.switch-list{padding:6px 18px}
+.switch-row{
+  display:flex;align-items:center;gap:16px;
+  padding:13px 4px;cursor:pointer;
+  border-bottom:1px solid var(--border-soft);
+}
+.switch-row:last-child{border-bottom:none}
+.switch-row .meta{
+  flex:1 1 auto;min-width:0;
+  display:flex;flex-direction:column;gap:3px;
+}
+.switch-row .meta > span:first-child{font-size:13px;color:var(--text)}
+.switch-row .sub-hint{font-size:11.5px;color:var(--text-3);line-height:1.45}
+.switch-row .switch{flex:none}
+
+/* ============ 性能区：优先级 + 三并发一行 ============ */
+.perf-row{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+/* 同样预留两行：这句在窄窗口会从一行变两行 */
+.perf-row .hint{
+  font-size:11.5px;color:var(--text-3);line-height:1.5;
+  flex:1 1 200px;min-width:0;
+  /* line-height 1.5 → 两行 3em */
+  min-height:3em;
+}
+/* 三个并发并排。窄到放不下才折（用 auto-fit，不是写死列数） */
+.conc-row{
+  display:grid;
+  grid-template-columns:repeat(3, minmax(0, 1fr));
+  gap:14px 18px;
+}
+/* 标签在上、控件在下，一行三列时横向排会挤 */
+.form-row.stack{display:flex;flex-direction:column;align-items:stretch;gap:7px;padding:0}
+.form-row.stack .label{font-size:12px}
+
+/* ============ 处理报告：空状态 ============
+   和 .empty 同一套观感（图标 → 标题 → 说明），
+   但它是列表容器里的占位，不是整页 dashed 框，
+   所以尺寸收小一点、不要虚线边框 */
+.report-empty{
+  padding:56px 20px;text-align:center;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+}
+.report-empty .drop{
+  width:78px;height:78px;border-radius:14px;
+  background:var(--card);display:flex;align-items:center;justify-content:center;
+  color:var(--text-3);margin:0 auto 16px;
+}
+.report-empty .big{font-size:15px;color:var(--text);margin:0 0 8px}
+.report-empty .empty-line{font-size:12.5px;color:var(--text-3);line-height:1.6}

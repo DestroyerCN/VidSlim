@@ -1,0 +1,514 @@
+"""
+VidSlim 主窗口：pywebview + WebView2 承载界面，Python 侧只管数据。
+
+和 tkinter 版的分工
+------------------
+tkinter 版是"Python 自己画界面"，这个版本是"Python 出数据，浏览器画界面"：
+- `Bridge` 负责把 Engine 状态整理成 JSON 推给前端
+- 前端 `app.js` 里的 `VS.onSnapshot(data)` 收到后重绘
+- 用户操作走 `window.pywebview.api.xxx()` 回到 Python
+
+启动顺序（照抄 tkinter 版的教训）
+--------------------------------
+1. 单实例守卫
+2. 初始化日志（否则第二个实例会冲掉 session.log）
+3. 建 Engine
+4. 建窗口、挂桥、开推送线程
+"""
+
+import os
+import sys
+import threading
+import time
+import traceback
+
+from . import bridge as bridge_mod
+from . import config
+from . import engine as engine_mod
+from . import logger
+from . import i18n
+from . import logger
+from . import single
+
+WEB_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
+INDEX = os.path.join(WEB_DIR, "index.html")
+
+
+def _ensure_sta() -> None:
+    """
+    在主线程上把 COM 设成 STA（单线程单元）。
+
+    WebView2 的 WinForms 控件要求宿主线程是 STA。如果线程已经被初始化成
+    MTA，`EnsureCoreWebView2Async` 会失败，抛：
+
+        COMException (0x80010106 RPC_E_CHANGED_MODE)
+        "无法在设置线程模式后对其加以更改"
+
+    而 pywebview 自己的窗口路径恰好会撞上这个（实测初始化直接返回 False，
+    然后每次导航都以 ConnectionAborted 收场，看起来像"网页加载不出来"）。
+
+    这一步必须**在所有 .NET 导入之前**做：一旦有人先初始化了 MTA，
+    STA 就再也切不回来了。
+    """
+    import ctypes
+    try:
+        ole32 = ctypes.windll.ole32
+        hr = ole32.CoInitializeEx(None, 2)   # 2 = COINIT_APARTMENTTHREADED
+        # S_OK(0) / S_FALSE(1) = 成功或已初始化；0x80010106 = 已经是 MTA，切不了
+        if hr in (0, 1):
+            return
+        if (hr & 0xFFFFFFFF) == 0x80010106:
+            logger.warn("COM 已经是 MTA，WebView2 可能无法初始化")
+        else:
+            logger.warn(f"CoInitializeEx 返回 {hr & 0xFFFFFFFF:#x}")
+    except Exception:
+        logger.warn("设置 STA 失败：" + traceback.format_exc(limit=2))
+
+
+def _relax_gpu_sandbox() -> None:
+    """
+    让 WebView2 的 GPU / 音频子进程不要在受限环境里被直接杀掉。
+
+    症状：窗口能弹出来，但网页永远加载不出来，`NavigationCompleted` 报
+    `ConnectionAborted`，事件里能看到 `ProcessFailed: RenderProcessExited`。
+    子进程退出码是 -2147483645（0x80000003 STATUS_BREAKPOINT）。
+
+    Chromium 的 GPU 进程在某些安全策略下（Windows 11 较新构建、受限桌面、
+    企业 EDR）会被 sandbox 阻断，撞上就是无限重启再崩。加上这几个参数
+    可以绕开，官方 issue 里这是已验证的 workaround
+    （MicrosoftEdge/WebView2Feedback #5777）。
+
+    注意：
+    - 必须**在 create_window 之前**设置，WebView2 启动时才读这个变量。
+    - 只关沙箱、不关 GPU（没加 --disable-gpu），渲染性能不受影响。
+    - 用户环境里如果已经设了同名变量，不覆盖 —— 那是用户的选择。
+    """
+    import os
+    key = "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"
+    if os.environ.get(key):
+        return
+    # 注意必须带 --no-sandbox：只关 GPU 沙箱不够（实测仍然起不来），
+    # Chromium 的渲染进程本身也被拦。三个参数缺一不可。
+    os.environ[key] = ("--no-sandbox "
+                       "--disable-gpu-sandbox "
+                       "--disable-features=AudioServiceSandbox")
+
+
+def _webview():
+    """延迟导入：只有真要建窗口时才依赖 pywebview。"""
+    import webview
+    return webview
+
+
+def _alert(title: str, text: str) -> None:
+    """
+    启动失败时的兜底提示。日志优先，弹窗是给人看的。
+
+    用 Win32 的 MessageBoxW，不用 tkinter：打包已经不再带 tkinter 了
+    （排除之后 `import tkinter` 会直接失败，兜底提示反而弹不出来）。
+    """
+    try:
+        import ctypes
+        MB_ICONERROR = 0x00000010
+        ctypes.windll.user32.MessageBoxW(0, text, title, MB_ICONERROR)
+    except Exception:
+        print(f"{title}: {text}")
+
+
+class WebApp:
+    def __init__(self) -> None:
+        self.engine = engine_mod.Engine()
+        # 老版本的路径列表搬进草稿区。队列化之后路径不再是"加了就跑"，
+        # 用户要重新选规则、重新加入队列。
+        try:
+            moved = self.engine.migrate_old_folders()
+            if moved:
+                logger.event("migrate folders to drafts", count=moved)
+        except Exception:
+            logger.warn("migrate_old_folders failed")
+        self.bridge = bridge_mod.Bridge(self.engine)
+        self.window = None
+        self._tray = None
+        # True 时 _on_closing 直接放行（程序化退出用）
+        self._force_destroy = False
+        # 托盘只在实际运行（main）时启用，测试里不装
+        self._want_tray = False
+        self._tray_stop = threading.Event()
+
+    def create_window(self):
+        # 必须在建窗口之前：WebView2 进程启动时才读这个环境变量
+        _relax_gpu_sandbox()
+        webview = _webview()
+        if not os.path.exists(INDEX):
+            raise RuntimeError(
+                f"界面文件缺失：{INDEX}\n请先运行 _dev/web_build.py 生成。")
+
+        self.window = webview.create_window(
+            "VidSlim",
+            url=INDEX,
+            js_api=self.bridge,
+            width=config.WEB_WINDOW_W,
+            height=config.WEB_WINDOW_H,
+            min_size=(config.MIN_WINDOW_W, config.MIN_WINDOW_H),
+            background_color="#141518",
+            text_select=False,
+            # 无边框：界面自己画标题栏（见 body.html 的 .titlebar）。
+            # 不加这个会叠出两排窗口按钮 —— 外层是系统的，内层是界面画的。
+            frameless=True,
+            # easy_drag 会让**整页任意位置**都能拖窗口，点哪里都像在拖，
+            # 非常反直觉。关掉它，改由标题栏上的 pywebview-drag-region
+            # 限定拖动热区（见 body.html 的 .titlebar）。
+            easy_drag=False,
+            shadow=True,
+        )
+        self.bridge.attach(self.window)
+
+        # 关窗口时不退出，隐藏到托盘（和老 Tk 版一致）。
+        # 只在 main() 里开启：测试会自己 create_window 并 destroy，
+        # 装上托盘会让 destroy 被拦截（踩过）。
+        self.window.events.closing += self._on_closing
+        # 托盘要在 WebView2 初始化**之前**建：WebView2 会在主线程上
+        # 起自己的 COM 消息循环，之后再建 pystray 的窗会被卡住
+        # （踩过：hwnd=None，Shell_NotifyIcon 返回 0）
+        return self.window
+
+    def _tray_alive(self) -> bool:
+        """
+        托盘图标是否真的挂在托盘区。
+
+        不能只看 _tray 对象是否存在：对象建好了不代表图标挂上了
+        （窗口句柄还没建、或者 Shell_NotifyIcon 失败）。图标挂不上时
+        如果照样把窗口藏起来，用户会既看不到窗口也找不到托盘，
+        只能去任务管理器结束进程。所以这里问系统要一次真实状态。
+        """
+        t = getattr(self, "_tray", None)
+        if t is None:
+            return False
+        try:
+            # pystray 建好消息窗口 = 图标能挂上去；_hwnd 为空说明
+            # run() 卡在建窗口那步，图标根本不在托盘区
+            hwnd = getattr(t, "_hwnd", None)
+            if not hwnd:
+                return False
+            # 窗口在不算数，得让 Shell_NotifyIcon 确认图标真的在托盘里
+            from pystray._win32 import win32
+            import ctypes
+            data = win32.NOTIFYICONDATAW(
+                cbSize=ctypes.sizeof(win32.NOTIFYICONDATAW),
+                hWnd=int(hwnd), hID=id(t), uFlags=0)
+            return bool(win32.Shell_NotifyIcon(win32.NIM_MODIFY, data))
+        except Exception:
+            return False
+
+    def _on_closing(self):
+        """
+        点 × ：隐藏到托盘，不退出。
+
+        真退出只有两条路：托盘菜单的「退出」，或托盘不可用时的原行为。
+        托盘没启动起来就直接放行，否则用户会打不开也关不掉（血案）。
+
+        **程序化销毁必须绕过这里**：测试和退出流程会调 window.destroy()，
+        被拦下来会卡住（踩过：i18n 测试 160 秒超时后关不掉窗口）。
+        """
+        if getattr(self, "_force_destroy", False):
+            return True
+        # 只有托盘图标**真的挂上去了**才拦关闭。
+        # 只看 _tray 不为 None 不够：exe 里 pystray 的 run() 会卡住，
+        # 对象建好了但图标没出现，这时拦下关闭会让用户既关不掉也找不回来。
+        if not self._tray_alive():
+            return True
+        try:
+            self.window.hide()
+            if self._tray:
+                self._tray.notify("VidSlim 仍在后台运行", "点托盘图标可以重新打开")
+        except Exception:
+            pass
+        return False
+
+    def on_loaded(self) -> None:
+        """
+        页面加载完再推第一份快照。
+
+        每一步都单独 try：任何一步抛异常都不该拖累后面的 ——
+        以前 enable_resize 里一个 logger.info 写错，连托盘和缩放
+        一起没了（踩过）。
+        """
+        for step in (self.enable_resize,
+                     lambda: self.bridge.attach_window(self),
+                     self.bridge.push_now,
+                     self.bridge.start_push):
+            try:
+                step()
+            except Exception:
+                logger.warn("on_loaded step failed: "
+                            + getattr(step, "__name__", "?")
+                            + "\n" + traceback.format_exc(limit=2))
+
+    # ------------------------------------------------------------------
+    # 系统托盘
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _make_tray_image(size: int = 64):
+        """用代码画托盘图标，不依赖外部文件。"""
+        try:
+            from PIL import Image, ImageDraw
+        except ImportError:
+            return None
+        img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+        d = ImageDraw.Draw(img)
+        d.rounded_rectangle([1, 1, size - 2, size - 2], radius=13,
+                            fill="#0e639c")
+        # 向下的箭头 + 底线：表示"压缩"
+        cx = size // 2
+        d.rectangle([cx - 5, 13, cx + 5, 30], fill="#ffffff")
+        d.polygon([(cx - 14, 28), (cx + 14, 28), (cx, 46)], fill="#ffffff")
+        d.rectangle([13, 50, size - 13, 55], fill="#ffffff")
+        return img
+
+    def setup_tray(self) -> None:
+        """
+        常驻系统托盘。关窗口只是隐藏，真退出走托盘菜单。
+
+        老 Tk 版有这个，迁到 Web 版时漏了 —— 用户反馈"托盘图标没了"。
+        菜单回调跑在 pystray 自己的线程里，所以一律用 _ui_call 排回主线程。
+        """
+        try:
+            import pystray
+        except Exception:
+            logger.warn("pystray 不可用，托盘不启动\n"
+                        + traceback.format_exc(limit=3))
+            return
+
+        image = self._make_tray_image()
+        if image is None:
+            logger.warn("托盘图标生成失败（PIL 缺失？）")
+            return
+
+        menu = pystray.Menu(
+            pystray.MenuItem(i18n.t("tray.show"), self._tray_show,
+                             default=True),
+            pystray.MenuItem(i18n.t("toolbar.start"), self._tray_start),
+            pystray.MenuItem(i18n.t("tray.pause"), self._tray_pause),
+            pystray.Menu.SEPARATOR,
+            pystray.MenuItem(i18n.t("tray.quit"), self._tray_quit),
+        )
+        try:
+            self._tray = pystray.Icon("VidSlim", image, config.APP_TITLE, menu)
+            th = threading.Thread(target=self._run_tray, daemon=True,
+                                  name="vidslim-tray")
+            th.start()
+        except Exception:
+            logger.warn("托盘启动失败: " + traceback.format_exc(limit=2))
+
+    def _run_tray(self) -> None:
+        """
+        托盘主循环。
+
+        pystray 的文档要求 run() 在主线程调用，但主线程被 pywebview
+        占着（webview.start() 是阻塞的）。所以这里用 run_detached()：
+        它自己起线程建消息窗口并跑循环，图标能正常挂到托盘区。
+
+        注意**不要**自己再泵一次消息：run_detached 内部已经起线程跑
+        _run()，外面再泵会变成两个消息循环抢同一个图标（踩过：
+        _hwnd 为 None → Shell_NotifyIcon 返回 0 → 图标不出现）。
+        """
+        try:
+            self._tray.run()
+            logger.warn("tray: run() returned")
+        except BaseException:
+            logger.warn("托盘循环异常: " + traceback.format_exc(limit=3))
+
+    def _ui_call(self, fn) -> None:
+        """把 fn 排进主线程。用窗口的 events 队列最省事：借 bridge 的定时器。"""
+        try:
+            if self.window:
+                self.window.evaluate_js("1")  # 探活，窗口没了就别折腾
+            threading.Thread(target=fn, daemon=True).start()
+        except Exception:
+            pass
+
+    # 托盘菜单回调：跑在 pystray 的线程里，一律转交 _do_* 处理
+    def _tray_show(self, *_a) -> None:
+        self._ui_call(self._do_show)
+
+    def _tray_start(self, *_a) -> None:
+        self._ui_call(self._do_start)
+
+    def _tray_pause(self, *_a) -> None:
+        self._ui_call(self._do_pause)
+
+    def _tray_quit(self, *_a) -> None:
+        self._ui_call(self._do_quit)
+
+    def _do_show(self) -> None:
+        try:
+            if self.window:
+                self.window.show()
+                self.window.restore()
+        except Exception:
+            pass
+
+    def _do_start(self) -> None:
+        try:
+            self.engine.start()
+        except Exception:
+            logger.warn("tray start failed")
+
+    def _do_pause(self) -> None:
+        try:
+            if self.engine.is_paused:
+                self.engine.resume()
+            else:
+                self.engine.pause()
+        except Exception:
+            logger.warn("tray pause failed")
+
+    def _do_quit(self) -> None:
+        """托盘退出：先停托盘，再关窗口。"""
+        try:
+            if getattr(self, "_tray_stop", None):
+                self._tray_stop.set()
+            if getattr(self, "_tray", None):
+                self._tray.stop()
+        except Exception:
+            pass
+        try:
+            self._force_destroy = True
+            if self.window:
+                self.window.destroy()
+        except Exception:
+            pass
+
+    def enable_resize(self) -> None:
+        """
+        给无边框窗口补上「拖边缘缩放」的能力。
+
+        pywebview 的 frameless 会把 FormBorderStyle 设成 None，Windows 随之
+        去掉 WS_THICKFRAME —— 结果窗口既没有边框、又不能拖边调整大小，
+        只能靠最大化。这里手动把 WS_THICKFRAME 加回去：边框仍然不显示
+        （FormBorderStyle 还是 None），但边缘回复了拖拽热区。
+
+        必须在窗口句柄存在之后调用，所以放在 loaded 回调里。
+        """
+        if not self.window:
+            return
+        try:
+            import ctypes
+            hwnd = self._hwnd()
+            if not hwnd:
+                logger.warn("enable_resize: 拿不到窗口句柄")
+                return
+
+            user32 = ctypes.windll.user32
+            GWL_STYLE = -16
+            WS_THICKFRAME = 0x00040000
+            WS_MAXIMIZEBOX = 0x00010000
+
+            style = user32.GetWindowLongW(hwnd, GWL_STYLE)
+            new_style = style | WS_THICKFRAME | WS_MAXIMIZEBOX
+            if new_style == style:
+                return
+            user32.SetWindowLongW(hwnd, GWL_STYLE, new_style)
+            # 改样式后必须让窗口重算边框，否则热区不生效
+            SWP_NOSIZE = 0x0001
+            SWP_NOMOVE = 0x0002
+            SWP_NOZORDER = 0x0004
+            SWP_FRAMECHANGED = 0x0020
+            user32.SetWindowPos(hwnd, 0, 0, 0, 0, 0,
+                                SWP_NOSIZE | SWP_NOMOVE | SWP_NOZORDER
+                                | SWP_FRAMECHANGED)
+            logger.info("frameless 窗口已补上 WS_THICKFRAME（可拖边缩放）")
+        except Exception:
+            logger.warn("enable_resize failed: " + traceback.format_exc(limit=2))
+
+    def _hwnd(self) -> int:
+        """取底层 Win32 窗口句柄。pywebview 没公开，只能顺着内部对象拿。"""
+        try:
+            return int(self.window.gui.hwnd)   # type: ignore[attr-defined]
+        except Exception:
+            pass
+        try:
+            import ctypes
+            user32 = ctypes.windll.user32
+            # 退路：按标题找
+            found = []
+
+            def cb(h, _):
+                buf = ctypes.create_unicode_buffer(256)
+                user32.GetWindowTextW(h, buf, 256)
+                if buf.value == "VidSlim" and user32.IsWindowVisible(h):
+                    found.append(h)
+                return 1
+
+            WNDENUMPROC = ctypes.WINFUNCTYPE(ctypes.c_int, ctypes.c_void_p,
+                                             ctypes.c_void_p)
+            user32.EnumWindows(WNDENUMPROC(cb), 0)
+            return found[0] if found else 0
+        except Exception:
+            return 0
+
+    def bring_to_front(self) -> None:
+        """
+        有人又点了启动图标：把这个窗口叫到前面。
+
+        单实例冲突时会从另一个进程的线程调进来，所以不能直接碰窗体，
+        要转回 UI 线程执行。
+        """
+        if not self.window:
+            return
+        try:
+            self.window.restore()
+            self.window.show()
+        except Exception:
+            pass
+
+    def run(self) -> None:
+        """窗口已在 create_window() 建好，这里只挂事件并进入消息循环。"""
+        webview = _webview()
+        self.window.events.loaded += self.on_loaded
+        webview.start(debug=config.WEBVIEW_DEBUG)
+
+
+def main() -> int:
+    # 单实例：已经有窗口在跑就把那个叫到前面，本进程退出。
+    # 两个实例会抢同一份 state.json 和同一个输出目录。
+    # 必须在导入 pywebview / .NET 之前把主线程设成 STA，否则 WebView2 初始化失败。
+    _ensure_sta()
+
+    guard = single.SingleInstance()
+    if not guard.acquire():
+        # acquire() 内部已经通知了已有实例把窗口叫到前面（见 single.py
+        # 的 _notify_existing）。本进程直接退出，否则两个实例会抢同一份
+        # state.json 和输出目录。
+        #
+        # 注意顺序：这里必须在 logger.init 之前返回。否则第二个实例会把
+        # session.log 冲掉，真正的闪退现场反而没了（原 tkinter 版踩过）。
+        return 0
+
+    crash_log = logger.init("web")
+
+    app = WebApp()
+    app._want_tray = True   # 真正运行时才装托盘
+    # 必须早于 create_window：WebView2 初始化之后再建托盘会失败
+    app.setup_tray()
+    try:
+        app.create_window()
+    except Exception as exc:
+        logger.exception(exc, where="web init")
+        guard.close()
+        logger.shutdown("startup failed")
+        _alert(i18n.t("error.startup"), str(exc))
+        return 1
+
+    guard.set_handler(app.bring_to_front)
+    try:
+        app.run()
+    except Exception as exc:
+        logger.exception(exc, where="web run")
+        return 1
+    finally:
+        app.bridge.stop_push()
+        guard.close()
+        logger.shutdown("normal exit")
+    return 0

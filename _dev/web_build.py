@@ -1,0 +1,71 @@
+"""
+把 vidslim/web 下的三份文件合成一个独立的 index.html。
+
+为什么合成单个文件
+------------------
+pywebview 加载本地文件时，file:// 下外链 CSS/JS 在某些 WebView2 版本会被
+安全策略拦掉（CORS 对 file:// 的处理不一致）。合成单文件最稳，也省得
+PyInstaller 打包时漏掉资源。
+
+用法：
+    python _dev/web_build.py          # 生成 vidslim/web/index.html
+"""
+import io
+import os
+import sys
+
+WEB = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                   "vidslim", "web")
+
+
+def read(name: str) -> str:
+    return io.open(os.path.join(WEB, name), encoding="utf-8").read()
+
+
+def main() -> int:
+    style = read("style.css")
+    # 通知层单独一个文件：它不依赖别的模块，先加载，
+    # 后面的 app.js / bridge.js 才能直接用 notify()
+    notify = read("notify.js")
+    script = read("app.js")
+    # 草稿区 + 任务队列的渲染，依赖 app.js 里的 t() 和 RULES
+    qscript = read("queue.js")
+    # 接入层要在 app.js 之后：它依赖 app.js 里的 renderTable 等函数
+    glue = read("bridge.js")
+    body = read("body.html")
+
+    html = f"""<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>VidSlim</title>
+<style>
+{style}
+</style>
+</head>
+<body>
+{body}
+<script>
+{notify}
+</script>
+<script>
+{script}
+</script>
+<script>
+{qscript}
+</script>
+<script>
+{glue}
+</script>
+</body>
+</html>
+"""
+    out = os.path.join(WEB, "index.html")
+    io.open(out, "w", encoding="utf-8").write(html)
+    print(f"已生成 {out}（{len(html)} 字符）")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

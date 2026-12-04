@@ -1,0 +1,246 @@
+# -*- coding: utf-8 -*-
+"""
+启动验证：双击那个 exe 之后，用户实际看到什么。
+
+盯三件事：
+  1. 有没有黑窗 —— 枚举屏幕上所有可见的控制台窗口，看有没有属于本进程的
+     （我们主动 AllocConsole 开了一个，但必须已经藏起来，一个都不能露）
+  2. 启动不崩 —— 连开 N 次，每次都要活过 4 秒
+  3. 标准句柄是有效的 —— 看程序自己写进 logs\\stderr.log 的记录
+
+用法：_dev/venv313/Scripts/python.exe _dev/verify_startup.py [次数]
+"""
+
+import ctypes
+import os
+import subprocess
+import sys
+import time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+EXE = os.path.join(ROOT, "VidSlim.exe")
+LOG = os.path.join(ROOT, "logs", "stderr.log")
+
+u32 = ctypes.WinDLL("user32", use_last_error=True)
+k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+
+WNDENUMPROC = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p,
+                                 ctypes.c_void_p)
+u32.EnumWindows.argtypes = [WNDENUMPROC, ctypes.c_void_p]
+u32.EnumWindows.restype = ctypes.c_bool
+u32.IsWindowVisible.argtypes = [ctypes.c_void_p]
+u32.IsWindowVisible.restype = ctypes.c_bool
+u32.GetClassNameW.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_int]
+u32.GetClassNameW.restype = ctypes.c_int
+u32.GetWindowThreadProcessId.argtypes = [ctypes.c_void_p,
+                                         ctypes.POINTER(ctypes.c_ulong)]
+u32.GetWindowThreadProcessId.restype = ctypes.c_ulong
+u32.GetWindowTextW.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_int]
+u32.GetWindowTextW.restype = ctypes.c_int
+
+FAILED = 0
+CHECKED = 0
+
+WM_CLOSE = 0x0010
+u32.PostMessageW.argtypes = [ctypes.c_void_p, ctypes.c_uint,
+                             ctypes.c_void_p, ctypes.c_void_p]
+u32.PostMessageW.restype = ctypes.c_bool
+u32.GetWindowThreadProcessId.argtypes = [ctypes.c_void_p,
+                                         ctypes.POINTER(ctypes.c_ulong)]
+u32.GetWindowThreadProcessId.restype = ctypes.c_ulong
+
+
+def close_gracefully(proc) -> bool:
+    """
+    给主窗口发 WM_CLOSE，让它自己走正常退出流程。
+
+    **没法用**：本程序点 × 是"隐藏到托盘"（任务继续跑），只有托盘菜单里的
+    "退出"才真的退 —— 那个菜单外部驱动不了。所以这条路必然超时，
+    留着只是作为"万一以后改成 × 直接退出"的保险。
+    """
+    hwnds = []
+
+    def _cb(hwnd, _l):
+        p = ctypes.c_ulong(0)
+        u32.GetWindowThreadProcessId(ctypes.c_void_p(hwnd), ctypes.byref(p))
+        if p.value == proc.pid and u32.IsWindowVisible(ctypes.c_void_p(hwnd)):
+            hwnds.append(hwnd)
+        return True
+
+    cb = WNDENUMPROC(_cb)
+    u32.EnumWindows(cb, None)
+    del cb
+    for hwnd in hwnds:
+        u32.PostMessageW(ctypes.c_void_p(hwnd), WM_CLOSE, None, None)
+    try:
+        proc.wait(timeout=3)
+        return True
+    except subprocess.TimeoutExpired:
+        return False
+
+
+def reset_heartbeat(note: str) -> None:
+    """
+    把心跳标成"正常退出"。
+
+    必须在**杀掉进程之后、下一个进程启动之前**立刻做，否则下一轮启动会
+    看到脏心跳、归档一个 crash_NN.log。（踩过：一轮 3 次的验证攒下好几个
+    假崩溃档案，比真故障还难查。）
+
+    2026-09-27 起**不再弹窗提示**了，所以误报不会再来烦用户；但档案照样
+    会占掉 30 个槽位之一，把真的挤掉 —— 所以这个复位还是得做。
+    """
+    hb = os.path.join(ROOT, "logs", "heartbeat.json")
+    if not os.path.exists(hb):
+        return
+    try:
+        with open(hb, "w", encoding="utf-8") as fh:
+            fh.write(f'{{"clean": true, "ts": 0, "note": "{note}"}}\n')
+    except OSError:
+        pass
+
+
+def visible_console_windows(pid):
+    """找出属于 pid 的、还看得见的控制台窗口（黑窗）。"""
+    found = []
+    pid_box = ctypes.c_ulong(0)
+
+    def _cb(hwnd, _l):
+        if not u32.IsWindowVisible(ctypes.c_void_p(hwnd)):
+            return True
+        buf = ctypes.create_unicode_buffer(256)
+        u32.GetClassNameW(ctypes.c_void_p(hwnd), buf, 256)
+        if buf.value != "ConsoleWindowClass":
+            return True
+        u32.GetWindowThreadProcessId(ctypes.c_void_p(hwnd),
+                                     ctypes.byref(pid_box))
+        if int(pid_box.value) == pid:
+            title = ctypes.create_unicode_buffer(256)
+            u32.GetWindowTextW(ctypes.c_void_p(hwnd), title, 256)
+            found.append((int(hwnd), title.value))
+        return True
+
+    cb = WNDENUMPROC(_cb)
+    u32.EnumWindows(cb, None)
+    del cb
+    return found
+
+
+def other_instances(exclude_pid=None):
+    """列出还活着的 VidSlim.exe（排除我们自己刚起的那个）。"""
+    out = []
+    try:
+        # 不传 text=True：tasklist 在中文系统上吐 GBK，硬按 utf-8 解会炸
+        r = subprocess.run(["tasklist", "/FI", "IMAGENAME eq VidSlim.exe",
+                            "/FO", "CSV", "/NH"],
+                           capture_output=True, timeout=20)
+    except Exception:
+        return out
+    raw = r.stdout
+    try:
+        text = raw.decode("gbk")
+    except UnicodeDecodeError:
+        text = raw.decode("utf-8", "replace")
+    for line in text.splitlines():
+        parts = [p.strip('"') for p in line.split('","')]
+        if len(parts) >= 2 and parts[0].lower().startswith("vidslim.exe"):
+            try:
+                pid = int(parts[1])
+            except ValueError:
+                continue
+            if pid != exclude_pid:
+                out.append(pid)
+    return out
+
+
+def kill_leftovers():
+    """
+    开跑前清掉残留实例。
+
+    为什么必须先清：程序有**单实例保护**，已经有实例在跑时新的那个会
+    立刻正常退出（退出码 0）。不清的话每一轮都会被记成"启动就崩" ——
+    上一版脚本就因为这个误报了 4 次。
+    """
+    leftovers = other_instances()
+    if not leftovers:
+        return 0
+    subprocess.run(["taskkill", "/F", "/IM", "VidSlim.exe"],
+                   capture_output=True, timeout=20)
+    time.sleep(1.5)
+    return len(leftovers)
+
+
+def main():
+    global FAILED
+    rounds = int(sys.argv[1]) if len(sys.argv) > 1 else 5
+    if not os.path.exists(EXE):
+        print(f"找不到 {EXE}，先打包")
+        return 1
+
+    killed = kill_leftovers()
+    if killed:
+        print(f"（先清掉 {killed} 个残留实例 —— 不清理它们会让新进程"
+              f"被单实例保护挡掉，看起来像崩溃）")
+
+    before = os.path.getsize(LOG) if os.path.exists(LOG) else 0
+    print(f"启动 {rounds} 轮，每轮看：活没活着 / 有没有黑窗 / 句柄有没有效\n")
+
+    for i in range(1, rounds + 1):
+        proc = subprocess.Popen([EXE], cwd=ROOT)
+        time.sleep(4.0)                      # 够它起来并进入主循环
+        rc = proc.poll()
+        alive = rc is None
+        cons = visible_console_windows(proc.pid) if alive else []
+
+        if not alive:
+            still = other_instances(exclude_pid=proc.pid)
+            if still:
+                print(f"  第 {i:2d} 轮：⚠ 已被单实例保护挡掉"
+                      f"（还有 {len(still)} 个实例在跑：{still[:3]}）")
+            else:
+                print(f"  第 {i:2d} 轮：✗ 进程没了（退出码 {rc}）—— 启动就崩了")
+                FAILED += 1
+        elif cons:
+            print(f"  第 {i:2d} 轮：✗ 活着，但有 {len(cons)} 个可见黑窗 "
+                  f"{cons[:2]}")
+            FAILED += 1
+        else:
+            print(f"  第 {i:2d} 轮：✓ 活着（pid {proc.pid}）、没有黑窗")
+
+        if alive:
+            # 先试一试优雅关闭（目前 × 是隐藏到托盘，会失败）；
+            # 关不掉就强杀，然后**立刻**把心跳标成正常退出，
+            # 免得下一轮启动把这次强杀当成闪退归档。
+            if not close_gracefully(proc):
+                proc.terminate()
+                try:
+                    proc.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+            reset_heartbeat("启动验证：本轮结束")
+        time.sleep(1.0)
+
+    # 句柄到底有效吗 —— 程序自己把结论写进日志了
+    print("\n程序记录的启动情况（logs\\stderr.log 尾部）：")
+    if os.path.exists(LOG):
+        with open(LOG, "r", encoding="utf-8", errors="replace") as fh:
+            fh.seek(before)
+            tail = fh.read()
+        keep = [ln for ln in tail.splitlines()
+                if ("修复前" in ln or "启动 ===" in ln or "本次修复" in ln)]
+        for line in keep[-rounds * 3:]:
+            print("   " + line.strip())
+        if not keep:
+            print("   （日志里没有新的启动记录 —— 说明进程没能走到写日志那一步）")
+            FAILED += 1
+
+    # 兜底复位（正常路径每轮结束就复位过了）
+    reset_heartbeat("启动验证：收尾")
+    print("\n心跳已复位")
+
+    print(f"\n结果：{'全部通过' if not FAILED else f'{FAILED} 项失败'}")
+    return 1 if FAILED else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

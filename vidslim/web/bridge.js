@@ -1,0 +1,1329 @@
+/* ============================================================
+   后端接入层
+
+   职责：把 Python 推来的快照灌进界面，把界面操作发回 Python。
+
+   为什么要分一层：
+   - app.js 原本用写死的 DATA 跑原型，改起来会污染原型的演示能力
+   - 这里只需要在快照到达时替换 DATA 并重绘，其余渲染逻辑完全复用
+
+   有没有后端都能跑：
+   纯浏览器打开时 window.pywebview 不存在，走假数据预览；
+   在 pywebview 里跑时走真实数据。
+   ============================================================ */
+
+(function () {
+  'use strict';
+
+  // 注意：不能在脚本执行时立刻判断 pywebview 在不在。
+  // WebView2 注入 window.pywebview 的时机晚于 DOMContentLoaded，
+  // 这里若定死成 false，后面整条链路都会走"纯浏览器"分支（踩过）。
+  // 改成：先乐观假设有后端，就绪回调里再按实际情况修正。
+  let HAS_BACKEND = false;
+  let lastSnap = null;
+  // 调试用：自动化测试要确认快照内容
+  window.__snapDebug = () => lastSnap;
+  window.__hasBackend = false;
+
+  /* ============================================================
+     多语言
+     ============================================================
+     词表由后端整份给（bridge.strings），这里只负责查和套。
+     · t(key)        取一条；查不到就返回 key 本身（界面上能一眼看出漏了）
+     · t(key, {n:3}) 带占位符替换，占位符写作 {n}
+     · applyLanguage 遍历 [data-i18n] 批量换文字，切完立即生效，不用重启
+     ============================================================ */
+  let STRINGS = {};          // 当前语言的词表（后端已和中文合并过）
+  let LANG = 'zh-CN';
+  /* 最后一次拿到的设置快照。切语言后要拿它重绘设置页 ——
+     否则页面上由 JS 拼出来的内容（条数、推荐标签）停在旧语言。 */
+  let LAST_CFG = null;
+  /* 当前被正在处理的路径占用的规则 id。占用中整条锁死：
+     参数、名字、删除、保存全部禁用。 */
+  let BUSY_RULE = '';
+  let BUSY_PATH = '';
+
+  /* 数字的单复数。
+     英文和日文里 1 和 2 的写法不同（1 entry / 2 entries），
+     中文没有这个问题。约定：key 后面加 `_one` 就是"数量为 1"的写法，
+     t() 发现 vars.n === 1 且有 `key_one` 就优先用它。
+     其它语言不用建 `_one`，查不到自然回退到通用写法。 */
+  function t(key, vars) {
+    let useKey = key;
+    if (vars && Number(vars.n) === 1 && STRINGS[key + '_one'] !== undefined) {
+      useKey = key + '_one';
+    }
+    let v = STRINGS[useKey];
+    if (v === undefined && window.ZH_FALLBACK) v = window.ZH_FALLBACK[useKey];
+    if (v === undefined) v = STRINGS[key];
+    if (v === undefined) return key;
+    if (vars) {
+      v = String(v).replace(/\{(\w+)\}/g, (m, name) =>
+        (vars[name] !== undefined ? String(vars[name]) : m));
+    }
+    return v;
+  }
+  window.t = t;
+
+  function lang() { return LANG; }
+  window.lang = lang;
+
+  /* 把带 data-i18n 的元素文字换掉。
+     属性版：
+       data-i18n       → textContent
+       data-i18n-ph    → placeholder
+       data-i18n-title → title
+     值可以是 key，也可以写成 "key|变量1=值1;变量2=值2" 这种带参形式。 */
+  function applyLanguage() {
+    document.querySelectorAll('[data-i18n]').forEach(el => {
+      const spec = el.dataset.i18n;
+      const [key, args] = spec.split('|');
+      el.textContent = t(key, parseArgs(args));
+    });
+    document.querySelectorAll('[data-i18n-ph]').forEach(el => {
+      el.setAttribute('placeholder', t(el.dataset.i18nPh));
+    });
+    document.querySelectorAll('[data-i18n-title]').forEach(el => {
+      el.setAttribute('title', t(el.dataset.i18nTitle));
+    });
+
+    // 语言标记：日文用日文字形，中文用简体/繁体字形
+    document.documentElement.lang = LANG;
+    // 让本地渲染函数（表格、报告、设置页）按新语言重绘。
+    // 这些函数是自己拼字符串写进 DOM 的，不走 data-i18n，
+    // 不重跑的话切语言后它们的内容还停在旧语言（踩过：清理项条数一直是中文）。
+    if (typeof renderTable === 'function') renderTable();
+    /* 草稿区和任务队列的按钮文字是渲染时用 t() 拼进去的，
+       词表刚加载完必须重绘一次 —— 否则第一次渲染拿到的是"词表还没到"
+       时的结果，和后面几行对不上（踩过：第一行按钮显示成别的文案）。
+       用 forceApply：签名没变时普通 apply 会跳过重绘。 */
+    if (typeof window.QUEUE !== 'undefined' && window.QUEUE.forceApply
+        && typeof lastSnap !== 'undefined' && lastSnap && lastSnap.queue) {
+      window.QUEUE.forceApply(lastSnap.queue);
+    }
+    /* 重绘会丢掉行内"确认移除"的中间态，把还没到期的定时器重挂一次。
+       重绘只发生在切语言/词表加载时，频率很低，这里恢复成本可以忽略。 */
+    if (typeof window.QUEUE.resumeArmed === 'function') {
+      window.QUEUE.resumeArmed();
+    }
+    refreshRules();
+    if (typeof applySettingsToUi === 'function' && LAST_CFG) {
+      // 先把语言同步进去再刷 UI。
+      // 否则 applySettingsToUi 拿的是切换前的 cfg，会把刚设好的
+      // 语言下拉又刷回旧值（踩过：切了语言，下拉还显示原来的语言）
+      LAST_CFG.language = LANG;
+      applySettingsToUi(LAST_CFG);
+    }
+    /* 语言下拉最后画：选项要用**各语言自己的写法**写自己的名字
+       （English / 日本語），不能跟着界面语言翻译。
+       必须放在 applySettingsToUi 之后 —— 那一步会按 cfg 重设下拉，
+       放前面会被它覆盖掉（踩过：切了语言，下拉还显示"简体中文"）。 */
+    renderLanguageSelect();
+    // reportFor 定义在 app.js 顶层（let），这里用 typeof 保护
+    if (typeof showReportList === 'function'
+        && typeof reportFor !== 'undefined' && reportFor === null) {
+      showReportList();
+    }
+    if (lastSnap) applySnapshot(lastSnap, true);
+  }
+  window.applyLanguage = applyLanguage;
+
+  function parseArgs(spec) {
+    if (!spec) return null;
+    const out = {};
+    spec.split(';').forEach(pair => {
+      const i = pair.indexOf('=');
+      if (i > 0) out[pair.slice(0, i).trim()] = pair.slice(i + 1).trim();
+    });
+    return out;
+  }
+
+  /* 向后端要一份词表并套用。lang 为空表示用当前语言。 */
+  /* 按当前语言重画语言下拉：选项用母语自名，选中项跟着 LANG 走 */
+  function renderLanguageSelect() {
+    const sel = document.querySelector('[data-select][data-key="language"]');
+    if (!sel) return;
+    const box = sel.querySelector('.select-box span');
+    const menu = sel.querySelector('.select-menu');
+    if (!box || !menu) return;
+
+    // 选项文字取 LANGUAGE_LABELS（后端下发时已带 languages，这里用本地表兜底）
+    const labels = window.LANGUAGE_LABELS || {
+      'zh-CN': '简体中文', 'zh-TW': '繁體中文', 'en': 'English', 'ja': '日本語'
+    };
+    const items = document.querySelectorAll('body > .select-menu');
+    // 菜单可能被移到 body 上（见 app.js 的 adoptMenu），那种情况也要认
+    let target = menu;
+    for (const m of items) {
+      if (m._owner === sel) { target = m; break; }
+    }
+    target.querySelectorAll('.opt').forEach(o => {
+      const v = o.dataset.value;
+      if (labels[v]) o.textContent = labels[v];
+      o.classList.toggle('active', v === LANG);
+    });
+    box.textContent = labels[LANG] || LANG;
+  }
+  window.renderLanguageSelect = renderLanguageSelect;
+
+  function loadStrings(want) {
+    return call('strings', want || '').then(r => {
+      if (!r) return false;
+      STRINGS = r.strings || {};
+      // 语言下拉的母语名，随词表一起下发
+      if (r.language_labels) window.LANGUAGE_LABELS = r.language_labels;
+      LANG = r.lang || 'zh-CN';
+      applyLanguage();
+      return true;
+    });
+  }
+  window.loadStrings = loadStrings;
+
+  /* Python 调这个把状态推过来 */
+  window.VS = {
+    onSnapshot: function (data) {
+      if (!data) return;
+      lastSnap = data;
+      applySnapshot(data);
+    }
+  };
+
+  /* 把后端结构转成 app.js 认得的结构 */
+  function applySnapshot(snap) {
+    // 记住展开状态：后端不存这个，重绘时按前端自己的记录恢复
+    const expandedBefore = {};
+    (window.DATA || []).forEach(p => { expandedBefore[p.path] = p.expanded; });
+    const checkedBefore = {};
+    (window.DATA || []).forEach(p => { checkedBefore[p.path] = p.checked; });
+
+    window.DATA = (snap.jobs || []).map(j => ({
+      id: j.id,
+      path: j.path,
+      // 勾选状态优先用本地记录，其次用后端回传
+      checked: j.id in checkedBefore ? checkedBefore[j.id] : !!j.checked,
+      expanded: expandedBefore[j.id] || false,
+      encode: j.encode || 0,
+      skip: j.skip || 0,
+      duration: j.duration || '—',
+      size: j.size || '—',
+      rule: j.rule_id || '',
+      done: j.done || 0,
+      total: j.total || 0,
+      running: (j.active || 0) > 0,
+      state: j.error ? 'err' : 'pending',
+      scanning: j.scanning,
+      files: (j.files || []).map(f => ({
+        name: f.name,
+        size: f.size,
+        state: f.state,
+        error: f.error,
+        detail: f.detail
+      }))
+    }));
+
+    // 规则列表
+    if (snap.rules && snap.rules.length) {
+      window.RULES = snap.rules.map(r => ({
+        id: r.id,
+        name: r.name,
+        isDefault: !!r.is_default,
+        builtin: !!r.is_default
+      }));
+    }
+
+    window.TOTALS = snap.totals || {};
+    window.PROGRESS = snap.progress || {};
+    window.RUN_STATE = {
+      running: !!snap.running,
+      paused: !!snap.paused
+    };
+
+    if (typeof renderTable === 'function') renderTable();
+    // 规则列表不在这里重绘：它由 refreshRules() 按后端数据渲染，
+    // 放进快照周期里每秒重建一次既浪费又会被旧原型函数干扰。
+    // 顺序要紧：renderTable 内部会走 __hasBackend 的提前 return，
+    // 统计条必须在它之后刷，否则会被原型假数据盖住。
+    renderStrip(snap);
+    if (typeof syncToolbar === 'function') syncToolbar(snap);
+
+    // 草稿区与任务队列：两页共用同一份 queue 数据
+    if (snap.queue && typeof window.QUEUE !== 'undefined') {
+      window.QUEUE.apply(snap.queue);
+    }
+
+    // 报告角标 = 失败文件数。为 0 就不显示，别留个"2"挂在那儿
+    const failEl = document.getElementById('nav-fail');
+    if (failEl) {
+      const n = (snap.progress && snap.progress.failed) || 0;
+      failEl.textContent = n;
+      failEl.style.display = n ? 'inline-block' : 'none';
+    }
+
+    // 报告页正开着的话，跟着刷新
+    if (typeof reportFor !== 'undefined' && reportFor) refreshOpenReport();
+  }
+
+  /* 规则改名。失败原因由后端给代码，这里翻译成当前语言 ——
+     以前后端只返回 true/false，界面一律提示"默认规则不可改名"，
+     重名和空名字也报这句，完全误导（踩过）。 */
+  const RENAME_MSG = {
+    builtin: 'web.rules.rename.builtin',
+    dup: 'web.rules.rename.dup',
+    empty: 'web.rules.rename.empty',
+    not_found: 'web.rules.rename.not_found'
+  };
+
+  window.renameRuleNow = function (name) {
+    const id = RULE_STATE.active;
+    if (!id) return;
+    const before = ruleDisplayName(RULE_STATE.rule || {});
+    call('rename_rule', id, name).then(r => {
+      if (!r || !r.ok) {
+        const key = RENAME_MSG[r && r.reason];
+        toast(key ? t(key) : t('web.rules.fail_rename'));
+        // 改名被拒就把输入框还原成原来的名字，
+        // 否则输入框里留着用户刚敲的、实际没生效的内容
+        const el = document.getElementById('rule-name');
+        if (el && before !== undefined) el.value = before;
+        return;
+      }
+      refreshRules();
+    });
+  };
+
+  /* ============================================================
+     压缩规则页
+     ============================================================ */
+  let RULE_STATE = { rules: [], active: '', rule: null, encoder_label: '' };
+  /* 编辑态：有未保存改动时为 true。保存 / 取消 / 切规则后复位。
+     必须声明在 renderRulePane 之前 —— 那个函数里会读它。 */
+  let RULE_DIRTY = false;
+
+  /* 质量值那一行。编码器和编码方式都从**当前编辑中的 rule** 现场拼，
+     不能用后端回的 encoder_label —— 那个是整包刷新时才更新的，
+     编辑期间一直是旧值，导致切了编码器这行还写着上一个。 */
+  /* 编码器全称。AV1 / H.265 / H.264 是专有名词，四种语言都写原文；
+     只有括号里的 HEVC / AVC 也保持英文缩写。 */
+  const ENC_FULL = { av1: 'AV1', hevc: 'H.265 (HEVC)', h264: 'H.264 (AVC)' };
+  const MODE_KEY = { auto: 'web.encoder.mode_auto',
+                     hw: 'web.encoder.mode_hw',
+                     sw: 'web.encoder.mode_sw' };
+  /* 规则的显示名：内置规则用翻译后的名字，用户自己起的原样显示。
+     存盘里始终是原名 —— 只影响显示。 */
+  function ruleDisplayName(r) {
+    if (r && r.name_key) return t(r.name_key);
+    return (r && r.name) || '';
+  }
+  window.ruleDisplayName = ruleDisplayName;
+
+  /* 原来这里渲染一行"28（高）：数值越小画质越高、体积越大"。
+     2026-12-04 用户要求去掉：这句话和滑条下面的"更高画质 / 更小体积"
+     说的是同一件事，重复了。留个空函数，老调用点不用全改。 */
+  function renderQualityHint() {}
+  window.renderQualityHint = renderQualityHint;
+
+  function renderRulePane(data) {
+    RULE_STATE = data;
+    const rule = data.rule || {};
+
+    // 左侧规则列表：只往 #rule-list 里写，按钮和计数固定在底部不参与重排
+    const list = document.getElementById('rule-list');
+    if (list) {
+      list.innerHTML = '';
+      (data.rules || []).forEach(r => {
+        const div = document.createElement('div');
+        div.className = 'rule-item' + (r.id === data.active ? ' active' : '');
+        // 名字单独包一层：只有它能被 … 截断，徽标不能被挤走
+        const nameSpan = document.createElement('span');
+        nameSpan.className = 'rule-name-txt';
+        nameSpan.textContent = ruleDisplayName(r);
+        nameSpan.title = ruleDisplayName(r);      // 悬停看全名
+        div.appendChild(nameSpan);
+        if (r.builtin) {
+          const tag = document.createElement('span');
+          tag.className = 'tag';
+          tag.textContent = t('web.rules.badge_default');
+          div.appendChild(tag);
+        }
+        // 被正在处理的路径占用的规则：整条锁死。加个锁标记，
+        // 点它还是能看（只是不能改），不拦切换。
+        const locked = !!r.id && r.id === data.busy_rule;
+        div.classList.toggle('locked', locked);
+        if (locked) {
+          const lk = document.createElement('span');
+          lk.className = 'tag lock';
+          lk.textContent = t('web.rules.busy_badge');
+          lk.title = t('web.rules.locked_tip', { path: data.busy_path || '' });
+          div.appendChild(lk);
+        }
+        div.title = locked ? t('web.rules.locked_tip', { path: data.busy_path || '' })
+                   : (r.builtin ? t('web.rules.cannot_delete') : '');
+        div.addEventListener('click', () => {
+          if (r.id === data.active) return;
+          var go = function () {
+            setRuleDirty(false);
+            VSACT.selectRule(r.id).then(refreshRules);
+          };
+          if (!RULE_DIRTY) { go(); return; }
+          jsConfirm({
+            title: t('dialog.discard_changes'),
+            body: t('web.rules.confirm_switch'),
+            okText: t('btn.confirm')
+          }).then(function (ok) { if (ok) go(); });
+        });
+        list.appendChild(div);
+      });
+      const countEl = document.getElementById('rule-count');
+      if (countEl) {
+        countEl.textContent = t('web.rules.count', { n: data.custom_count || 0, max: 10 });
+      }
+      // 默认规则不能删
+      const del = document.getElementById('btn-rule-del');
+      if (del) {
+        const busy = !!rule.id && rule.id === data.busy_rule;
+        del.disabled = !!rule.builtin || busy;
+        del.title = busy ? t('web.rules.locked_tip', { path: data.busy_path || '' })
+                  : (rule.builtin ? t('web.rules.cannot_delete') : '');
+      }
+      // 占用中：保存按钮的逻辑交给 setRuleDirty，这里只记状态
+      BUSY_RULE = data.busy_rule || '';
+      BUSY_PATH = data.busy_path || '';
+    }
+
+    // 占用状态可能刚变（进页面时路径正好开跑）：锁要当场套上，
+    // 不能等下一次按钮状态变化才生效
+    applyRuleLock(rule.id === (data.busy_rule || ''), data.busy_path || '');
+
+    // 按钮状态重新套一遍：切到别的规则时未保存的改动已经没了，要复原
+    setRuleDirty(RULE_DIRTY);
+
+
+    // 名称
+    const nameEl = document.getElementById('rule-name');
+    if (nameEl && document.activeElement !== nameEl) {
+      nameEl.value = ruleDisplayName(rule);
+    }
+
+    // 说明行：编码器 + 实际 CQ
+    renderQualityHint(rule);
+
+    // 编码格式：按探测结果禁用不可用的项 + 写说明
+    renderEncoder(data);
+
+    // 质量档位
+    const seg = document.getElementById('seg-quality');
+    if (seg) {
+      seg.querySelectorAll('button').forEach(b => {
+        b.classList.toggle('active', b.dataset.value === rule.quality);
+      });
+    }
+
+    // 自定义 CQ 输入框：只在"自定义"档位时出现
+    renderCqInput(rule);
+
+    // 所有带 data-key 的控件
+    document.querySelectorAll('.rule-content [data-key]').forEach(el => {
+      const key = el.dataset.key;
+      const value = rule[key];
+      if (value === undefined || value === null) return;
+
+      if (el.classList.contains('seg')) {
+        el.querySelectorAll('button').forEach(b => {
+          b.classList.toggle('active', b.dataset.value === String(value));
+        });
+        return;
+      }
+      // 下拉
+      const opts = el.querySelectorAll('.opt');
+      let hit = null;
+      opts.forEach(o => {
+        if (String(o.dataset.value) === String(value)) hit = o;
+      });
+      if (!hit) {
+        // 值不在预设列表里（手改过 rules.json）：临时标一个
+        const box = el.querySelector('.select-box span');
+        if (box) box.textContent = String(value);
+        return;
+      }
+      opts.forEach(o => o.classList.remove('active'));
+      hit.classList.add('active');
+      const box = el.querySelector('.select-box span');
+      if (box) box.textContent = hit.textContent;
+    });
+  }
+
+  /* 编码器：三态徽标 + 逐个说明 + 不支持时的红色选中态 */
+  const ENC_DESC_KEY = {
+    av1: 'web.encoder.av1.desc',
+    hevc: 'web.encoder.hevc.desc',
+    h264: 'web.encoder.h264.desc'
+  };
+  const ENC_BAD_KEY = {
+    av1: 'web.encoder.av1.unsupported',
+    hevc: 'web.encoder.hevc.unsupported',
+    h264: 'web.encoder.h264.unsupported'
+  };
+
+  function renderEncoder(data) {
+    const seg = document.getElementById('seg-encoder');
+    const badge = document.getElementById('encoder-badge');
+    const text = document.getElementById('encoder-hint');
+    const list = data.encoders || [];
+    const byKey = {};
+    list.forEach(e => { byKey[e.key] = e; });
+    const cur = (data.rule || {}).encoder;
+    const curInfo = byKey[cur];
+
+    if (seg) {
+      seg.querySelectorAll('button').forEach(b => {
+        const info = byKey[b.dataset.value];
+        const on = info ? info.available : false;
+        // 不支持的也能点（用户可能想先看看说明），但选中态标红
+        b.classList.toggle('active', b.dataset.value === cur);
+        b.classList.toggle('unsupported', !on);
+        b.title = on ? '' : t('web.encoder.unsupported_short');
+      });
+    }
+
+    if (badge && curInfo) {
+      const state = !curInfo.available ? 'bad'
+        : (curInfo.recommended ? 'rec' : 'ok');
+      badge.className = 'enc-badge ' + state;
+      badge.textContent = state === 'bad'
+        ? t('web.encoder.badge_unsupported')
+        : (state === 'rec' ? t('web.encoder.badge_recommended')
+                           : t('web.encoder.badge_available'));
+    }
+
+    if (text) {
+      if (!curInfo) {
+        text.textContent = t('web.encoder.detecting_hint');
+      } else if (!curInfo.available) {
+        text.textContent = t(ENC_BAD_KEY[cur] || ENC_BAD_KEY.av1) + ' ' +
+          t('web.encoder.unsupported_suffix');
+      } else {
+        // 只说格式本身的取舍。本机能不能硬编、推不推荐，徽标已经表达了，
+        // 正文再重复一遍只会让这句话变长。
+        let desc = t(ENC_DESC_KEY[cur] || ENC_DESC_KEY.av1);
+        if (!curInfo.hw_ok && curInfo.sw_ok) {
+          desc += ' ' + t('web.encoder.software_only');
+        }
+        text.textContent = desc;
+      }
+    }
+  }
+
+  /* 自定义画质值：只在 quality === 'custom' 时显示输入框 */
+  function renderCqInput(rule) {
+    const box = document.getElementById('cq-input');
+    const slider = document.getElementById('cq-slider');
+    const field = document.getElementById('cq-field');
+    const rangeEl = document.getElementById('cq-range');
+    if (!box || !slider || !field) return;
+
+    // 常驻显示：不再 only-custom。非自定义时锁成只读，
+    // 但**照常填值** —— 用户能看到"高档=34"这种信息，不用切到自定义才知道。
+    const isCustom = rule.quality === 'custom';
+    box.classList.toggle('locked', !isCustom);
+    slider.disabled = !isCustom;
+    field.disabled = !isCustom;
+
+    // 两个范围都由后端给：
+    //   cq_slider_range —— 轨道两端（该编码器 -cq 的硬件接受范围）
+    //   cq_range        —— 高亮区间（肉眼能看出差别的范围，拖到外面没意义）
+    // 范围挂在**这条规则自己**身上（随 rule 一起返回），
+    // 不要从 RULE_STATE 拿 —— 那是整包时才更新的旧值。
+    const track = rule.cq_slider_range || rule.cq_range || [0, 63];
+    const valid = rule.cq_range || track;
+
+    slider.min = track[0];
+    slider.max = track[1];
+    field.min = valid[0];
+    field.max = valid[1];
+
+    if (rangeEl) rangeEl.textContent = t('web.quality.suggest_range', { lo: valid[0], hi: valid[1] });
+
+    // 高亮区间换算成轨道百分比
+    const span = Math.max(1, track[1] - track[0]);
+    const lo = ((valid[0] - track[0]) / span) * 100;
+    const hi = ((valid[1] - track[0]) / span) * 100;
+    slider.style.setProperty('--lo', lo.toFixed(2) + '%');
+    slider.style.setProperty('--hi', hi.toFixed(2) + '%');
+
+    // rule.cq 由后端按"当前档位 + 当前编码器"算好：
+    // 档位是高/中/低时就是该档的 CQ，自定义时是自定义值
+    const cur = rule.cq != null ? Number(rule.cq) : valid[0];
+    if (document.activeElement !== slider) slider.value = String(cur);
+    if (document.activeElement !== field) field.value = String(cur);
+
+  }
+
+  /* 提交自定义 CQ：按当前编码器写进对应的字段 */
+  function commitCq(raw, fromSlider) {
+    const rule = RULE_STATE.rule || {};
+    const enc = rule.encoder || 'av1';
+    // 每个编码器各存一份数字，切回来还是原来的值
+    const key = 'custom_cq_' + enc;
+    const n = parseInt(raw, 10);
+    if (isNaN(n)) { renderCqInput(rule); return; }
+    // 标记来源，applyRuleField 回来时据此决定要不要弹"已调整"
+    window.__cqFromSlider = !!fromSlider;
+    window.applyRuleField(key, n, String(n));
+  }
+
+  /* 滑条：拖动时只同步数字框（不提交），松手才提交 ——
+     拖动过程中每像素都发请求会把后端刷爆，也会让撤销粒度碎成渣。 */
+  document.addEventListener('input', (ev) => {
+    const el = ev.target;
+    if (!el || el.id !== 'cq-slider') return;
+    const field = document.getElementById('cq-field');
+    if (field) field.value = el.value;
+  });
+  document.addEventListener('change', (ev) => {
+    const el = ev.target;
+    if (!el) return;
+    if (el.id === 'cq-slider') {
+      commitCq(el.value, true);      // 滑条：不弹"已调整"
+    } else if (el.id === 'cq-field') {
+      commitCq(el.value, false);     // 手打：越界时要提示
+    }
+  });
+
+  function refreshRules() {
+    return call('rules').then(d => {
+      if (!d) {
+        // 后端还没就绪（pywebview 注入晚于首帧）—— 稍后重试一次，
+        // 否则规则列表会一直空着，直到下次有人手动触发刷新。
+        setTimeout(refreshRules, 300);
+        return d;
+      }
+      renderRulePane(d);
+      return d;
+    });
+  }
+
+  window.refreshRulesNow = refreshRules;
+
+  /* 编辑态只管按钮能不能按，文字始终不变 —— 变文字会让按钮宽度跳。 */
+  /* 把"这条规则被占用"的锁套到编辑区上。
+     占用中：参数控件、名字输入框、保存按钮全禁用，只有取消能点。
+     独立成一个函数，因为占用状态随时会变，不一定伴随按钮状态变化。 */
+  function applyRuleLock(locked, path) {
+    const pane = document.getElementById('rule-edit-pane');
+    const nameEl = document.getElementById('rule-name');
+    const save = document.getElementById('btn-rule-save');
+    if (nameEl) {
+      nameEl.disabled = !!locked;
+      nameEl.title = locked ? t('web.rules.locked_tip', { path }) : '';
+    }
+    if (pane) {
+      pane.querySelectorAll('input,select,button').forEach(el => {
+        if (el.id === 'btn-rule-cancel') return;     // 取消不改数据
+        if (el.id === 'btn-rule-save') return;       // 由 setRuleDirty 管
+        el.disabled = !!locked || el.dataset.ownDisabled === '1';
+      });
+      pane.classList.toggle('locked', !!locked);
+    }
+    if (locked && save) save.disabled = true;
+  }
+  window.applyRuleLock = applyRuleLock;
+
+  function setRuleDirty(on) {
+    RULE_DIRTY = !!on;
+    const cur = (RULE_STATE.rule || {}).id;
+    const busy = !!cur && cur === BUSY_RULE;
+    const save = document.getElementById('btn-rule-save');
+    const cancel = document.getElementById('btn-rule-cancel');
+    if (save) {
+      save.disabled = !RULE_DIRTY || busy;
+      save.title = busy ? t('web.rules.locked_tip', { path: BUSY_PATH }) : '';
+    }
+    if (cancel) cancel.disabled = !RULE_DIRTY;
+    // 编辑区整体禁用：参数控件、名字输入框
+    const pane = document.getElementById('rule-edit-pane');
+    if (pane) {
+      pane.querySelectorAll('input,select,button').forEach(el => {
+        if (el.id === 'btn-rule-cancel') return;   // 取消不改数据，可以点
+        el.disabled = busy || el.dataset.ownDisabled === '1';
+      });
+    }
+    if (busy) {
+      const nameEl = document.getElementById('rule-name');
+      if (nameEl) nameEl.disabled = true;
+    }
+  }
+  window.setRuleDirty = setRuleDirty;
+
+  /* 名字输入框只是"本地编辑"，不再一输入就落盘。
+     改名和改参数一样，都要点保存才生效 —— 以前 onchange 直接提交，
+     每敲一次就落盘一次，名字被反复拼接（踩过）。 */
+  window.markRuleDirty = function () {
+    const el = document.getElementById('rule-name');
+    const cur = el ? el.value.trim() : '';
+    const orig = ruleDisplayName(RULE_STATE.rule || {});
+    if (cur !== orig) setRuleDirty(true);
+  };
+
+  /* 改一个字段：只进内存，不写盘、不提示。等用户点保存。 */
+  /* 判断"值到底变没变"。数值字段按数字比，其余按字符串比 ——
+     前端拿到的 1080 可能是 "1080"，直接 === 会误判成"变了"。 */
+  function ruleValueChanged(key, next) {
+    const cur = (RULE_STATE.rule || {})[key];
+    if (cur === undefined || cur === null) return true;
+    const isNum = typeof cur === 'number' || typeof next === 'number';
+    if (isNum) {
+      const a = Number(cur);
+      const b = Number(next);
+      if (!isNaN(a) && !isNaN(b)) return a !== b;
+    }
+    return String(cur) !== String(next);
+  }
+
+  window.applyRuleField = function (key, rawValue, label) {
+    const id = RULE_STATE.active;
+    if (!id) return;
+    // 数值字段要转成数字，字符串字段原样传
+    const numeric = ['short_side', 'fps_cap', 'vmaf_every',
+                     'skip_factor', 'min_saving', 'custom_cq_av1',
+                     'custom_cq_hevc', 'custom_cq_h264'];
+    const value = numeric.indexOf(key) >= 0 ? Number(rawValue) : rawValue;
+
+    // 值没变就什么都不做：点了当前已选中的那一项不该点亮"保存"
+    if (!ruleValueChanged(key, value)) return;
+
+    call('set_rule_field', id, key, value).then(r => {
+      if (!r || !r.ok) {
+        if (r && r.rejected) {
+          // 选了本机不支持的编码格式：保留界面上这个选择（红色），
+          // 只提示不能保存 —— 直接回滚会让人以为自己点错了。
+          RULE_STATE.rule = Object.assign({}, RULE_STATE.rule, { [key]: value });
+          renderEncoder(RULE_STATE);
+          setRuleDirty(true);
+          toast(r.message || t('web.rules.unsupported_save'));
+          return;
+        }
+        toast((r && r.message) || t('web.rules.fail_edit'));
+        refreshRules();       // 其他错误：回滚成后端的真实值
+        return;
+      }
+      // 后端只改内存，把它的回包（已夹取过的值）贴回本地状态即可，
+      // 不用整包刷新 —— 那样会重排界面，正在操作的控件会失焦。
+      RULE_STATE.rule = r.rule;
+      // 用后端算出来的脏标记：改回原值时它会返回 false，按钮要熄灭
+      setRuleDirty(r.dirty !== false);
+      // 值被夹取过要说明，否则用户以为自己填 99999 生效了。
+      // **滑条不提示** —— 滑条本身有上下限，拖不出去，
+      // 后端返回的 notes 只是"夹到边界"，对用户没有信息量；
+      // 而且拖动时每松手一次就提交一次，会连弹好几条（用户反馈）。
+      // 只有手打数字框（值可能超出合法范围）才值得提示。
+      const fromSlider = (key.indexOf('custom_cq_') === 0 && window.__cqFromSlider);
+      if (!fromSlider && r.notes && r.notes.length) {
+        toast(t('web.rules.adjusted', { detail: r.notes.join(lang() === 'en' ? '; ' : '；') }));
+      }
+      window.__cqFromSlider = false;
+      if (key === 'encoder' || key === 'encoder_mode') {
+        renderEncoder(RULE_STATE);
+      }
+      // 换编码器会改变 CQ 的查表结果，这行必须跟着变
+      renderCqInput(r.rule);
+      renderQualityHint(r.rule);
+    });
+  };
+
+  /* 质量档位分段按钮 */
+  document.querySelectorAll('#seg-quality button').forEach(b => {
+    b.addEventListener('click', () => {
+      window.applyRuleField('quality', b.dataset.value, b.textContent);
+    });
+  });
+
+  /* 编码格式分段按钮：不可用的项直接拦住，不发请求 */
+  document.querySelectorAll('#seg-encoder button').forEach(b => {
+    b.addEventListener('click', () => {
+      if (b.disabled) return;
+      window.applyRuleField('encoder', b.dataset.value, b.textContent);
+    });
+  });
+
+  /* 新建 / 复制 / 删除 */
+  /* ============================================================
+     保存 / 取消 / 恢复默认
+     ============================================================ */
+
+  /* 保存成功的反馈：规则名那张卡亮一下 + 爆一簇彩片。
+     不用浮空 toast —— 那个出现在屏幕底部，和"我按了哪个按钮"离得太远。 */
+  function celebrateSaved() {
+    const card = document.querySelector('#rule-list .rule-item.active')
+      || document.querySelector('#rule-list .rule-item');
+    if (!card) return;
+
+    card.classList.remove('just-saved');
+    void card.offsetWidth;          // 强制重排，让动画能重复触发
+    card.classList.add('just-saved');
+    setTimeout(() => card.classList.remove('just-saved'), 900);
+
+    burstConfetti(card);
+  }
+
+  /* 从卡片中心往外撒小色片。纯 DOM + CSS 过渡，不引第三方库。 */
+  function burstConfetti(card) {
+    const box = document.createElement('div');
+    box.className = 'confetti-layer';
+    const r = card.getBoundingClientRect();
+    box.style.left = (r.left + r.width / 2) + 'px';
+    box.style.top = (r.top + r.height / 2) + 'px';
+
+    const COLORS = ['#2f7cf6', '#34c77b', '#f5a623', '#ef5b5b',
+                    '#a78bfa', '#38bdf8'];
+    const N = 18;
+    for (let i = 0; i < N; i++) {
+      const bit = document.createElement('i');
+      const angle = (Math.PI * 2 * i) / N + (Math.random() - 0.5) * 0.5;
+      // 半径给点随机，避免看起来像一朵规整的花
+      const dist = 46 + Math.random() * 58;
+      const dx = Math.cos(angle) * dist;
+      const dy = Math.sin(angle) * dist - 16;      // 略微上抛
+      const size = 5 + Math.random() * 5;
+      bit.style.width = size + 'px';
+      bit.style.height = (size * (0.4 + Math.random() * 0.8)) + 'px';
+      bit.style.background = COLORS[i % COLORS.length];
+      bit.style.setProperty('--dx', dx.toFixed(1) + 'px');
+      bit.style.setProperty('--dy', dy.toFixed(1) + 'px');
+      bit.style.setProperty('--rot', (Math.random() * 540 - 270).toFixed(0) + 'deg');
+      bit.style.animationDelay = (Math.random() * 60).toFixed(0) + 'ms';
+      box.appendChild(bit);
+    }
+    document.body.appendChild(box);
+    setTimeout(() => box.remove(), 1100);
+  }
+
+  window.VSACT_RULE = {
+    new: () => {
+      var go = function () {
+        call('new_rule', '').then(r => {
+          if (!r || !r.ok) { toast((r && r.message) || t('web.rules.fail_new')); return; }
+          setRuleDirty(false);
+          refreshRules();
+        });
+      };
+      // 有未保存改动就先拦住，免得悄悄丢掉
+      if (!RULE_DIRTY) { go(); return; }
+      jsConfirm({
+        title: t('dialog.discard_changes'),
+        body: t('web.rules.confirm_new'),
+        okText: t('btn.confirm')
+      }).then(function (ok) { if (ok) go(); });
+    },
+    clone: () => {
+      var go = function () {
+        call('clone_rule', RULE_STATE.active, '').then(r => {
+          if (!r || !r.ok) { toast((r && r.message) || t('web.rules.fail_clone')); return; }
+          setRuleDirty(false);
+          refreshRules();
+        });
+      };
+      if (!RULE_DIRTY) { go(); return; }
+      jsConfirm({
+        title: t('dialog.discard_changes'),
+        body: t('web.rules.confirm_clone'),
+        okText: t('btn.confirm')
+      }).then(function (ok) { if (ok) go(); });
+    },
+    del: () => {
+      const rule = RULE_STATE.rule || {};
+      jsConfirm({
+        title: t('dialog.delete_rule'),
+        body: t('web.rules.confirm_delete', { name: ruleDisplayName(rule) }),
+        okText: t('btn.remove'),
+        danger: true
+      }).then(function (ok) {
+        if (!ok) return;
+        VSACT_RULE._doDelete();
+      });
+    },
+    _doDelete: () => {
+      call('delete_rule', RULE_STATE.active).then(r => {
+        if (!r || !r.ok) { toast((r && r.message) || t('web.rules.fail_delete')); return; }
+        setRuleDirty(false);
+        refreshRules();
+      });
+    },
+    save: () => {
+      const id = RULE_STATE.active;
+      if (!id || !RULE_DIRTY) return;
+      // 名字和参数一起提交：名字先单独落盘（它有长度限制和重名检查，
+      // 失败时不该把参数也一起存进去），成功后再存参数。
+      const nameEl = document.getElementById('rule-name');
+      const wantName = nameEl ? nameEl.value.trim() : '';
+      const origName = ruleDisplayName(RULE_STATE.rule || {});
+      const nameStep = (wantName && wantName !== origName)
+        ? call('rename_rule', id, wantName).then(nr => {
+            if (!nr || !nr.ok) {
+              const key = RENAME_MSG[nr && nr.reason];
+              toast(key ? t(key) : t('web.rules.fail_rename'));
+              // 名字没存进去就把输入框还原，别让用户以为存上了
+              if (nameEl) nameEl.value = origName;
+              return false;
+            }
+            return true;
+          })
+        : Promise.resolve(true);
+      nameStep.then(nameOk => {
+        if (!nameOk) return;
+        call('save_rule', id).then(r => {
+        if (!r || !r.ok) {
+          toast((r && r.message) || t('web.rules.fail_save'));
+          return;
+        }
+        setRuleDirty(false);
+        // 名字可能改过，要刷列表；但不整包重排编辑区，避免输入框失焦
+        RULE_STATE.rule = r.rule;
+        refreshRules().then(finish => {
+          if (!finish) return;
+          setRuleDirty(false);
+          celebrateSaved();
+        });
+        });
+      });
+    },
+    cancel: () => {
+      if (!RULE_DIRTY) return;
+      const id = RULE_STATE.active;
+      call('cancel_rule', id).then(r => {
+        if (!r || !r.ok) { toast(t('web.rules.fail_cancel')); return; }
+        setRuleDirty(false);
+        refreshRules();
+      });
+    },
+    restore: () => {
+      const rule = RULE_STATE.rule || {};
+      const id = RULE_STATE.active;
+      const what = rule.builtin
+        ? t('web.rules.confirm_restore_default')
+        : t('web.rules.confirm_restore_custom', { name: ruleDisplayName(rule) });
+      jsConfirm({
+        title: t('dialog.confirm'),
+        body: what,
+        okText: t('btn.confirm'),
+        danger: !rule.builtin
+      }).then(function (ok) {
+        if (!ok) return;
+        call('restore_default_rule', id).then(r => {
+          if (!r || !r.ok) { toast((r && r.message) || t('web.rules.fail_restore')); return; }
+          setRuleDirty(r.dirty !== false);
+          refreshRules().then(() => setRuleDirty(r.dirty !== false));
+        });
+      });
+    }
+  };
+
+  /* app.js 的 renderTable 在有后端时调这个，直接用快照里的数 */
+  function renderStripFromSnapshot() {
+    if (lastSnap) renderStrip(lastSnap);
+  }
+  window.renderStripFromSnapshot = renderStripFromSnapshot;
+
+  /* 统计条：用后端算好的总数，不要前端自己再累加一遍 */
+  function renderStrip(snap) {
+    // 变量名避开 t：t() 是取词函数，同名会遮蔽它（踩过）
+    const totals = snap.totals || {};
+    const p = snap.progress || {};
+    const set = (id, text) => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = text;
+    };
+    // 队列口径优先：合计按"排队 + 正在跑"的任务算，
+    // engine.totals 把还没扫的路径也算进去，文件数永远是 0
+    const q = (snap.queue && snap.queue.totals) || null;
+    const paths = q ? q.paths : (totals.paths || 0);
+    const files = q ? q.files : (totals.files || 0);
+    const count = document.getElementById('strip-count');
+    if (count) {
+      count.innerHTML =
+        `${t('web.tasks.summary_total')} <b>${paths}</b> ${t('web.tasks.summary_paths')} · <b>${files}</b> ${t('web.tasks.summary_files')}`;
+    }
+    set('strip-encode', q
+      ? Math.max(0, (q.files || 0) - (q.skip || 0))
+      : (totals.encode || 0));
+    set('strip-skip', q ? (q.skip || 0) : (totals.skip || 0));
+    set('strip-duration', totals.duration || '—');
+    set('strip-size', q ? q.size : (totals.size || '—'));
+    set('strip-out', q ? q.estimated : (totals.estimated || '—'));
+    set('strip-eta', totals.eta || '—');
+
+    const pct = p.percent || 0;
+    const box = document.getElementById('strip-pct');
+    if (box) {
+      box.querySelector('.done').textContent = p.done || 0;
+      box.querySelector('.total').textContent = p.total || 0;
+      box.querySelector('.num').textContent = pct;
+    }
+    const bar = document.getElementById('strip-bar');
+    if (bar) bar.style.width = pct + '%';
+
+    // 底行硬件占用：跑任务才有值，空闲一律 —（不显示 0%）
+    const hw = snap.hw || {};
+    const setHw = (id, v) => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = v || '—';
+    };
+    setHw('hw-enc', hw.enc);
+    setHw('hw-dec', hw.dec);
+    setHw('hw-io', hw.io);
+    setHw('hw-speed', hw.speed);
+
+    // 完成后关机：跟随后端状态（每次触发后后端会自动复位）
+    const chk = document.getElementById('opt-shutdown');
+    if (chk && typeof snap.auto_shutdown === 'boolean') {
+      chk.checked = snap.auto_shutdown;
+    }
+  }
+
+  /* 完成后关机开关。
+     打开时先弹确认框（介绍会做什么），确认后才真正开启；
+     勾了「不再提示」就不再弹。取消则开关退回关闭态。 */
+  function bindShutdown() {
+    bindShutdownConfirmSwitch();
+    const chk = document.getElementById('opt-shutdown');
+    if (!chk || chk.dataset.bound) return;
+    chk.dataset.bound = '1';
+    chk.addEventListener('change', () => {
+      if (!chk.checked) {
+        applyShutdown(false);
+        return;
+      }
+      if (shutdownDontAsk()) {
+        applyShutdown(true);
+        return;
+      }
+      // 先退回关闭态，确认后再打开，避免弹窗期间界面已经显示"已开启"
+      chk.checked = false;
+      openShutdownModal();
+    });
+  }
+
+  /* 「关机确认提示」是否被关掉。
+     存后端 runtime.json（设置页能改回来），不再用 localStorage ——
+     那个勾一次就再也找不到入口（用户反馈）。
+     localStorage 只在旧版本残留时读一次，读到就迁过去。 */
+  function shutdownDontAsk() {
+    if (LAST_CFG && typeof LAST_CFG.shutdown_confirm_skip === 'boolean') {
+      return LAST_CFG.shutdown_confirm_skip;
+    }
+    try {
+      if (localStorage.getItem('vidslim.shutdown.dontask') === '1') {
+        localStorage.removeItem('vidslim.shutdown.dontask');
+        if (typeof VSACT !== 'undefined' && VSACT.saveSetting) {
+          VSACT.saveSetting('shutdown_confirm_skip', true);
+        }
+        return true;
+      }
+    } catch (e) {}
+    return false;
+  }
+
+  function openShutdownModal() {
+    const m = document.getElementById('shutdown-modal');
+    const cb = document.getElementById('shutdown-dontask');
+    if (!m) return;
+    if (cb) cb.checked = false;
+    m.classList.add('show');
+  }
+
+  window.closeShutdownModal = function (ok) {
+    const m = document.getElementById('shutdown-modal');
+    const cb = document.getElementById('shutdown-dontask');
+    if (m) m.classList.remove('show');
+    if (ok) {
+      // 勾了「不再提示」就写进配置，设置页里还能改回来
+      if (cb && cb.checked) {
+        if (LAST_CFG) LAST_CFG.shutdown_confirm_skip = true;
+        if (typeof VSACT !== 'undefined' && VSACT.saveSetting) {
+          VSACT.saveSetting('shutdown_confirm_skip', true);
+        }
+        syncShutdownConfirmSwitch();
+      }
+      applyShutdown(true);
+    } else {
+      const chk = document.getElementById('opt-shutdown');
+      if (chk) chk.checked = false;
+    }
+  };
+
+  /* 真正下发开关状态 */
+  /* 设置页那个「关机确认提示」开关，跟配置同步 */
+  function syncShutdownConfirmSwitch() {
+    const el = document.getElementById('opt-shutdown-confirm-skip');
+    if (!el) return;
+    // 存的是"跳过"，界面上的文案是"先弹出说明"，所以这里取反
+    const skip = !!(LAST_CFG && LAST_CFG.shutdown_confirm_skip);
+    el.checked = !skip;
+  }
+  window.syncShutdownConfirmSwitch = syncShutdownConfirmSwitch;
+
+  function bindShutdownConfirmSwitch() {
+    const el = document.getElementById('opt-shutdown-confirm-skip');
+    if (!el || el.dataset.bound) return;
+    el.dataset.bound = '1';
+    el.addEventListener('change', function () {
+      const skip = !el.checked;
+      if (LAST_CFG) LAST_CFG.shutdown_confirm_skip = skip;
+      call('set_setting', 'shutdown_confirm_skip', skip).then(function (r) {
+        if (!r || !r.ok) {
+          el.checked = !el.checked;
+          toast(t('web.setting.not_saved'));
+        }
+      });
+    });
+  }
+
+  function applyShutdown(on) {
+    const chk = document.getElementById('opt-shutdown');
+    if (chk) chk.checked = on;
+    call('set_auto_shutdown', on).then(r => {
+      if (r && !r.ok) {
+        if (chk) chk.checked = false;
+        toast(r.message || t('web.setting.not_saved'));
+      } else if (on) {
+        toast(t('web.tasks.shutdown_armed'));
+      }
+    });
+  }
+
+  /* 工具栏：按运行状态切换按钮可用性 */
+  function syncToolbar(snap) {
+    /* 必须按 id 取，不能用 '.btn.primary' ——
+       草稿区的「加入压缩任务」也是 primary，全局选择器会抓到它，
+       把它改成"开始压缩"（真实踩过：第一行按钮文案莫名变了）。 */
+    const btnStart = document.getElementById('btn-start');
+    const btnPause = document.getElementById('btn-pause');
+    if (btnStart) {
+      btnStart.disabled = !!snap.running && !snap.paused;
+      // 文字在 <span data-i18n> 里，不是裸文本节点
+      const label = btnStart.querySelector('span[data-i18n]');
+      if (label) {
+        label.textContent = snap.paused
+          ? t('web.tasks.resume') : t('web.tasks.start');
+      }
+    }
+    if (btnPause) {
+      btnPause.disabled = !snap.running;
+    }
+  }
+
+  function refreshOpenReport() {
+    if (!HAS_BACKEND || !window.pywebview.api) return;
+    const rf = window.reportFor;
+    // reportFor 可能是路径字符串（老入口）或 {path, taskId}（任务入口）
+    const path = (rf && typeof rf === 'object') ? rf.path : rf;
+    const tid = (rf && typeof rf === 'object') ? (rf.taskId || '') : '';
+    window.pywebview.api.report_rows(path, tid).then(res => {
+      if (res && res.ok && typeof renderReportData === 'function') {
+        renderReportData(res);
+      }
+    });
+  }
+
+  /* ============================================================
+     操作：界面 → Python
+     ============================================================ */
+
+  const api = () => (window.pywebview && window.pywebview.api) || null;
+
+  function call(method, ...args) {
+    const a = api();
+    if (!a || !a[method]) return Promise.resolve(null);
+    return a[method](...args).catch(err => {
+      console.error('[VS] ' + method + ' failed', err);
+      return null;
+    });
+  }
+
+  window.VSACT = {
+    /* 添加文件夹：系统选择框支持多选，逐个交给后端。
+       一次加多个时，重复/失败的路径只提示一次汇总数，
+       不要把 N 条 toast 全弹出来刷屏 */
+    addFolder: function () {
+      return call('pick_folder').then(res => {
+        if (!res) return;
+        var paths = res.paths && res.paths.length ? res.paths
+          : (res.path ? [res.path] : []);
+        if (!paths.length) return;
+        var ok = 0, msgs = [];
+        // 串行加：add_folder 会写盘并推快照，并发会抢同一份 job_store
+        var chain = Promise.resolve();
+        paths.forEach(function (p) {
+          chain = chain.then(function () {
+            return call('add_folder', p).then(function (r) {
+              if (r && r.ok) ok += 1;
+              else if (r && r.message) msgs.push(r.message);
+            });
+          });
+        });
+        return chain.then(function () {
+          if (msgs.length === 1) toast(msgs[0]);
+          else if (msgs.length > 1) toast(msgs[0] + ' 等 ' + msgs.length + ' 项未能添加');
+          if (ok > 1) toast(t('web.drafts.added_many', { n: ok }));
+        });
+      });
+    },
+
+    refreshChecked: function () {
+      return call('refresh_checked').then(r => {
+        if (r && r.message) toast(r.message);
+      });
+    },
+
+    start: function () { return call('start'); },
+    pause: function () { return call('pause'); },
+
+    removeFolder: function (path) {
+      return call('remove_folder', path);
+    },
+
+    setRule: function (path, ruleId) {
+      return call('set_rule', path, ruleId);
+    },
+
+    /* ---- 草稿区与任务队列 ---- */
+
+    setDraftRule: function (path, ruleId) {
+      return call('set_draft_rule', path, ruleId);
+    },
+
+    enqueueDraft: function (path) {
+      return call('enqueue_draft', path);
+    },
+
+    cancelEnqueue: function (path) {
+      return call('cancel_enqueue', path);
+    },
+
+    removeTask: function (taskId) {
+      return call('remove_task', taskId);
+    },
+
+    moveTask: function (taskId, delta) {
+      return call('move_task', taskId, delta);
+    },
+
+    rescanTask: function (taskId) {
+      return call('rescan_task', taskId);
+    },
+
+    /* 无边框窗口拖动：取原点 / 设位置 */
+    windowPos: function () {
+      return call('window_pos');
+    },
+
+    windowMove: function (x, y) {
+      return call('window_move', Math.round(x), Math.round(y));
+    },
+
+    openFolder: function (path, kind) {
+      return call('open_folder', path, kind || 'source');
+    },
+
+    openLogs: function () {
+      return call('open_logs');
+    },
+
+    folderFiles: function (path) {
+      return call('folder_files', path);
+    },
+
+    /* 勾选状态同步给后端（刷新要用） */
+    syncChecked: function () {
+      const paths = (window.DATA || []).filter(p => p.checked).map(p => p.path);
+      return call('set_checked', paths);
+    },
+
+    openReport: function (path, taskId) {
+      return call('report_rows', path, taskId || '');
+    },
+
+    loadSettings: function () { return call('settings'); },
+
+    /* ---- 压缩规则页 ---- */
+    loadRules: function () { return call('rules'); },
+    selectRule: function (id) { return call('select_rule', id); },
+    setRuleField: function (id, key, value) {
+      return call('set_rule_field', id, key, value);
+    },
+    newRule: function () { return call('new_rule', ''); },
+    cloneRule: function (id) { return call('clone_rule', id, ''); },
+    renameRule: function (id, name) { return call('rename_rule', id, name); },
+    deleteRule: function (id) { return call('delete_rule', id); },
+    saveSetting: function (key, value) { return call('set_setting', key, value); },
+    clearData: function (kinds) { return call('clear_data', kinds); },
+
+    /* 窗口按钮：无边框窗口没有系统标题栏，这三下必须接真实操作 */
+    winMinimize: function () { return call('win_minimize'); },
+    winToggleMax: function () {
+      return call('win_toggle_max').then(r => {
+        const btn = document.getElementById('btn-max');
+        if (btn && r) btn.textContent = r.maximized ? '❐' : '▢';
+      });
+    },
+    winClose: function () { return call('win_close'); }
+  };
+
+  /* 极简提示条：3 秒后自己消失 */
+  /* 提示统一走 notify.js 的悬浮通知层（右侧滑入、向上淡出）。
+     这里留一个薄壳：老调用点不用一次全改，新代码直接调 notify()。 */
+  function toast(text) {
+    if (typeof window.notify === 'function') window.notify(text, 'info');
+  }
+  window.toast = toast;
+
+  /* 后端就绪后立刻要一份数据（页面加载可能早于 api 注入） */
+  function loadInitial() {
+    bindShutdown();
+    // 先取词表再渲染，否则首屏会先闪一下中文
+    call('settings').then(cfg => {
+      if (!cfg) return;
+      LAST_CFG = cfg;
+      loadStrings(cfg.language).then(() => {
+        if (typeof applySettingsToUi === 'function') applySettingsToUi(cfg);
+      });
+    });
+    call('set_checked', []);
+    refreshRules();
+  }
+
+  function whenReady() {
+    const markBackend = () => {
+      HAS_BACKEND = true;
+      window.__hasBackend = true;
+    };
+    if (api()) {
+      markBackend();
+      loadInitial();
+      return;
+    }
+    // pywebview 会在注入完成后派发这个事件
+    window.addEventListener('pywebviewready', () => {
+      markBackend();
+      loadInitial();
+    }, { once: true });
+
+    // 兜底：某些版本不派发该事件，轮询几次
+    let tries = 0;
+    const poll = setInterval(() => {
+      tries++;
+      if (api()) {
+        clearInterval(poll);
+        markBackend();
+        loadInitial();
+      } else if (tries > 40) {
+        clearInterval(poll);
+      }
+    }, 100);
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', whenReady);
+  } else {
+    whenReady();
+  }
+})();

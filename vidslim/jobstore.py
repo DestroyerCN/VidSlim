@@ -1,0 +1,286 @@
+# -*- coding: utf-8 -*-
+"""
+任务队列与草稿区。
+
+两套东西分开存：
+
+  · **草稿**（`drafts`）用户正在挑的路径，可以随便改、随便删，不参与执行。
+  · **任务队列**（`tasks`）已经扫描完、确定的处理任务，顺序可调，
+    规则不可改（要改就移除重加）。
+
+为什么要分开：执行链路只认队列，界面上的"正在编辑"永远不会影响
+已经在跑的东西。以前路径列表既当草稿又当执行源，改一个下拉就可能
+触发全量重扫（已修正）。
+
+一个任务 = 一条路径 + 一条规则 + 一个输出目录。因为输出目录跟着路径走，
+**同一个路径在队列里最多一条**——加两次就是两个任务抢同一个 vsOutput。
+"""
+
+import json
+import os
+import threading
+import time
+import uuid
+from dataclasses import asdict, dataclass, field
+from typing import Any, Dict, List, Optional
+
+# 任务状态
+PENDING = "pending"       # 已扫完，排队中
+RUNNING = "running"       # 正在处理（锁定）
+DONE = "done"             # 跑完
+STALE = "stale"           # 文件有变化，需重新扫描
+
+# 草稿状态
+DRAFT_IDLE = "idle"           # 加进草稿，还没扫
+DRAFT_SCANNING = "scanning"   # 正在扫描（行内显示"正在创建…"）
+DRAFT_QUEUED = "queued"       # 已加入队列
+
+
+def _now() -> str:
+    return time.strftime("%Y-%m-%d %H:%M:%S")
+
+
+@dataclass
+class Draft:
+    """草稿区的一条：用户挑中的路径 + 选的规则。"""
+
+    path: str
+    rule_id: str = ""              # 空 = 跟随当前选中的规则
+    state: str = DRAFT_IDLE
+    added: str = ""
+
+    def to_dict(self) -> Dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass
+class QueueTask:
+    """任务队列的一条。创建之后规则就冻结了。"""
+
+    id: str
+    path: str
+    rule_id: str = ""
+    rule_name: str = ""            # 创建时的名字快照，规则被删也显示得出来
+    state: str = PENDING
+    created: str = ""
+    # 扫描结果摘要（界面任务行直接显示，不用展开）
+    file_count: int = 0
+    skip_count: int = 0
+    total_bytes: int = 0
+    est_saved_bytes: int = 0
+    # 实际结果（跑完之后填）
+    done_count: int = 0
+    saved_bytes: int = 0
+    failed_count: int = 0
+    # 复核用：扫描时的文件指纹 {"文件名": [大小, 修改时间]}
+    fingerprint: Dict[str, List[Any]] = field(default_factory=dict)
+    # 跳过原因（复核失败时为 "changed"）
+    reason: str = ""
+
+    def to_dict(self) -> Dict[str, Any]:
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> "QueueTask":
+        known = {f for f in cls.__dataclass_fields__}
+        return cls(**{k: v for k, v in (data or {}).items() if k in known})
+
+
+class JobStore:
+    """
+    草稿 + 任务队列。
+
+    单独存一个 `queue.json`，不混进 `state.json`：state 里是文件的完成
+    记录（几十万条），这里是用户的操作对象（几十条），放一起每次保存
+    都要重写整个大文件。
+    """
+
+    def __init__(self, path: Optional[str] = None):
+        self.path = path or os.path.join(
+            os.path.dirname(os.path.abspath(__file__)), "..", "queue.json")
+        self.path = os.path.abspath(self.path)
+        self._lock = threading.RLock()
+        self.drafts: List[Draft] = []
+        self.tasks: List[QueueTask] = []
+        self.load_notes: List[str] = []
+        self.load()
+
+    # ---- 存取 ----
+
+    def load(self) -> None:
+        self.load_notes = []
+        try:
+            with open(self.path, "r", encoding="utf-8") as fh:
+                data = json.load(fh)
+        except FileNotFoundError:
+            return
+        except Exception as exc:
+            # 文件坏了就当空的，不能让程序起不来
+            self.load_notes.append("队列文件读取失败，已重置：%s" % exc)
+            return
+
+        for d in data.get("drafts") or []:
+            known = {f for f in Draft.__dataclass_fields__}
+            try:
+                self.drafts.append(Draft(**{k: v for k, v in d.items()
+                                            if k in known}))
+            except Exception:
+                continue
+        for t in data.get("tasks") or []:
+            try:
+                task = QueueTask.from_dict(t)
+            except Exception:
+                continue
+            # 上次退出时正在跑的，恢复成"待执行"——它没跑完，
+            # 重新开始时应该重新排队（复核会再查一遍文件变化）
+            if task.state == RUNNING:
+                task.state = PENDING
+            self.tasks.append(task)
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "drafts": [d.to_dict() for d in self.drafts],
+            "tasks": [t.to_dict() for t in self.tasks],
+            "updated": _now(),
+        }
+
+    def save(self) -> bool:
+        try:
+            tmp = self.path + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as fh:
+                json.dump(self.to_dict(), fh, ensure_ascii=False, indent=1)
+            os.replace(tmp, self.path)
+            return True
+        except OSError:
+            return False
+
+    # ---- 草稿 ----
+
+    def add_draft(self, path: str, rule_id: str = "") -> Optional[Draft]:
+        """加进草稿。已在草稿或已在队列里则返回 None（调用方提示重复）。"""
+        path = os.path.abspath(path)
+        with self._lock:
+            if any(d.path == path for d in self.drafts):
+                return None
+            if any(t.path == path for t in self.tasks):
+                return None
+            draft = Draft(path=path, rule_id=rule_id, added=_now())
+            self.drafts.append(draft)
+            return draft
+
+    def get_draft(self, path: str) -> Optional[Draft]:
+        path = os.path.abspath(path)
+        with self._lock:
+            return next((d for d in self.drafts if d.path == path), None)
+
+    def set_draft_rule(self, path: str, rule_id: str) -> bool:
+        draft = self.get_draft(path)
+        if draft is None:
+            return False
+        with self._lock:
+            draft.rule_id = rule_id
+        return True
+
+    def set_draft_state(self, path: str, state: str) -> None:
+        draft = self.get_draft(path)
+        if draft is not None:
+            with self._lock:
+                draft.state = state
+
+    def remove_draft(self, path: str) -> bool:
+        path = os.path.abspath(path)
+        with self._lock:
+            before = len(self.drafts)
+            self.drafts = [d for d in self.drafts if d.path != path]
+            return len(self.drafts) != before
+
+    # ---- 队列 ----
+
+    def has_task_for(self, path: str) -> bool:
+        path = os.path.abspath(path)
+        with self._lock:
+            return any(t.path == path for t in self.tasks)
+
+    def add_task(self, path: str, rule_id: str, rule_name: str) -> Optional[QueueTask]:
+        """建一条任务（排在队尾）。同一路径已有任务则返回 None。"""
+        path = os.path.abspath(path)
+        with self._lock:
+            if any(t.path == path for t in self.tasks):
+                return None
+            task = QueueTask(
+                id="job-" + uuid.uuid4().hex[:10],
+                path=path, rule_id=rule_id, rule_name=rule_name,
+                created=_now())
+            self.tasks.append(task)
+            return task
+
+    def get_task(self, task_id: str) -> Optional[QueueTask]:
+        with self._lock:
+            return next((t for t in self.tasks if t.id == task_id), None)
+
+    def task_of_path(self, path: str) -> Optional[QueueTask]:
+        path = os.path.abspath(path)
+        with self._lock:
+            return next((t for t in self.tasks if t.path == path), None)
+
+    def remove_task(self, task_id: str) -> bool:
+        """
+        移除一条任务。**正在跑的那条不许移**——半路抽掉会让引擎找不到
+        它的路径，界面和实际执行就脱节了。
+        """
+        with self._lock:
+            task = next((t for t in self.tasks if t.id == task_id), None)
+            if task is None or task.state == RUNNING:
+                return False
+            self.tasks = [t for t in self.tasks if t.id != task_id]
+            return True
+
+    def move_task(self, task_id: str, delta: int) -> bool:
+        """
+        调整顺序。delta = -1 上移，+1 下移。
+
+        已锁定的任务不参与移动：它正在跑，位置没有意义，
+        而且挪动它会让"队列顺序 = 执行顺序"这个前提失效。
+        """
+        with self._lock:
+            idx = next((i for i, t in enumerate(self.tasks)
+                        if t.id == task_id), -1)
+            if idx < 0:
+                return False
+            task = self.tasks[idx]
+            if task.state == RUNNING:
+                return False
+            target = idx + delta
+            if target < 0 or target >= len(self.tasks):
+                return False
+            # 不许越过正在跑的那条
+            if self.tasks[target].state == RUNNING:
+                return False
+            self.tasks[idx], self.tasks[target] = self.tasks[target], self.tasks[idx]
+            return True
+
+    def next_pending_task(self) -> Optional[QueueTask]:
+        """队首那条待执行的任务。"""
+        with self._lock:
+            return next((t for t in self.tasks if t.state == PENDING), None)
+
+    def running_task(self) -> Optional[QueueTask]:
+        with self._lock:
+            return next((t for t in self.tasks if t.state == RUNNING), None)
+
+    def pending_tasks(self) -> List[QueueTask]:
+        with self._lock:
+            return [t for t in self.tasks if t.state == PENDING]
+
+    def done_tasks(self) -> List[QueueTask]:
+        with self._lock:
+            return [t for t in self.tasks if t.state == DONE]
+
+    def stats(self) -> Dict[str, int]:
+        with self._lock:
+            return {
+                "pending": sum(1 for t in self.tasks if t.state == PENDING),
+                "running": sum(1 for t in self.tasks if t.state == RUNNING),
+                "done": sum(1 for t in self.tasks if t.state == DONE),
+                "stale": sum(1 for t in self.tasks if t.state == STALE),
+            }

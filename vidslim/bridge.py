@@ -1,0 +1,1426 @@
+"""
+前端桥接层：把 Engine 的状态喂给 WebView2 里的界面，并接住界面发来的操作。
+
+为什么单独一层
+--------------
+pywebview 的 js_api 对象里只能放"能被 JS 直接调"的方法，参数和返回值都要
+能 JSON 序列化。把 Engine 直接暴露给 JS 会带来三个问题：
+1. Engine 上有几十个方法，JS 能调到不该调的（如 cancel）
+2. 返回值里有 dataclass / 浮点 NaN，JSON 化会失败
+3. 线程：pywebview 的 JS 调用跑在它自己的线程里，碰 Engine 要小心
+
+所以这里只暴露**一组窄接口**，并且把数据整理成纯 dict/list 再返回。
+
+数据流
+------
+    引擎状态变化 ──► snapshot() ──► 整理 ──► JS: window.VS.onSnapshot(data)
+    界面操作     ──► VS.xxx()  ──► Engine  ──► 立即回一份快照
+
+刷新策略：引擎每次 on_change 都会触发，但界面不能跟着每次重绘（采样阶段
+一秒能触发几十次）。所以用一个"合并推送"的定时器：收到变化只置脏标记，
+由 UI 线程按固定间隔取一次。
+"""
+
+import json
+import os
+import threading
+import time
+import traceback
+from typing import Any, Dict, List, Optional
+
+from . import encoder as encoder_mod
+from . import config
+from . import engine as engine_mod
+from . import i18n
+from . import jobstore
+from . import logger
+from . import presets
+from . import probe
+from . import procstat
+from . import report as report_mod
+
+# 推送间隔。界面每秒刷 4 次足够顺滑，再快只会白烧 CPU。
+_PUSH_INTERVAL = 0.25
+
+
+def _num(value: Any, ndigits: int = 1) -> float:
+    """转成 JSON 安全的数字（NaN / inf 都当 0）。"""
+    try:
+        f = float(value)
+    except (TypeError, ValueError):
+        return 0.0
+    if f != f or f in (float("inf"), float("-inf")):
+        return 0.0
+    return round(f, ndigits)
+
+
+def _state_of(task_status: str) -> str:
+    """
+    后端 6 个状态 → 前端 5 种徽章。
+
+    cancelled 归到 skip：用户主动取消不算失败，显示成"已跳过"比显示
+    "失败"更符合事实。前端的 STATE_TEXT 里也没有 cancelled。
+    """
+    if task_status == engine_mod.Status.ENCODING:
+        return "run"
+    if task_status == engine_mod.Status.DONE:
+        return "ok"
+    if task_status == engine_mod.Status.SKIPPED:
+        return "skip"
+    if task_status == engine_mod.Status.CANCELLED:
+        return "skip"
+    if task_status == engine_mod.Status.FAILED:
+        return "err"
+    return "pending"
+
+
+def _human_size(num_bytes: float) -> str:
+    """字节 → "653.5 MB"。前端只负责显示，不做换算。"""
+    if not num_bytes or num_bytes <= 0:
+        return "—"
+    mb = num_bytes / (1024 * 1024)
+    if mb >= 10240:
+        return f"{mb / 1024:.1f} GB"
+    return f"{mb:.1f} MB"
+
+
+def _human_duration(seconds: float) -> str:
+    """秒 → "5:19"。超过一小时用 "1:02:03"。"""
+    if not seconds or seconds <= 0:
+        return "—"
+    total = int(round(seconds))
+    h, rem = divmod(total, 3600)
+    m, s = divmod(rem, 60)
+    if h:
+        return f"{h}:{m:02d}:{s:02d}"
+    return f"{m}:{s:02d}"
+
+
+def _human_eta(seconds: float) -> str:
+    """"1 分 12 秒" / "23 秒" / "—"。"""
+    if not seconds or seconds <= 0:
+        return "—"
+    total = int(round(seconds))
+    if total < 60:
+        return f"{total} 秒"
+    m, s = divmod(total, 60)
+    if m < 60:
+        return f"{m} 分 {s} 秒" if s else f"{m} 分"
+    h, m = divmod(m, 60)
+    return f"{h} 小时 {m} 分"
+
+
+# 规则页允许改的字段。不在表里的字段界面上没有入口，也不该被写。
+# 刻意排除：preset / tune（固定项）、no_upscale / fps_mode（永远不变）、
+# sample_* / coarse（采样策略，属工程调优，不该给终端用户调）。
+_RULE_EDITABLE = {
+    "name",
+    "encoder", "encoder_mode",
+    "quality", "custom_cq_av1", "custom_cq_hevc", "custom_cq_h264",
+    "short_side", "fps_cap",
+    "audio_bitrate", "audio_channels", "subtitle",
+    "skip_factor", "min_saving", "skip_action",
+    "vmaf_every", "retries",
+}
+
+
+class Bridge:
+    """界面与引擎之间的唯一通道。"""
+
+    # 编辑中规则的"磁盘原值"快照，用来判断保存按钮该不该亮。
+    # 用户把值改回去之后应该熄灭 —— 光比较"上一次的值"做不到这一点。
+    _saved_snapshot: Dict[str, str] = {}
+
+    def __init__(self, engine: engine_mod.Engine) -> None:
+        self.engine = engine
+        self._window = None
+        self._dirty = threading.Event()
+        self._stop = threading.Event()
+        self._pusher: Optional[threading.Thread] = None
+
+        # 界面上"勾选了哪些路径"由前端维护，但刷新要用它，所以镜像一份
+        self._checked: set = set()
+
+        # 底行硬件占用。空闲时一次都不采 —— 每采一次要起 nvidia-smi 和
+        # 读进程表，空闲时白烧 CPU，而界面那时候本来就显示 "-"。
+        self._hw: Optional[Dict[str, Any]] = None
+        self._hw_thread: Optional[threading.Thread] = None
+
+        engine.on_change = self._mark_dirty
+
+    # ------------------------------------------------------------------
+    # 生命周期
+    # ------------------------------------------------------------------
+
+    def attach(self, window) -> None:
+        self._window = window
+
+    def start_push(self) -> None:
+        """起一个线程，按固定间隔把快照推给界面。"""
+        if self._pusher and self._pusher.is_alive():
+            return
+        self._stop.clear()
+        self._pusher = threading.Thread(target=self._push_loop,
+                                        name="vidslim-push", daemon=True)
+        self._pusher.start()
+        self._hw_thread = threading.Thread(target=self._hw_loop,
+                                           name="vidslim-hw", daemon=True)
+        self._hw_thread.start()
+
+    def stop_push(self) -> None:
+        self._stop.set()
+
+    def _mark_dirty(self) -> None:
+        self._dirty.set()
+
+    def _push_loop(self) -> None:
+        while not self._stop.is_set():
+            if self._dirty.wait(timeout=_PUSH_INTERVAL):
+                self._dirty.clear()
+                self.push_now()
+            # 也要按间隔推一次：进度条 / 耗时是连续变化的，不一定触发 on_change
+            time.sleep(_PUSH_INTERVAL)
+
+    def _eval_js(self, code: str) -> None:
+        if not self._window:
+            return
+        try:
+            self._window.evaluate_js(code)
+        except Exception:
+            # 窗口正在关闭时 evaluate_js 会抛，属正常，不刷日志
+            pass
+
+    def _hw_loop(self) -> None:
+        """硬件占用采样：跑任务时每 5 秒一次，空闲不采。"""
+        last = 0.0
+        while not self._stop.is_set():
+            time.sleep(1.0)
+            try:
+                raw = self.engine.snapshot()
+                busy = bool(raw.get("running")) or any(
+                    j.get("scan_stage") for j in raw.get("jobs") or [])
+                if not busy:
+                    if self._hw is not None:
+                        self._hw = None
+                        self._mark_dirty()
+                    last = 0.0
+                    continue
+                now = time.monotonic()
+                if now - last < 5.0:
+                    continue
+                last = now
+
+                s = procstat.sample()
+                gpu = (logger.res_snapshot() or {}).get("gpu") or {}
+                io_w = s.get("io_write")
+                speed = float(raw.get("avg_speed") or 0.0) or float(
+                    raw.get("current_speed") or 0.0)
+
+                # 四项与 tkinter 版底行一致：NVENC / NVDEC / 磁盘写 / 倍速。
+                # 取不到就给 "—"，不要给 0% —— 0% 会被读成"在跑但没效率"，
+                # 实际含义是"这一轮没在编码"（换文件、收尾、采样滞后）。
+                self._hw = {
+                    "enc": self._pct(gpu.get("enc")),
+                    "dec": self._pct(gpu.get("dec")),
+                    "io": (f"{io_w:.1f} MB/s" if io_w is not None
+                           and s.get("count") else "—"),
+                    "speed": (f"{speed:.1f}x" if speed > 0 else "—"),
+                }
+                self._mark_dirty()
+            except Exception:
+                logger.warn("hw sample failed: " + traceback.format_exc(limit=2))
+
+    @staticmethod
+    def _pct(value: Any) -> str:
+        """数值 → "31%"，取不到就是 "—"（不能显示 0%，那是"没在跑"）。"""
+        if not isinstance(value, (int, float)):
+            return "—"
+        return f"{int(round(value))}%"
+
+    def push_now(self) -> None:
+        """立刻推一份快照。"""
+        try:
+            self._eval_js(f"window.VS && VS.onSnapshot({self._json(self.snapshot())})")
+        except Exception:
+            logger.warn("push snapshot failed: " + traceback.format_exc(limit=2))
+
+    @staticmethod
+    def _json(obj: Any) -> str:
+        import json
+        return json.dumps(obj, ensure_ascii=False)
+
+    # ------------------------------------------------------------------
+    # 数据整理
+    # ------------------------------------------------------------------
+
+    def snapshot(self) -> Dict[str, Any]:
+        """引擎快照 → 界面直接能用的结构。"""
+        raw = self.engine.snapshot()
+        jobs = [self._job(j, raw) for j in self.engine.jobs]
+
+        totals = raw.get("totals") or {}
+        total_files = raw.get("total") or 0
+        done = raw.get("done") or 0
+        progress = raw.get("progress") or 0
+
+        return {
+            "jobs": jobs,
+            "totals": {
+                "paths": len(jobs),
+                "files": totals.get("files", 0),
+                "encode": totals.get("encode", 0),
+                "skip": totals.get("skip", 0),
+                "duration": _human_duration(totals.get("duration", 0)),
+                "size": _human_size(totals.get("size", 0)),
+                "estimated": _human_size(totals.get("estimated", 0)),
+                "eta": _human_eta(totals.get("estimated_seconds", 0)),
+            },
+            "progress": {
+                "done": done,
+                "total": total_files,
+                "failed": raw.get("failed", 0),
+                "percent": int(round(progress * 100)),
+            },
+            "running": bool(raw.get("running")),
+            "paused": bool(raw.get("paused")),
+            "saved": _human_size(raw.get("saved", 0)),
+            "hw": self._hw or {},
+            "auto_shutdown": bool(getattr(self.engine.run, "auto_shutdown", False)),
+            # 草稿区 + 任务队列一起带过来，省一次往返
+            "queue": self.queue(),
+            "rules": [{"id": r.id,
+                       "name": r.name,
+                       # 内置规则的名字由系统起，界面按语言显示
+                       "name_key": "web.rules.default_name" if r.builtin else "",
+                       # 默认规则是内建的那条，id 固定为 presets.DEFAULT_ID
+                       "is_default": r.id == presets.DEFAULT_ID}
+                      for r in self.engine.rules.rules],
+        }
+
+    def _job(self, job: engine_mod.FolderJob, raw: Dict) -> Dict[str, Any]:
+        """单条路径 → 前端路径行 + 子行。"""
+        files = []
+        for t in job.tasks:
+            files.append({
+                "name": t.filename,
+                "size": _human_size(t.src_size),
+                "size_bytes": t.src_size,          # 前端排序用
+                "state": _state_of(t.status),
+                "progress": _num(t.progress, 3),
+                "error": t.error or "",
+                "detail": t.detail or "",
+            })
+
+        # 前端按 "active>0" 判断这条路径正在跑（job.status 里没有 running）
+        active = sum(1 for t in job.tasks if t.status == engine_mod.Status.ENCODING)
+        done = sum(1 for t in job.tasks
+                   if t.status in (engine_mod.Status.DONE, engine_mod.Status.SKIPPED))
+
+        return {
+            "id": job.path,
+            "path": job.path,
+            "checked": job.path in self._checked,
+            "expanded": False,                      # 展开状态归前端管
+            "files_count": job.total_files,
+            "encode": job.encode_count,
+            "skip": job.skip_count,
+            "duration": _human_duration(job.total_duration),
+            "size": _human_size(job.total_size),
+            "rule_id": self._rule_of(job),
+            "done": done,
+            "total": len(job.tasks),
+            "active": active,
+            "scanning": bool(job.scan_stage),
+            "scan_done": job.scan_done,
+            "scan_total": job.scan_total,
+            "error": job.error or "",
+            "files": files,
+        }
+
+    def _rule_of(self, job: engine_mod.FolderJob) -> str:
+        """
+        这条路径实际用哪条规则（界面下拉显示这个）。
+
+        以扫描时拍下的快照为准：扫描之后用户又切了全局规则，
+        这条路径已经扫好的方案不会跟着变，下拉也该显示它真正用的那条。
+        """
+        snap = getattr(job.rule, "id", "")
+        return snap or job.rule_id or self.engine.rules.active_id or ""
+
+    # ------------------------------------------------------------------
+    # 界面可调用的操作
+    # ------------------------------------------------------------------
+
+    def set_checked(self, paths: List[str]) -> None:
+        """前端同步勾选状态，刷新时要用。"""
+        self._checked = set(paths or [])
+
+    def pick_folder(self) -> Dict[str, Any]:
+        """
+        弹出文件夹选择框，**支持多选**。
+
+        返回 {"paths": [...], "path": 第一个或 ""}。
+        path 字段保留是为了兼容旧调用点，新代码用 paths。
+
+        allow_multiple 必须显式给 True：pywebview 默认单选，
+        换前端之后就是这里漏了，导致一次只能加一个文件夹（用户反馈）。
+        """
+        if not self._window:
+            return {"paths": [], "path": ""}
+        try:
+            wv = __import__("webview")
+            # FileDialog.FOLDER 是新 API；FOLDER_DIALOG 已废弃（pywebview 会打警告）
+            kind = getattr(getattr(wv, "FileDialog", None), "FOLDER", None)
+            if kind is None:
+                kind = wv.FOLDER_DIALOG
+            result = self._window.create_file_dialog(
+                kind, allow_multiple=True)
+        except Exception:
+            logger.warn("pick_folder 失败: "
+                        + traceback.format_exc(limit=2))
+            return {"paths": [], "path": ""}
+        if not result:
+            return {"paths": [], "path": ""}
+        if isinstance(result, (list, tuple)):
+            paths = [str(p) for p in result if p]
+        else:
+            paths = [str(result)] if result else []
+        return {"paths": paths, "path": paths[0] if paths else ""}
+
+    def add_folder(self, path: str) -> Dict[str, Any]:
+        """
+        加一条路径到**草稿区**，不扫描。
+
+        队列化之后扫描由「加入压缩任务」显式触发：加路径时用户还没选好
+        规则，这时扫描既没用（规则一改就要重扫）也浪费采样。
+        """
+        path = (path or "").strip()
+        if not path:
+            return {"ok": False, "message": ""}
+        path = os.path.abspath(path)
+        # 草稿里已有、或队列里已有，都算重复
+        if self.engine.job_store.get_draft(path):
+            return {"ok": False, "message": i18n.t("tip.duplicate")}
+        if self.engine.job_store.has_task_for(path):
+            return {"ok": False, "message": i18n.t("tip.queued_already")}
+
+        job = self.engine.add_folder(path, scan=False)
+        if not job:
+            return {"ok": False, "message": i18n.t("tip.add_failed")}
+        self.engine.job_store.add_draft(path)
+        self.engine.job_store.save()
+        self._mark_dirty()
+        return {"ok": True, "message": ""}
+
+    def open_folder(self, path: str, kind: str = "source") -> Dict[str, Any]:
+        """
+        在资源管理器里打开文件夹。
+
+        kind="output" 时打开输出目录（路径下的 vsOutput），不存在就
+        打开源目录把它露出来 —— 用户点的那个菜单项得有个结果，
+        不能什么都没发生。
+        """
+        import subprocess
+        path = (path or "").strip()
+        if not path:
+            return {"ok": False}
+        target = path
+        if kind == "output":
+            out = os.path.join(path, config.OUTPUT_DIR_NAME)
+            if os.path.isdir(out):
+                target = out
+        if not os.path.isdir(target):
+            return {"ok": False, "message": i18n.t("tip.path_missing")}
+        try:
+            subprocess.Popen(["explorer", os.path.normpath(target)])
+            return {"ok": True}
+        except Exception:
+            logger.warn("open_folder failed: " + traceback.format_exc(limit=2))
+            return {"ok": False}
+
+    def open_logs(self) -> Dict[str, Any]:
+        """打开日志目录。"""
+        import subprocess
+        try:
+            subprocess.Popen(["explorer", logger.LOG_DIR])
+            return {"ok": True}
+        except Exception:
+            return {"ok": False}
+
+    def reveal_task_folder(self, task_id: str) -> Dict[str, Any]:
+        """任务行右键：定位到任务对应的源文件夹。"""
+        task = self.engine.job_store.get_task(task_id)
+        if task is None:
+            return {"ok": False}
+        return self.open_folder(task.path, "source")
+
+    def folder_files(self, path: str) -> Dict[str, Any]:
+        """
+        展开一条草稿路径时列出它的文件（只读属性，不做探测）。
+
+        只列当前层的视频文件 —— 和真正扫描的口径一致，用户看到什么
+        就会压什么。文件名、大小、修改时间都从 scandir 拿，不跑 ffprobe，
+        几百个文件也就几十毫秒。
+        """
+        path = (path or "").strip()
+        if not path or not os.path.isdir(path):
+            return {"ok": False, "files": [], "message": i18n.t("tip.path_missing")}
+
+        files = []
+        try:
+            with os.scandir(path) as entries:
+                for entry in entries:
+                    try:
+                        if not entry.is_file():
+                            continue
+                        if not probe.is_video_file(entry.name):
+                            continue
+                        st = entry.stat()
+                    except OSError:
+                        continue
+                    files.append({
+                        "name": entry.name,
+                        "size": st.st_size,
+                        "size_text": _human_size(st.st_size),
+                        "mtime": time.strftime("%Y-%m-%d %H:%M",
+                                               time.localtime(st.st_mtime)),
+                    })
+        except OSError:
+            return {"ok": False, "files": []}
+
+        files.sort(key=lambda x: x["name"].lower())
+        total = sum(f["size"] for f in files)
+        return {"ok": True, "files": files,
+                "count": len(files), "total_text": _human_size(total)}
+
+    # ------------------------------------------------------------------
+    # 无边框窗口的移动
+    # ------------------------------------------------------------------
+
+    def _hwnd(self) -> int:
+        """
+        取 Win32 窗口句柄。
+
+        只在 bridge 内部用（窗口拖动），主窗口那个在 web_app 里。
+        退路按标题找时要**排除托盘窗口** —— pystray 的窗口标题也叫
+        VidSlim，抓到它就拖不动了（踩过）。
+        """
+        # 主窗口句柄由 web_app 在窗口建好后存进来（见 attach_window）
+        h = getattr(self, "_win_hwnd", 0)
+        if h:
+            return int(h)
+        try:
+            h = int(self._window.gui.hwnd)   # type: ignore[attr-defined]
+            if h:
+                self._win_hwnd = h
+                return h
+        except Exception:
+            pass
+        return 0
+
+    def attach_window(self, app) -> None:
+        """
+        把主窗口的句柄交给 bridge。
+
+        pywebview 的 window.gui 上没有 hwnd；按标题枚举会撞到托盘窗口
+        （两者类名都是 WindowsForms10.Window.8.app.*，标题都是 VidSlim）。
+        区分办法：主窗口是屏幕上那个可见的、有实际尺寸的大窗口，
+        托盘窗口是隐藏的一小块。按「可见 + 宽度 > 400」筛。
+        """
+        self._win_hwnd = 0
+        try:
+            import ctypes
+            u = ctypes.windll.user32
+            best = []
+
+            W = ctypes.WINFUNCTYPE(ctypes.c_int, ctypes.c_void_p,
+                                   ctypes.c_void_p)
+
+            def cb(h, _):
+                buf = ctypes.create_unicode_buffer(256)
+                u.GetWindowTextW(h, buf, 256)
+                if buf.value != "VidSlim" or not u.IsWindowVisible(h):
+                    return 1
+                r = (ctypes.c_long * 4)()
+                u.GetWindowRect(h, ctypes.byref(r))
+                w = r[2] - r[0]
+                # 托盘窗口宽高都是 0 或很小
+                if w >= 400:
+                    best.append((w, h))
+                return 1
+
+            u.EnumWindows(W(cb), 0)
+            if best:
+                # 取最宽的那个（主窗口一定比托盘大）
+                best.sort(reverse=True)
+                self._win_hwnd = int(best[0][1])
+        except Exception:
+            self._win_hwnd = 0
+
+        if not self._win_hwnd:
+            # 退路：用 web_app 自己那套
+            try:
+                self._win_hwnd = int(app._hwnd())
+            except Exception:
+                self._win_hwnd = 0
+
+    def window_pos(self) -> Dict[str, Any]:
+        """当前窗口左上角坐标。拖动开始时取一次基准。"""
+        try:
+            if self._window:
+                return {"ok": True, "x": int(self._window.x),
+                        "y": int(self._window.y)}
+        except Exception:
+            pass
+        return {"ok": False, "x": 0, "y": 0}
+
+    def window_move(self, x: int, y: int) -> Dict[str, Any]:
+        """
+        把窗口移到 (x, y)。
+
+        走 win32 SetWindowPos 而不是 pywebview 的 move：后者在无边框
+        窗口上会重新计算 DPI 和边框，拖动时能看出抖动。SetWindowPos
+        是纯粹的"放到这个位置"。
+        """
+        try:
+            hwnd = self._hwnd()
+            if not hwnd:
+                return {"ok": False}
+            import ctypes
+            SWP_NOSIZE = 0x0001
+            SWP_NOZORDER = 0x0004
+            SWP_NOACTIVATE = 0x0010
+            ctypes.windll.user32.SetWindowPos(
+                hwnd, 0, int(x), int(y), 0, 0,
+                SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE)
+            return {"ok": True}
+        except Exception:
+            return {"ok": False}
+
+    def remove_folder(self, path: str) -> Dict[str, Any]:
+        """
+        移除一条路径。草稿和队列都要清。
+
+        只清 engine.jobs 是不够的：草稿存在 job_store 里，
+        下次快照又把草稿读回来，界面上看就是"点了移除没反应"（踩过）。
+        """
+        path = os.path.abspath((path or "").strip())
+        self.engine.remove_folder(path)
+        self.engine.job_store.remove_draft(path)
+        # 队列里如果还有它，一并去掉（先在的检查一次，锁定的不许删）
+        task = self.engine.job_store.task_of_path(path)
+        if task is not None and task.state != jobstore.RUNNING:
+            self.engine.job_store.remove_task(task.id)
+        self.engine.job_store.save()
+        self._checked.discard(path)
+        self._mark_dirty()
+        return {"ok": True}
+
+    def refresh_checked(self) -> Dict[str, Any]:
+        """
+        只刷新勾选的路径（老大定的行为）。
+
+        没勾选时返回 needs_choice，让前端提示"请先勾选要刷新的路径"，
+        不要静默什么都不做 —— 用户会以为按钮坏了。
+        """
+        paths = [p for p in self._checked if self.engine.has_folder(p)]
+        if not paths:
+            return {"ok": False, "message": i18n.t("tip.refresh_hint")}
+
+        jobs = [j for j in self.engine.jobs if j.path in paths]
+        for job in jobs:
+            self.engine.cache.invalidate(job.path)
+            self.engine.state.forget_folder(job.path)
+        self.engine.enqueue_scan(jobs)
+        self._mark_dirty()
+        return {"ok": True, "message": "", "count": len(jobs)}
+
+    # ---- 草稿区 → 任务队列 ------------------------------------------
+
+    def set_draft_rule(self, path: str, rule_id: str) -> Dict[str, Any]:
+        """草稿区改规则。只记下来，不扫描 —— 扫描在加入队列时做。"""
+        store = self.engine.job_store
+        if not store.set_draft_rule(path, rule_id):
+            return {"ok": False, "message": i18n.t("engine.rule_missing")}
+        store.save()
+        self._mark_dirty()
+        return {"ok": True}
+
+    def enqueue_draft(self, path: str) -> Dict[str, Any]:
+        """
+        把草稿变成任务：扫描 → 扫完才进队列。
+
+        扫描期间草稿标记为 scanning（界面行内显示"正在创建…"）；
+        扫完再建任务，所以队列里不会出现没扫完的条目。
+        """
+        store = self.engine.job_store
+        draft = store.get_draft(path)
+        if draft is None:
+            return {"ok": False, "message": i18n.t("tip.duplicate")}
+        if store.has_task_for(path):
+            return {"ok": False, "message": i18n.t("tip.queued_already")}
+        if draft.state == jobstore.DRAFT_SCANNING:
+            return {"ok": False, "message": i18n.t("tip.scanning")}
+
+        job = next((j for j in self.engine.jobs if j.path == path), None)
+        if job is None:
+            job = self.engine.add_folder(path, scan=False)
+        if job is None:
+            return {"ok": False, "message": i18n.t("tip.add_failed")}
+
+        # 规则：草稿指定了就用它，否则跟随当前选中
+        rule = (self.engine.rules.get(draft.rule_id)
+                if draft.rule_id else self.engine.rules.active())
+        if rule is None:
+            rule = self.engine.rules.active()
+        job.rule_id = draft.rule_id or ""
+
+        store.set_draft_state(path, jobstore.DRAFT_SCANNING)
+        store.save()
+        self._mark_dirty()
+        # 扫描完成 → 建任务，回调里处理（扫描是异步的）
+        self.engine.enqueue_scan([job], on_done=lambda j: self._finish_enqueue(j, rule))
+        return {"ok": True}
+
+    def _finish_enqueue(self, job, rule) -> None:
+        """扫描结束（不管成功失败）后建任务或退回草稿。"""
+        store = self.engine.job_store
+        path = job.path
+        if job.status == "error" or not job.tasks:
+            # 扫失败：回到没扫的状态，用户可以重来
+            store.set_draft_state(path, jobstore.DRAFT_IDLE)
+            store.save()
+            self._mark_dirty()
+            return
+
+        task = store.add_task(path, job.rule_id, rule.name if rule else "")
+        if task is None:
+            store.set_draft_state(path, jobstore.DRAFT_IDLE)
+            store.save()
+            return
+        # 摘要 + 指纹：任务行直接显示，不用展开；指纹用于开工前复核
+        task.file_count = len(job.tasks)
+        task.skip_count = sum(1 for t in job.tasks if not t.will_encode)
+        task.total_bytes = sum(t.src_size for t in job.tasks)
+        # 预估节省：源大小 - 预估产物大小（在 plan 里）。跳过的文件不产生
+        # 节省，但也不算负数 —— 用 max(0) 兜住。
+        def _est(t):
+            est = getattr(t.plan, "estimated_size", 0) or 0
+            return max(0, t.src_size - est) if est else 0
+
+        task.est_saved_bytes = sum(_est(t) for t in job.tasks)
+        task.fingerprint = self.engine.read_fingerprint(path)
+
+        # 进队列了就从草稿里摘掉
+        store.remove_draft(path)
+        store.save()
+        self._mark_dirty()
+        self._notify_queue_changed()
+
+    def cancel_enqueue(self, path: str) -> Dict[str, Any]:
+        """
+        取消正在进行的扫描。
+
+        取消后回到"没扫"的状态，**不保留已经扫过的部分** —— 用户取消
+        往往就是因为发现规则选错或文件动过，那份结果本来就不可信。
+        """
+        store = self.engine.job_store
+        draft = store.get_draft(path)
+        if draft is None or draft.state != jobstore.DRAFT_SCANNING:
+            return {"ok": False}
+        job = next((j for j in self.engine.jobs if j.path == path), None)
+        if job is not None:
+            self.engine.cancel_scan(job)
+        store.set_draft_state(path, jobstore.DRAFT_IDLE)
+        store.save()
+        self._mark_dirty()
+        return {"ok": True, "message": ""}
+
+    def remove_task(self, task_id: str) -> Dict[str, Any]:
+        if not self.engine.job_store.remove_task(task_id):
+            return {"ok": False, "message": i18n.t("tip.task_locked")}
+        self.engine.job_store.save()
+        self._mark_dirty()
+        return {"ok": True, "message": ""}
+
+    def move_task(self, task_id: str, delta: int) -> Dict[str, Any]:
+        if not self.engine.job_store.move_task(task_id, delta):
+            return {"ok": False, "message": i18n.t("tip.task_locked")}
+        self.engine.job_store.save()
+        self._mark_dirty()
+        return {"ok": True, "message": ""}
+
+    def rescan_task(self, task_id: str) -> Dict[str, Any]:
+        """
+        重新扫描一条"文件有变化"的任务。
+
+        用户的入口：任务标黄提示"需要重新扫描"，点一下就回到草稿区
+        重走一遍加入流程 —— 等价于移除后重新添加，但少一次手工操作。
+        """
+        store = self.engine.job_store
+        task = store.get_task(task_id)
+        if task is None or task.state == jobstore.RUNNING:
+            return {"ok": False, "message": i18n.t("tip.task_locked")}
+        path = task.path
+        store.remove_task(task_id)
+        if not store.get_draft(path):
+            store.add_draft(path, task.rule_id)
+        store.save()
+        self._mark_dirty()
+        return {"ok": True}
+
+    def _notify_queue_changed(self) -> None:
+        self._mark_dirty()
+
+    def queue(self) -> Dict[str, Any]:
+        """草稿区 + 任务队列的完整数据，供两个界面渲染。"""
+        store = self.engine.job_store
+        enc_name = self.engine.encoder
+
+        def draft_view(d):
+            rule = (self.engine.rules.get(d.rule_id) if d.rule_id
+                    else self.engine.rules.active())
+            # 子文件夹：右键菜单里"查看子文件夹"要用
+            job = next((j for j in self.engine.jobs if j.path == d.path), None)
+            # 文件数 / 总体积：只读目录项，不探测内容，每次刷新都能调
+            n_files, n_bytes = probe.quick_count(d.path)
+            return {
+                "path": d.path,
+                "rule_id": d.rule_id,
+                "rule_name": rule.name if rule else "",
+                "state": d.state,
+                "subdirs": list(job.subdir_names) if job else [],
+                "file_count": n_files,
+                "total_bytes": n_bytes,
+                "size_text": _human_size(n_bytes),
+            }
+
+        def task_view(t):
+            job = next((j for j in self.engine.jobs if j.path == t.path), None)
+            return {
+                "id": t.id,
+                "path": t.path,
+                "subdirs": list(job.subdir_names) if job else [],
+                "rule_id": t.rule_id,
+                "rule_name": t.rule_name,
+                "state": t.state,
+                "file_count": t.file_count,
+                "skip_count": t.skip_count,
+                "total_bytes": t.total_bytes,
+                "est_saved_bytes": t.est_saved_bytes,
+                "done_count": t.done_count,
+                "saved_bytes": t.saved_bytes,
+                "failed_count": t.failed_count,
+                "reason": t.reason,
+            }
+
+        # 队列口径的合计：扫完的文件数、跳过数、预计/实际节省。
+        # 页头统计条用这个，不用 engine.jobs 的口径 —— 后者把还没扫的
+        # 路径也算进去，文件数是 0，显示出来是"合计 4 路径 · 0 文件"。
+        pend = [t for t in store.tasks if t.state == jobstore.PENDING]
+        run = [t for t in store.tasks if t.state == jobstore.RUNNING]
+        done = [t for t in store.tasks if t.state == jobstore.DONE]
+        waiting = pend + run
+        return {
+            "drafts": [draft_view(d) for d in store.drafts],
+            "tasks": [task_view(t) for t in store.tasks],
+            "stats": store.stats(),
+            "totals": {
+                "paths": len(waiting),
+                "files": sum(t.file_count for t in waiting),
+                "skip": sum(t.skip_count for t in waiting),
+                "size": _human_size(sum(t.total_bytes for t in waiting)),
+                "estimated": _human_size(
+                    sum(t.total_bytes - t.est_saved_bytes for t in waiting)),
+                "saved": _human_size(sum(t.saved_bytes for t in done)),
+                "done_files": sum(t.done_count for t in done),
+            },
+            "encoder": enc_name,
+        }
+
+    def start(self) -> Dict[str, Any]:
+        ok = self.engine.start()
+        self._mark_dirty()
+        return {"ok": bool(ok)}
+
+    def pause(self) -> Dict[str, Any]:
+        if self.engine.is_paused:
+            self.engine.resume()
+        else:
+            self.engine.pause()
+        self._mark_dirty()
+        return {"ok": True, "paused": self.engine.is_paused}
+
+    def set_rule(self, path: str, rule_id: str) -> Dict[str, Any]:
+        """
+        给某条路径指定规则，并只重扫这条路径。
+
+        当前正在处理的路径不许换（会让同一路径里混着两套参数）；
+        别的路径随时可以换 —— 它们在排队，改了也只影响自己。
+        """
+        ok, msg = self.engine.set_job_rule(path, rule_id)
+        if ok:
+            self._mark_dirty()
+        return {"ok": ok, "message": msg, "applied": ok}
+
+    # ---- 压缩规则 ----------------------------------------------------
+    # 规则页的所有控件都走这里。每条规则是一套参数（见 presets.Rule），
+    # 界面只改字段值，不自己算任何东西 —— 档位→CQ 的换算在 Rule.cq()。
+
+    def rules(self) -> Dict[str, Any]:
+        """全部规则 + 当前选中的那条，供规则页初始化。"""
+        data = self._rules_payload()
+        # 哪条路径占着哪条规则 —— 界面据此锁规则、锁路径下拉。
+        # 并发只在单一路径内，所以这里最多一条。
+        job = self.engine._active_job()
+        data["busy_path"] = job.path if job else ""
+        data["busy_rule"] = getattr(job.rule, "id", "") if job else ""
+        return data
+
+    def rule_of(self, rule_id: str) -> Dict[str, Any]:
+        """取单条规则，切到别的那条时用。"""
+        rule = self.engine.rules.get(rule_id)
+        if not rule:
+            return {"ok": False, "message": "规则不存在"}
+        return {"ok": True, "rule": self._rule_payload(rule)}
+
+    def set_rule_field(self, rule_id: str, field_name: str, value: Any) -> Dict[str, Any]:
+        """
+        改规则里的一个字段 —— **只改内存，不写盘**。
+
+        界面是「选中 → 改 → 保存 / 取消」的手动保存模型（2026-11-29 定）。
+        原来每改一个字段就落盘，中途想放弃也回不去了。
+
+        白名单制：只接受 Rule 上真实存在、且界面确实开放的字段。
+        这么做的原因是界面传什么就写什么的话，一个拼错的键会静默无效
+        （JSON 里多出一个没人读的字段），排查起来非常费劲。
+        """
+        rule = self.engine.rules.get(rule_id)
+        if not rule:
+            return {"ok": False, "message": "规则不存在"}
+
+        if field_name not in _RULE_EDITABLE:
+            return {"ok": False, "message": f"字段不允许修改：{field_name}"}
+
+        # 编码器要单独把住：界面上允许点不可用的格式（方便看说明），
+        # 但不许存进规则 —— 否则压缩时必然失败，而且报错在很远的地方。
+        if field_name == "encoder":
+            items = {e["key"]: e for e in encoder_mod.available_encoders()}
+            picked = items.get(str(value))
+            if not picked or not picked["available"]:
+                return {
+                    "ok": False,
+                    "message": "这台机器不支持该编码格式，无法保存",
+                    "rejected": True,
+                }
+
+        # 内置默认规则允许改，但不允许删（见 RuleStore.remove）
+        try:
+            setattr(rule, field_name, self._coerce_rule_value(field_name, value))
+        except Exception:
+            logger.warn("set_rule_field failed: " + traceback.format_exc(limit=3))
+            return {"ok": False, "message": "值不合法"}
+
+        # 必须走一遍 sanitize：它在夹取非法值（比如 short_side 写成 99999）。
+        # 不夹的话坏值会进 rules.json，下次压缩时才炸，排查起来很远。
+        try:
+            fixed, notes = presets.sanitize(rule)
+            if notes:
+                logger.warn("规则取值已夹取：" + "；".join(notes))
+        except Exception:
+            logger.warn("sanitize failed: " + traceback.format_exc(limit=3))
+            notes = []
+
+        # 不写 updated：那是"保存时间"，要等真正保存才更新
+        dirty = self._is_dirty_against_disk(rule)
+        self.engine.rules.dirty = dirty
+        return {
+            "ok": True,
+            "message": "",
+            "rule": self._rule_payload(rule),
+            "notes": notes,      # 被夹取过就带说明，界面要提示
+            "dirty": dirty,      # 改回原值时会是 False
+        }
+
+    def _is_dirty_against_disk(self, rule) -> bool:
+        """
+        当前这条规则和磁盘上那份比，参数是否真的有差别。
+
+        只看**用户可编辑的字段**：updated 每次保存都会变、派生值不算数，
+        拿整条 to_dict() 比会永远判定"有改动"。
+        """
+        base = self._saved_snapshot.get(rule.id)
+        if base is None:
+            return True
+        now = {k: getattr(rule, k, None) for k in _RULE_EDITABLE}
+        try:
+            return json.dumps(now, sort_keys=True, default=str) != base
+        except Exception:
+            return True
+
+    def _take_snapshot(self, rule) -> None:
+        """记下这条规则"磁盘上"的样子，供后面的脏检查用。"""
+        try:
+            values = {k: getattr(rule, k, None) for k in _RULE_EDITABLE}
+            self._saved_snapshot[rule.id] = json.dumps(
+                values, sort_keys=True, default=str)
+        except Exception:
+            self._saved_snapshot.pop(rule.id, None)
+
+    def save_rule(self, rule_id: str) -> Dict[str, Any]:
+        """
+        把当前编辑中的改动写进 rules.json。
+
+        编辑期间改的是内存里的同一个 Rule 对象，所以这里只需落盘。
+        """
+        rule = self.engine.rules.get(rule_id)
+        if not rule:
+            return {"ok": False, "reason": "not_found"}
+        # 保存这一刻再查一次占用：用户可能是打开编辑区之前这条规则还空着，
+        # 改到一半正好有条用到它的路径开始跑了。只在打开时判断会漏掉这种情况。
+        busy = self.engine._active_job()
+        if busy is not None and getattr(busy.rule, "id", "") == rule_id:
+            return {"ok": False, "reason": "in_use",
+                    "message": i18n.t("tip.rule_in_use", path=busy.path)}
+        if not rule.builtin:
+            rule.updated = time.strftime("%Y-%m-%d %H:%M:%S")
+        ok = self.engine.rules.save()
+        if ok:
+            self.engine.rules.dirty = False
+            self._take_snapshot(rule)       # 磁盘现在就是这份
+        self._mark_dirty()
+        return {
+            "ok": bool(ok),
+            "message": "" if ok else "规则未能保存（文件写不进去）",
+            "rule": self._rule_payload(rule),
+            "dirty": False,
+        }
+
+    def cancel_rule(self, rule_id: str) -> Dict[str, Any]:
+        """
+        放弃编辑：从磁盘重新载入，把内存里改过的丢掉。
+
+        重新载入整份文件而不是只回滚单条 —— 编辑期间规则列表本身
+        可能已经被删/加过（保存过的新建、删除），整份重读最不容易出错。
+        """
+        try:
+            self.engine.rules.load()
+        except Exception:
+            logger.warn("cancel_rule 重载失败：" + traceback.format_exc(limit=3))
+            return {"ok": False, "message": "取消失败"}
+        self.engine.rules.dirty = False
+        self._saved_snapshot.clear()
+        target = self.engine.rules.get(rule_id)
+        if target is None:
+            # 这条规则在磁盘上已经不存在了（比如建了没保存就取消）
+            target = self.engine.rules.active()
+        self._mark_dirty()
+        return {"ok": True, "rule": self._rule_payload(target),
+                "active": target.id}
+
+    def select_rule(self, rule_id: str) -> Dict[str, Any]:
+        """切换当前编辑的规则。"""
+        if not self.engine.rules.set_active(rule_id):
+            return {"ok": False, "message": "规则不存在"}
+        self._mark_dirty()
+        return {"ok": True}
+
+    def new_rule(self, name: str = "") -> Dict[str, Any]:
+        """
+        新建一条规则并选中它。
+
+        新建**立即落盘**（和字段编辑不同）：新建是"创建了一个实体"，
+        如果只在内存里，用户切走再回来它就消失了，很难理解。
+        创建之后的具体参数改动仍然走手动保存。
+        """
+        rule = self.engine.rules.add_blank(name)
+        if not rule:
+            return {"ok": False, "message": "自定义规则已达上限（10 条）"}
+        self.engine.rules.set_active(rule.id)
+        self.engine.rules.save()
+        self._take_snapshot(rule)
+        self._mark_dirty()
+        return {"ok": True, "rule": self._rule_payload(rule), "active": rule.id}
+
+    def clone_rule(self, rule_id: str, name: str = "") -> Dict[str, Any]:
+        rule = self.engine.rules.clone(rule_id, name)
+        if not rule:
+            return {"ok": False, "message": "复制失败（可能是已达上限）"}
+        self.engine.rules.set_active(rule.id)
+        self.engine.rules.save()
+        self._take_snapshot(rule)
+        self._mark_dirty()
+        return {"ok": True, "rule": self._rule_payload(rule), "active": rule.id}
+
+    def rename_rule(self, rule_id: str, name: str) -> Dict[str, Any]:
+        busy = self.engine._active_job()
+        if busy is not None and getattr(busy.rule, "id", "") == rule_id:
+            # 占用中整条锁死：名字也不许改
+            return {"ok": False, "reason": "in_use",
+                    "message": i18n.t("tip.rule_in_use", path=busy.path)}
+        ok, reason = self.engine.rules.rename(rule_id, name)
+        if not ok:
+            # 把原因代码交给界面翻译。以前无论什么原因都写
+            # "默认规则不可改名"，重名 / 空名字也报这句（踩过）。
+            return {"ok": False, "reason": reason}
+        self.engine.rules.save()
+        self._mark_dirty()
+        return {"ok": True}
+
+    def delete_rule(self, rule_id: str) -> Dict[str, Any]:
+        busy = self.engine._active_job()
+        if busy is not None and getattr(busy.rule, "id", "") == rule_id:
+            return {"ok": False,
+                    "message": i18n.t("tip.rule_in_use", path=busy.path)}
+        ok, msg = self.engine.rules.remove(rule_id)
+        if ok:
+            self.engine.rules.save()
+            self._mark_dirty()
+        return {"ok": ok, "message": msg}
+
+    def restore_default_rule(self, rule_id: str = "") -> Dict[str, Any]:
+        """
+        把当前选中的规则恢复成最初的样子。
+
+        默认规则 → 出厂参数；自定义规则 → 新建时的模板。
+        同样**只改内存**，等用户点保存才落盘 —— 恢复默认也是一次编辑。
+        """
+        target = rule_id or self.engine.rules.active().id
+        rule = self.engine.rules.restore_rule(target)
+        if rule is None:
+            return {"ok": False, "message": "规则不存在"}
+        # 恢复后的样子可能本来就和磁盘一致（没改过就点恢复默认），
+        # 这时不该点亮保存按钮。
+        dirty = self._is_dirty_against_disk(rule)
+        self.engine.rules.dirty = dirty
+        self._mark_dirty()
+        return {"ok": True, "rule": self._rule_payload(rule), "dirty": dirty}
+
+    def _coerce_rule_value(self, name: str, value: Any) -> Any:
+        """把前端传来的值转成字段该有的类型。"""
+        rule_type = type(getattr(presets.Rule, name, None)) if hasattr(
+            presets.Rule, name) else None
+        default = presets.Rule.from_dict({"id": "x", "name": "x"})
+        current = getattr(default, name, None)
+
+        if isinstance(current, bool):
+            return bool(value)
+        if isinstance(current, int):
+            return int(round(float(value)))
+        if isinstance(current, float):
+            return float(value)
+        if isinstance(current, str):
+            return str(value)
+        return value
+
+    def _rule_payload(self, rule) -> Dict[str, Any]:
+        """规则 → 前端要的结构。把派生值也算好一起给，前端不做换算。"""
+        encoder = self._resolved_encoder()
+        data = rule.to_dict()
+        data["cq"] = rule.cq(encoder)
+        data["quality_label"] = rule.quality_label()
+        data["skip_percent"] = rule.skip_saving_percent()
+        # 内置默认规则的名字是系统起的、不是用户起的，界面按语言显示。
+        # 存盘里仍是"默认规则"不改 —— 改了会让用户自己起的同名规则冲突。
+        data["name_key"] = "web.rules.default_name" if rule.builtin else ""
+        # 自定义滑条的范围跟着**这条规则自己的编码器**走，
+        # 放在这里而不是 _rules_payload，切换编码器时才能立刻更新。
+        enc = rule.encoder
+        data["cq_range"] = list(config.CUSTOM_CQ_RANGE.get(
+            enc, config.CUSTOM_CQ_RANGE["av1"]))
+        data["cq_slider_range"] = list(config.SLIDER_RANGE.get(
+            enc, config.SLIDER_RANGE["av1"]))
+        return data
+
+    def _rules_payload(self) -> Dict[str, Any]:
+        store = self.engine.rules
+        active = store.active()
+        # 规则里存的编码器这台机器可能用不了（比如把规则文件从 40 系机器
+        # 拷到 3060 上）。这时自动落到一个可用的组合并落盘 —— 否则界面会
+        # 出现"选中的项是灰的"这种自相矛盾的状态，压缩时也必然失败。
+        self._fallback_if_unavailable(active)
+        # 只有还没有快照时才记（首次加载 / 取消后重读）。
+        # 编辑途中反复刷新不能覆盖快照，否则脏检查永远为假。
+        if active.id not in self._saved_snapshot:
+            self._take_snapshot(active)
+        return {
+            "rules": [
+                {"id": r.id, "name": r.name, "builtin": r.builtin,
+                 # 内置规则的名字由系统起，界面按语言显示（存盘仍是原名）
+                 "name_key": "web.rules.default_name" if r.builtin else ""}
+                for r in store.rules
+            ],
+            "active": active.id,
+            "rule": self._rule_payload(active),
+            "encoder": self._resolved_encoder(),
+            "encoder_label": self._encoder_label(),
+            "encoders": self.encoder_options(),
+            "encoder_labels": presets.ENCODER_LABELS,
+            "encoder_modes": [
+                {"key": k, "label": presets.ENCODER_MODE_LABELS[k]}
+                for k in presets.ENCODER_MODES
+            ],
+            "custom_count": store.custom_count(),
+            # 当前编码器的自定义 CQ 取值范围，给界面输入框的上下限
+        }
+
+    def _fallback_if_unavailable(self, rule) -> None:
+        """
+        当前规则指定的编码器本机不可用时，换一个能用的并写回。
+
+        顺序：AV1 → HEVC → H.264，取第一个可用且能硬编的。
+        硬编都不可用时退到有软件编码的那个。
+        """
+        items = {e["key"]: e for e in encoder_mod.available_encoders()}
+        cur = items.get(rule.encoder)
+        if cur and cur["available"]:
+            return
+
+        usable = [e for e in encoder_mod.available_encoders() if e["available"]]
+        if not usable:
+            return          # 一个都没有：留给编码阶段报错，界面全灰才对
+        pick = usable[0]
+        logger.warn(f"编码器 {rule.encoder} 在本机不可用，改为 {pick['key']}")
+        rule.encoder = pick["key"]
+        if pick["hw_ok"]:
+            pass
+        elif pick["sw_ok"]:
+            rule.encoder_mode = "sw"
+        try:
+            self.engine.rules.save()
+        except Exception:
+            pass
+
+    def _resolved_encoder(self) -> str:
+        """当前规则指定的编码格式（av1 / hevc / h264）。"""
+        return self.engine.rules.active().encoder
+
+    def _encoder_label(self) -> str:
+        rule = self.engine.rules.active()
+        label = presets.ENCODER_LABELS.get(rule.encoder, rule.encoder.upper())
+        mode = {"auto": "自动", "hw": "硬件编码", "sw": "软件编码"}.get(
+            rule.encoder_mode, rule.encoder_mode)
+        return f"{label} · {mode}"
+
+    def encoder_options(self) -> List[Dict[str, Any]]:
+        """
+        界面上编码器下拉的选项，含可用性。
+
+        不可用的编码器要返回 available=False 让界面禁用 ——
+        让人选了再在编码阶段失败是最差的做法。
+        """
+        return encoder_mod.available_encoders()
+
+    def set_auto_shutdown(self, on: bool) -> Dict[str, Any]:
+        """
+        完成后自动关机开关。压缩中也允许改 —— 这一项不碰正在跑的东西。
+        """
+        ok = self.engine.set_auto_shutdown(bool(on))
+        self._mark_dirty()
+        return {"ok": bool(ok), "message": "" if ok else "设置未能保存"}
+
+    # ---- 报告 --------------------------------------------------------
+
+    def report_rows(self, path: str, task_id: str = "") -> Dict[str, Any]:
+        """
+        某条路径的文件级明细，给报告页用。
+
+        task_id 给出时按任务取：报告的归属单位是任务，同一条路径跑过
+        两次就是两份报告。不给 task_id 时退回按路径取（老入口兼容）。
+        """
+        job = next((j for j in self.engine.jobs if j.path == path), None)
+        if not job:
+            return {"ok": False, "files": [], "summary": {}}
+
+        rows = []
+        ok = sk = er = 0
+        for t in job.tasks:
+            state = _state_of(t.status)
+            if state == "ok":
+                ok += 1
+            elif state == "skip":
+                sk += 1
+            elif state == "err":
+                er += 1
+            rows.append({
+                "name": t.filename,
+                "state": state,
+                "size": _human_size(t.src_size),
+                "out_size": _human_size(t.out_size) if t.out_size else "—",
+                "elapsed": _human_duration(t.elapsed) if t.elapsed else "—",
+                "error": t.error or "",
+            })
+
+        return {
+            "ok": True,
+            "files": rows,
+            "summary": {"total": len(job.tasks), "ok": ok, "skip": sk, "err": er},
+            "path": job.path,
+            "finished": job.processed,
+        }
+
+    # ---- 设置 --------------------------------------------------------
+
+    def settings(self) -> Dict[str, Any]:
+        """当前设置值 + 数据清理的真实条数。"""
+        run = self.engine.run
+        counts = {}
+        try:
+            counts = self._data_counts()
+        except Exception:
+            logger.warn("data counts failed: " + traceback.format_exc(limit=2))
+
+        return {
+            "language": run.language,
+            # 语言下拉的选项（每种语言用自己的文字写自己的名字）
+            "languages": [
+                {"key": k, "label": i18n.LANGUAGE_LABELS[k]}
+                for k in i18n.LANGUAGES
+            ],
+            "encoder": run.encoder,
+            "encode_concurrency": run.encode_concurrency,
+            "probe_concurrency": run.probe_concurrency,
+            "sample_concurrency": run.sample_concurrency,
+            "priority": run.priority,
+            "notify_max": run.notify_max,
+            "shutdown_confirm_skip": bool(run.shutdown_confirm_skip),
+            "data_counts": counts,
+        }
+
+    def _data_counts(self) -> Dict[str, int]:
+        from . import datafiles
+        return datafiles.counts()
+
+    def strings(self, lang: str = "") -> Dict[str, Any]:
+        """
+        把某一种语言的词表整份交给界面。
+
+        一次性给全，前端就能本地换文字，切语言不必再回后端取。
+        Web 界面只用到一部分 key，这里也只发那部分之外的全部 ——
+        词表约 600 条，JSON 几十 KB，比按需往返简单得多。
+
+        缺的 key 由前端回退中文（和后端 t() 的规则一致）。
+        """
+        code = lang or self.engine.run.language
+        current = i18n._TABLES.get(code) or i18n._TABLES[i18n.DEFAULT_LANGUAGE]
+        fallback = i18n._TABLES[i18n.DEFAULT_LANGUAGE]
+        # 合并：当前语言优先，缺的回退中文
+        merged = dict(fallback)
+        merged.update(current)
+        return {
+            "lang": code if code in i18n._TABLES else i18n.DEFAULT_LANGUAGE,
+            # 各语言的母语名，语言下拉用它重画（选项不跟界面语言翻译）
+            "language_labels": dict(i18n.LANGUAGE_LABELS),
+            "strings": merged,
+        }
+
+    def set_setting(self, key: str, value: Any) -> Dict[str, Any]:
+        """改一项设置。返回 {ok, restart} —— 语言改动要提示重启。"""
+        run = self.engine.run
+        restart = False
+        try:
+            if key == "language":
+                if value == run.language:
+                    return {"ok": True, "restart": False}
+                if value not in i18n.LANGUAGES:
+                    return {"ok": False, "restart": False,
+                            "message": "不支持的语言"}
+                run.language = value
+                # 2026-11-30 起 Web 界面即时切换，不再需要重启
+                i18n.set_language(value)
+            elif key == "encoder":
+                run.encoder = value
+            elif key in ("encode_concurrency", "probe_concurrency",
+                         "sample_concurrency"):
+                setattr(run, key, int(value))
+            elif key == "priority":
+                run.priority = value
+            elif key == "shutdown_confirm_skip":
+                # 纯界面偏好：开「完成后关机」时还弹不弹确认框。
+                # 和 notify_max 一样直接存盘，不走 apply_runtime（那会触发重扫判断）。
+                run.shutdown_confirm_skip = bool(value)
+                store = self.engine.runtime
+                store.replace(run)
+                run.shutdown_confirm_skip = store.cfg.shutdown_confirm_skip
+                store.save()
+                self._mark_dirty()
+                return {"ok": True, "restart": False}
+            elif key == "notify_max":
+                # 纯界面偏好：不碰编码器也不碰并发，直接存盘就行。
+                # 走 apply_runtime 会触发重扫判断，白白让用户等一轮。
+                run.notify_max = int(value)
+                # 走 store 的 replace 才会做范围校验（4~12）；
+                # 存进 engine.run 而不是 run 本身，否则内存里留着未校验的值
+                store = self.engine.runtime
+                store.replace(run)
+                run.notify_max = store.cfg.notify_max
+                store.save()
+                self._mark_dirty()
+                return {"ok": True, "restart": False}
+            else:
+                return {"ok": False, "restart": False}
+
+            self.engine.apply_runtime(run)
+            self._mark_dirty()
+            return {"ok": True, "restart": restart}
+        except Exception:
+            logger.warn("set_setting failed: " + traceback.format_exc(limit=2))
+            return {"ok": False, "restart": False}
+
+    def clear_data(self, kinds: List[str]) -> Dict[str, Any]:
+        """清理勾选的数据类型。"""
+        from . import datafiles
+        try:
+            n = datafiles.clear(kinds)
+            self.engine.reload_after_clear()
+            self._mark_dirty()
+            return {"ok": True, "cleared": n}
+        except Exception:
+            logger.warn("clear_data failed: " + traceback.format_exc(limit=2))
+            return {"ok": False, "cleared": 0}
+
+    # ---- 窗口控制 ----------------------------------------------------
+    # 界面是无边框的，窗口按钮画在页面上，必须由这里转成真实操作。
+    # 不加的话点了没反应（而且系统标题栏也被 frameless 去掉了）。
+
+    def win_minimize(self) -> Dict[str, Any]:
+        if self._window:
+            self._window.minimize()
+        return {"ok": True}
+
+    def win_toggle_max(self) -> Dict[str, Any]:
+        """
+        最大化 / 还原。返回当前是否最大化，供界面切换按钮图标。
+
+        不用 toggle_fullscreen：那是全屏（盖住任务栏），与"最大化"不是一回事。
+        """
+        if not self._window:
+            return {"ok": False, "maximized": False}
+        try:
+            state = self._window.state
+            if state == "maximized":
+                self._window.restore()
+                return {"ok": True, "maximized": False}
+            self._window.maximize()
+            return {"ok": True, "maximized": True}
+        except Exception:
+            logger.warn("maximize failed: " + traceback.format_exc(limit=2))
+            return {"ok": False, "maximized": False}
+
+    def win_close(self) -> Dict[str, Any]:
+        if self._window:
+            self._window.destroy()
+        return {"ok": True}
+
+    def win_drag(self) -> None:
+        """
+        拖动标题栏移动窗口。
+
+        frameless 下没有系统标题栏可拖，界面按下标题栏时调这个。
+        pywebview 的 easy_drag 已经覆盖大部分情况，这里留作补充。
+        """
+        return None
+
+    def log(self, text: str) -> None:
+        """前端调试输出转进日志。"""
+        logger.info(f"[ui] {text}")

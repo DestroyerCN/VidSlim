@@ -1,0 +1,756 @@
+<!-- ===== 统一图标集（线性描边，1.75px，圆角端点）=====
+     全部内联 SVG，不用 emoji：emoji 有颜色、粗细不一，换机器还会变样。
+     要用图标的地方统一写 svg.i + use[href=#i-名称] -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <!-- 品牌图标：按 vidslim.ico 重绘（蓝色圆角底 + 白色胶片 + 两侧锯齿 + 片窗内 V）。
+         用 SVG 而不是贴 PNG：任意尺寸都清晰，且能跟随深色背景。 -->
+    <symbol id="brand" viewBox="0 0 64 64">
+      <defs>
+        <linearGradient id="brandBg" x1="0" y1="0" x2="0.65" y2="1">
+          <stop offset="0" stop-color="#1a9cf0"/><stop offset="1" stop-color="#0d6bb8"/>
+        </linearGradient>
+      </defs>
+      <rect width="64" height="64" rx="15" fill="url(#brandBg)"/>
+      <!-- 只留字母 V：小尺寸下最容易辨认，也不会有"震动手机"那种误读 -->
+      <path d="M18.5 19.5 32 47l13.5-27.5"
+            fill="none" stroke="#fff" stroke-width="7"
+            stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+    <!-- 压缩任务：上下向内的箭头（把东西压小） -->
+    <!-- 任务队列：四块实心竖条，直角、底边对齐；最左侧一条高，右侧三条同高。
+         尺寸按 18px 显示反推（放大会骗人，必须按实际尺寸比）：
+           条宽 3.0 × 4 + 间隔 2.6 × 3 = 19.8，两边各留 2.1
+         间隔再大条就细到发虚了：3.0/2.6 是小尺寸下仍能看清四条的上限。
+         **底边对齐而不是垂直居中** —— 居中的话高低差会从上下两头分散，
+         看着松散；对齐底部才像一队东西站在同一条线上。
+         高矮差也收到了 12.4 / 9.6（原来是 14 / 10.4）。 -->
+    <symbol id="i-tasks" viewBox="0 0 24 24">
+      <g fill="currentColor">
+        <rect x="2.1"  y="6.0"  width="3.0" height="12.4"/>
+        <rect x="7.7"  y="8.8"  width="3.0" height="9.6"/>
+        <rect x="13.3" y="8.8"  width="3.0" height="9.6"/>
+        <rect x="18.9" y="8.8"  width="3.0" height="9.6"/>
+      </g>
+    </symbol>
+    <!-- 压缩规则：灯泡 -->
+    <symbol id="i-rules" viewBox="0 0 24 24">
+      <path d="M9 18h6M10 21h4"/>
+      <path d="M12 3a6 6 0 0 0-3.6 10.8c.5.4.8 1 .8 1.6V16h5.6v-.6c0-.6.3-1.2.8-1.6A6 6 0 0 0 12 3Z"/>
+    </symbol>
+    <!-- 处理报告：带折角的文档 -->
+    <symbol id="i-report" viewBox="0 0 24 24">
+      <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z"/>
+      <path d="M14 3v5h5M9 13h6M9 17h4"/>
+    </symbol>
+    <!-- 设置：齿轮 -->
+    <symbol id="i-settings" viewBox="0 0 24 24">
+      <circle cx="12" cy="12" r="3"/>
+      <path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1A1.6 1.6 0 0 0 9 19.4a1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1A1.6 1.6 0 0 0 4.6 9a1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3H9a1.6 1.6 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8V9a1.6 1.6 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1Z"/>
+    </symbol>
+    <!-- 语言：地球 -->
+    <symbol id="i-language" viewBox="0 0 24 24">
+      <circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a15 15 0 0 1 0 18a15 15 0 0 1 0-18Z"/>
+    </symbol>
+    <!-- 启动：电源符号 -->
+    <symbol id="i-startup" viewBox="0 0 24 24">
+      <path d="M12 3v9"/><path d="M7.5 6.5a8 8 0 1 0 9 0"/>
+    </symbol>
+    <!-- 外观：调色板 -->
+    <symbol id="i-layout" viewBox="0 0 24 24">
+      <rect x="3" y="4" width="18" height="16" rx="2"/>
+      <path d="M3 9h18M9 9v11"/>
+    </symbol>
+    <symbol id="i-appearance" viewBox="0 0 24 24">
+      <path d="M12 3a9 9 0 1 0 0 18 2 2 0 0 0 1.6-3.2 2 2 0 0 1 1.6-3.2H18a3 3 0 0 0 3-3 9 9 0 0 0-9-8.6Z"/>
+      <circle cx="7.5" cy="11.5" r="1"/><circle cx="10" cy="7.5" r="1"/><circle cx="15" cy="8" r="1"/>
+    </symbol>
+    <!-- 性能：仪表 -->
+    <symbol id="i-perf" viewBox="0 0 24 24">
+      <path d="M4 18a8 8 0 1 1 16 0"/><path d="M12 14l3.5-3.5"/><circle cx="12" cy="14" r="1.2"/>
+    </symbol>
+    <!-- 数据清理：扫帚 -->
+    <symbol id="i-clean" viewBox="0 0 24 24">
+      <path d="M15 3 9 9l6 6 6-6Z"/><path d="M9 9l-4 4-2 6 6-2 4-4"/>
+    </symbol>
+    <!-- 刷新：循环箭头 -->
+    <symbol id="i-refresh" viewBox="0 0 24 24">
+      <path d="M20 11a8 8 0 0 0-13.7-5.3L4 8"/><path d="M4 4v4h4"/>
+      <path d="M4 13a8 8 0 0 0 13.7 5.3L20 16"/><path d="M20 20v-4h-4"/>
+    </symbol>
+    <!-- 加号 -->
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <!-- 播放 -->
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15l13-7.5Z"/></symbol>
+    <!-- 暂停 -->
+    <symbol id="i-pause" viewBox="0 0 24 24"><path d="M9 4.5v15M15 4.5v15"/></symbol>
+    <!-- 返回 -->
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="M19 12H5M11 6l-6 6 6 6"/></symbol>
+    <!-- 文件夹 -->
+    <symbol id="i-folder" viewBox="0 0 24 24">
+      <path d="M3 7.5A2 2 0 0 1 5 5.5h4l2 2.5h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/>
+    </symbol>
+    <!-- 文件夹（带出向箭头，用于"输出"） -->
+    <symbol id="i-folder-out" viewBox="0 0 24 24">
+      <path d="M3 7.5A2 2 0 0 1 5 5.5h4l2 2.5h8a2 2 0 0 1 2 2V10"/>
+      <path d="M3 7.5V17a2 2 0 0 0 2 2h6"/>
+      <path d="M18 14v7M15 18l3 3 3-3"/>
+    </symbol>
+    <!-- 重试：循环回退箭头 -->
+    <symbol id="i-retry" viewBox="0 0 24 24">
+      <path d="M4 10a8 8 0 1 1 1.2 6"/><path d="M4 5v5h5"/>
+    </symbol>
+    <!-- 子目录：树状 -->
+    <symbol id="i-subdir" viewBox="0 0 24 24">
+      <path d="M4 5v9a3 3 0 0 0 3 3h4"/><path d="M4 5h5l1.5 2H15a2 2 0 0 1 2 2v3"/>
+      <circle cx="18" cy="18" r="2"/>
+    </symbol>
+    <!-- 日志：终端 -->
+    <symbol id="i-log" viewBox="0 0 24 24">
+      <rect x="3" y="4.5" width="18" height="15" rx="2"/><path d="M7.5 9.5l2.5 2.5-2.5 2.5M13 15h4"/>
+    </symbol>
+    <!-- 展开/收起三角 -->
+    <symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+    <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
+    <!-- 删除 -->
+    <symbol id="i-trash" viewBox="0 0 24 24">
+      <path d="M4 7h16M9 7V5h6v2M6 7l1 13h10l1-13"/><path d="M10 11v6M14 11v6"/>
+    </symbol>
+    <!-- 警告 -->
+    <symbol id="i-warn" viewBox="0 0 24 24">
+      <path d="M12 4.5 21 19H3Z"/><path d="M12 10v4"/><circle cx="12" cy="16.6" r=".6" fill="currentColor" stroke="none"/>
+    </symbol>
+    <!-- 信息 -->
+    <symbol id="i-info" viewBox="0 0 24 24">
+      <circle cx="12" cy="12" r="8.5"/><path d="M12 11v5"/><circle cx="12" cy="8" r=".7" fill="currentColor" stroke="none"/>
+    </symbol>
+    <!-- 铃铛（关机确认弹窗用） -->
+    <symbol id="i-bell" viewBox="0 0 24 24">
+      <path d="M6 16V11a6 6 0 0 1 12 0v5l1.6 2.2H4.4Z"/><path d="M10 19.6a2 2 0 0 0 4 0"/>
+    </symbol>
+    <!-- 电源（关机相关） -->
+    <symbol id="i-power" viewBox="0 0 24 24">
+      <path d="M12 3.5v8"/><path d="M7.2 6.4a8 8 0 1 0 9.6 0"/>
+    </symbol>
+  </defs>
+</svg>
+
+<div class="desktop">
+  <!-- 标题栏：窗口是无边框的，这里就是唯一的一条标题栏。
+       拖动是前端自己做的（见 app.js 的 bindTitlebarDrag）：
+       pywebview 的 pywebview-drag-region 按下时会先"归位"再跟手，
+       拖起来会先跳一下，所以不用它。 -->
+  <div class="titlebar" id="titlebar">
+    <svg class="tb-ico"><use href="#brand"/></svg>
+    <span class="tb-name">VidSlim</span>
+    <div class="tb-spacer"></div>
+    <div class="win-btns">
+      <button title="最小化" onclick="VSACT.winMinimize()">—</button>
+      <button title="最大化" id="btn-max" onclick="VSACT.winToggleMax()">▢</button>
+      <button class="close" title="关闭" onclick="VSACT.winClose()">✕</button>
+    </div>
+  </div>
+
+  <div class="body">
+    <!-- ===== 侧边栏 ===== -->
+    <aside class="sidebar">
+      <div class="side-brand">
+        <svg class="brand-ico" aria-label="VidSlim"><use href="#brand"/></svg>
+        <div class="brand-text">
+          <div class="name">VidSlim</div>
+          <div class="tag" data-i18n="web.app_title">批量视频压缩</div>
+          <div class="ver">Beta 0.3.0</div>
+        </div>
+      </div>
+      <div class="nav-item" data-view="drafts" onclick="switchView('drafts')"><svg class="i"><use href="#i-folder"/></svg><span data-i18n="web.nav.drafts">添加路径</span></div>
+      <div class="nav-item active" data-view="tasks" onclick="switchView('tasks')"><svg class="i"><use href="#i-tasks"/></svg><span data-i18n="web.nav.queue">任务队列</span></div>
+      <div class="nav-item" data-view="rules" onclick="switchView('rules')"><svg class="i"><use href="#i-rules"/></svg><span data-i18n="web.nav.rules">压缩规则</span></div>
+      <div class="nav-item" data-view="report" onclick="switchView('report')"><svg class="i"><use href="#i-report"/></svg><span data-i18n="web.nav.report">处理报告</span><span class="count err" id="nav-fail" style="display:none">0</span></div>
+      <div class="side-sep"></div>
+      <div class="nav-item" data-view="settings" onclick="switchView('settings')"><svg class="i"><use href="#i-settings"/></svg><span data-i18n="web.nav.settings">设置</span></div>
+      <div class="side-foot">
+        <div class="row"><span class="dot"></span><span data-i18n="web.tasks.idle">空闲 · 未开始压缩</span></div>
+        <div class="row"><span class="dot"></span><span data-i18n="web.tasks.sleep_off">已阻止睡眠</span></div>
+      </div>
+    </aside>
+
+    <!-- ===== 内容区 ===== -->
+    <main class="content">
+
+      <!-- ===== 视图：压缩任务 ===== -->
+      <!-- ===== 视图：添加路径（草稿区）=====
+           这里挑路径、选规则，点「加入压缩任务」才扫描并进队列。
+           草稿可以随便改、随便删，不影响已经在跑或排队的任务。 -->
+      <section class="view" id="view-drafts">
+        <div class="view-head">
+          <div><h2 data-i18n="web.nav.drafts">添加路径</h2><div class="sub" data-i18n="web.drafts.hint">选择文件夹和压缩规则，加入任务队列后才会开始扫描</div></div>
+          <div class="spacer"></div>
+          <button class="btn" id="btn-draft-add" onclick="VSACT.addFolder()"><svg class="i i-sm"><use href="#i-plus"/></svg><span data-i18n="toolbar.add">添加文件夹</span></button>
+        </div>
+
+        <div class="table-wrap" id="draft-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th data-i18n="web.queue.col_path">路径</th>
+                <th style="width:78px;text-align:center" data-i18n="web.drafts.col_count">文件</th>
+                <th style="width:96px;text-align:center" data-i18n="web.drafts.col_size">体积</th>
+                <th style="width:130px" data-i18n="web.nav.rules">压缩规则</th>
+                <th style="width:100px;text-align:center" data-i18n="web.drafts.col_state">状态</th>
+                <th style="width:240px;text-align:center" data-i18n="web.drafts.col_action">操作</th>
+              </tr>
+            </thead>
+            <tbody id="draft-tbody"><!-- 由 JS 渲染 --></tbody>
+          </table>
+        </div>
+
+        <div class="empty" id="draft-empty">
+          <div class="drop"><svg class="i" style="width:38px;height:38px;stroke-width:1.3"><use href="#i-folder"/></svg></div>
+          <div class="big" data-i18n="web.drafts.empty_title">还没有待处理的文件夹</div>
+          <!-- 链接点击 = 右上角「添加文件夹」按钮，不用让用户再去找按钮 -->
+          <div class="empty-line">
+            <span data-i18n="web.drafts.empty_prefix">点击</span>
+            <a class="empty-link" role="button" tabindex="0"
+               onclick="VSACT.addFolder()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click()}"
+               data-i18n="web.drafts.empty_action">添加文件夹</a>
+            <span data-i18n="web.drafts.empty_suffix">，或把视频文件夹拖到这里</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="view active" id="view-tasks">
+        <div class="view-head">
+          <div><h2 data-i18n="web.nav.queue">任务队列</h2><div class="sub" data-i18n="web.queue.hint">已扫描完成的任务，可调整顺序；开始后当前任务会锁定</div></div>
+          <div class="spacer"></div>
+          <button class="btn danger-soft" disabled id="btn-pause" onclick="VSACT.pause()"><svg class="i i-sm"><use href="#i-pause"/></svg><span data-i18n="toolbar.pause">暂停压缩</span></button>
+          <button class="btn primary" id="btn-start" onclick="VSACT.start()"><svg class="i i-sm"><use href="#i-play"/></svg><span data-i18n="web.tasks.start">开始压缩</span></button>
+        </div>
+
+        <!-- 任务统计条（表格上方，两行） -->
+        <div class="task-strip" id="queue-strip">
+          <!-- 第一行：统计项连排，不做左右分组 -->
+          <div class="strip-row1">
+            <span id="strip-count"><span data-i18n="web.tasks.summary_total">合计</span> <b>3</b> <span data-i18n="web.tasks.summary_paths">路径</span> · <b>13</b> <span data-i18n="web.tasks.summary_files">文件</span></span>
+            <span class="sep-v"></span>
+            <span>可压缩 <b id="strip-encode">11</b></span>
+            <span>跳过 <b id="strip-skip">2</b></span>
+            <span><span data-i18n="web.tasks.col_duration">时长</span> <b id="strip-duration">18:42</b></span>
+            <span>当前体积 <b id="strip-size">1403.7 MB</b></span>
+            <span>预计压后 <b id="strip-out">402.8 MB</b></span>
+            <span><span data-i18n="web.tasks.col_eta">预计耗时</span> <b id="strip-eta">1 分 12 秒</b></span>
+          </div>
+          <!-- 第二行：进度条占满，百分比靠右 -->
+          <div class="strip-row2">
+            <span class="bar"><i id="strip-bar"></i></span>
+            <span class="pct" id="strip-pct">
+              <span class="done">2</span>
+              <span class="slash">/</span>
+              <span class="total">13</span>
+              <span class="num">15</span>
+              <span class="sign">%</span>
+            </span>
+          </div>
+        </div>
+
+        <!-- 两页签：待执行可操作，已完成只读 -->
+        <div class="queue-tabs">
+          <button class="qtab active" data-tab="pending" onclick="switchQueueTab('pending')">
+            <span data-i18n="web.queue.tab_pending">待执行</span>
+            <b id="qtab-pending">0</b>
+          </button>
+          <button class="qtab" data-tab="done" onclick="switchQueueTab('done')">
+            <span data-i18n="web.queue.tab_done">已完成</span>
+            <b id="qtab-done">0</b>
+          </button>
+        </div>
+
+        <div class="table-wrap" id="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th style="width:40px;text-align:center" data-i18n="web.queue.col_order">#</th>
+                <th data-i18n="web.queue.col_path">路径</th>
+                <th style="width:110px" data-i18n="web.nav.rules">压缩规则</th>
+                <th style="width:190px" data-i18n="web.queue.col_summary">文件 / 跳过 / 预计节省</th>
+                <th style="width:84px;text-align:center" data-i18n="web.tasks.col_status">状态</th>
+                <th style="width:150px;text-align:center" data-i18n="web.drafts.col_action">操作</th>
+              </tr>
+            </thead>
+            <tbody id="queue-tbody"><!-- 由 JS 渲染 --></tbody>
+          </table>
+        </div>
+
+        <div class="empty" id="empty-state" style="display:none">
+          <div class="drop"><svg class="i" style="width:38px;height:38px;stroke-width:1.3"><use href="#i-tasks"/></svg></div>
+          <div class="big" data-i18n="web.tasks.empty_title">队列里还没有任务</div>
+          <!-- 任务队列本身不能添加任务，必须跳到「添加路径」页，
+               所以这里的链接是切页，不是开文件选择框 -->
+          <div class="empty-line">
+            <span data-i18n="web.tasks.empty_prefix">到</span>
+            <a class="empty-link" role="button" tabindex="0"
+               onclick="switchView('drafts')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click()}"
+               data-i18n="web.nav.drafts">添加路径</a>
+            <span data-i18n="web.tasks.empty_suffix">页选择文件夹，加入队列后就会出现在这里</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===== 视图：压缩规则 ===== -->
+      <section class="view" id="view-rules">
+        <div class="view-head">
+          <div><h2 data-i18n="web.nav.rules">压缩规则</h2><div class="sub" data-i18n="web.rules.sub">每条路径可单独指定规则，标「默认」的供新建路径继承</div></div>
+          <div class="spacer"></div>
+          <!-- 手动保存模型：改完点保存才写盘，取消则从磁盘重读 -->
+          <button class="btn ghost" id="btn-rule-restore" onclick="VSACT_RULE.restore()" data-i18n="rules.restore">恢复默认</button>
+          <span class="sep-v"></span>
+          <!-- 固定等宽：文字在保存/禁用之间不变，只有可用状态变。
+               宽度按最长的一种写法留足（中文 2 字 / 英文 Cancel），
+               这样切语言、切状态都不会跳。 -->
+          <button class="btn fixed-btn" id="btn-rule-cancel" onclick="VSACT_RULE.cancel()" disabled data-i18n="common.cancel">取消</button>
+          <button class="btn primary fixed-btn" id="btn-rule-save" onclick="VSACT_RULE.save()" disabled data-i18n="common.save">保存</button>
+        </div>
+        <div class="rules-body">
+          <div class="rule-pane" id="rule-pane">
+            <!-- 规则列表：只在这里放 .rule-item，别处不动 -->
+            <div class="rule-list" id="rule-list"></div>
+            <!-- 按钮与计数固定在底部，不参与列表重排 -->
+            <div class="rule-foot">
+              <div class="rule-actions">
+                <button class="btn sm" id="btn-rule-new" onclick="VSACT_RULE.new()" data-i18n="rules.new">新建</button><button class="btn sm" id="btn-rule-clone" onclick="VSACT_RULE.clone()" data-i18n="rules.duplicate">复制</button><button class="btn sm danger-soft" id="btn-rule-del" onclick="VSACT_RULE.del()" data-i18n="rules.delete">删除</button>
+              </div>
+              <div class="rule-count" id="rule-count" data-i18n="web.rules.count|n=0;max=10">自定义 0/10 条</div>
+            </div>
+          </div>
+          <div class="rule-content" id="rule-edit-pane">
+            <div class="group-card">
+              <h3 data-i18n="rules.name">规则名称</h3>
+              <div class="form-row" style="grid-template-columns:1fr">
+                <input class="input" id="rule-name" value="默认规则" maxlength="24"
+                       oninput="markRuleDirty()" onchange="markRuleDirty()">
+              </div>
+            </div>
+            <div class="group-card">
+              <h3 data-i18n="web.encoder.title">编码格式</h3>
+              <!-- 三个按钮等宽等高、底色统一；状态(推荐/可用/不支持)由下方徽标表达，
+                   不塞在按钮里 —— 塞进去会让按钮宽度不齐，选中颜色也压不住徽标。 -->
+              <div class="seg enc-seg" id="seg-encoder" data-seg data-key="encoder">
+                <button data-value="av1">AV1</button>
+                <button data-value="hevc">H.265</button>
+                <button data-value="h264">H.264</button>
+              </div>
+              <div class="enc-desc" id="encoder-desc">
+                <span class="enc-badge" id="encoder-badge" data-i18n="web.encoder.detecting">检测中</span>
+                <span class="enc-text" id="encoder-hint" data-i18n="web.encoder.detecting_hint">正在检测这台机器的编码能力…</span>
+              </div>
+              <div class="form-row" style="grid-template-columns:1fr;margin-top:14px">
+                <div class="label" data-i18n="web.encoder.mode">编码方式</div>
+                <div class="select" data-select data-key="encoder_mode">
+                  <div class="select-box"><span data-i18n="web.encoder.mode_auto">自动（优先硬件）</span><span class="chev">▼</span></div>
+                  <div class="select-menu">
+                    <div class="opt" data-value="auto" data-i18n="web.encoder.mode_auto">自动（优先硬件）</div>
+                    <div class="opt" data-value="hw" data-i18n="web.encoder.mode_hw">硬件编码（快）</div>
+                    <div class="opt" data-value="sw" data-i18n="web.encoder.mode_sw">软件编码（慢，兼容性好）</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="group-card">
+              <h3 data-i18n="rules.quality">质量预设</h3>
+              <div class="quality-row">
+                <div class="seg" id="seg-quality" data-seg data-key="quality">
+                  <button data-value="highest" data-i18n="rules.quality.highest">最高</button>
+                  <button data-value="high" data-i18n="rules.quality.high">高</button>
+                  <button data-value="medium" data-i18n="rules.quality.medium">中</button>
+                  <button data-value="low" data-i18n="rules.quality.low">低</button>
+                  <button data-value="lowest" data-i18n="rules.quality.lowest">最低</button>
+                  <button data-value="custom" data-i18n="rules.quality.custom">自定义</button>
+                </div>
+                <!-- 质量值：常驻显示，固定占第二行。
+                     不再"只在自定义时出现" —— 那样切档位时这一行忽隐忽现，
+                     下面的内容跟着上下跳。现在一律显示，非自定义时锁成只读，
+                     并把该档位的实际 CQ 值填进去，让用户看得到"高档到底是多少"。
+                     滑条直接用 CQ 原值，两端超出有效区间的部分画成暗色。 -->
+                <!-- 质量值整行：标签 → 左端含义 → 滑条 → 右端含义 → 数字框 → 建议区间
+                     两端的"高画质 / 小体积"夹着滑条，读起来就是"往这边是什么效果"，
+                     比单放一行更直接（用户要求）。 -->
+                <div class="cq-input" id="cq-input">
+                  <span class="cq-label" data-i18n="web.quality.value_label">质量值</span>
+                  <span class="cq-end" data-i18n="web.quality.lesser">高画质</span>
+                  <input type="range" class="cq-slider" id="cq-slider" step="1">
+                  <span class="cq-end" data-i18n="web.quality.smaller">小体积</span>
+                  <input class="input cq-field" id="cq-field" type="number" step="1">
+                  <span class="cq-range" id="cq-range"></span>
+                </div>
+              </div>
+              <div class="form-grid" style="margin-top:14px">
+                <div class="form-row" style="grid-template-columns:1fr"><div class="label" data-i18n="rules.resolution">分辨率上限</div>
+                  <div class="select" data-select data-key="short_side"><div class="select-box"><span>1080p</span><span class="chev">▼</span></div>
+                    <div class="select-menu">
+                      <div class="opt" data-value="2160">4K</div><div class="opt" data-value="1080">1080p</div>
+                      <div class="opt" data-value="720">720p</div><div class="opt" data-value="480">480p</div>
+                      <div class="opt" data-value="0" data-i18n="rules.resolution.keep">保持原分辨率</div>
+                    </div></div></div>
+                <div class="form-row" style="grid-template-columns:1fr"><div class="label" data-i18n="rules.fps">帧率上限</div>
+                  <div class="select" data-select data-key="fps_cap"><div class="select-box"><span data-i18n="rules.fps.30">30 帧</span><span class="chev">▼</span></div>
+                    <div class="select-menu">
+                      <div class="opt" data-value="60" data-i18n="rules.fps.60">60 帧</div><div class="opt" data-value="30" data-i18n="rules.fps.30">30 帧</div>
+                      <div class="opt" data-value="24" data-i18n="rules.fps.24">24 帧</div><div class="opt" data-value="0" data-i18n="rules.fps.keep">保持原帧率</div>
+                    </div></div></div>
+                <div class="form-row" style="grid-template-columns:1fr"><div class="label" data-i18n="rules.audio">音频码率</div>
+                  <div class="select" data-select data-key="audio_bitrate"><div class="select-box"><span data-i18n="rules.audio.192">192 kbps（推荐）</span><span class="chev">▼</span></div>
+                    <div class="select-menu">
+                      <div class="opt" data-value="128k">128 kbps</div>
+                      <div class="opt" data-value="192k" data-i18n="rules.audio.192">192 kbps（推荐）</div>
+                      <div class="opt" data-value="256k">256 kbps</div>
+                    </div></div></div>
+                <div class="form-row" style="grid-template-columns:1fr"><div class="label" data-i18n="rules.channels">声道</div>
+                  <div class="select" data-select data-key="audio_channels"><div class="select-box"><span data-i18n="rules.channels.stereo">转立体声</span><span class="chev">▼</span></div>
+                    <div class="select-menu">
+                      <div class="opt" data-value="stereo" data-i18n="rules.channels.stereo">转立体声</div>
+                      <div class="opt" data-value="keep" data-i18n="web.audio.keep_channels">保留原声道</div>
+                    </div></div></div>
+                <div class="form-row" style="grid-template-columns:1fr"><div class="label" data-i18n="rules.subtitle_label">字幕</div>
+                  <div class="select" data-select data-key="subtitle"><div class="select-box"><span data-i18n="web.audio.copy">保留（内封）</span><span class="chev">▼</span></div>
+                    <div class="select-menu">
+                      <div class="opt" data-value="mov_text" data-i18n="web.audio.copy">保留（内封）</div>
+                      <div class="opt" data-value="drop" data-i18n="web.subtitle.drop">移除字幕</div>
+                    </div></div></div>
+                <div class="form-row" style="grid-template-columns:1fr"><div class="label" data-i18n="rules.vmaf">质量抽检</div>
+                  <div class="select" data-select data-key="vmaf_every"><div class="select-box"><span data-i18n="rules.vmaf.20">每 20 个抽检 1 个</span><span class="chev">▼</span></div>
+                    <div class="select-menu">
+                      <div class="opt" data-value="10" data-i18n="rules.vmaf.10">每 10 个抽检 1 个</div>
+                      <div class="opt" data-value="20" data-i18n="rules.vmaf.20">每 20 个抽检 1 个</div>
+                      <div class="opt" data-value="0" data-i18n="rules.vmaf.none">不抽检</div>
+                    </div></div></div>
+              </div>
+            </div>
+            <div class="group-card">
+              <h3 data-i18n="rules.gates">跳过与保留条件</h3>
+              <div class="form-row"><div class="label" data-i18n="rules.skip_action">跳过处理</div>
+                <div class="select" data-select data-key="skip_action"><div class="select-box"><span data-i18n="state.skipped">跳过</span><span class="chev">▼</span></div>
+                  <div class="select-menu">
+                    <div class="opt" data-value="skip" data-i18n="state.skipped">跳过</div>
+                    <div class="opt" data-value="copy" data-i18n="web.skip_action.copy_to_output">复制到输出目录</div>
+                    <div class="opt" data-value="remux" data-i18n="web.skip_action.copy">仅转封装</div>
+                  </div></div></div>
+              <div class="form-grid">
+                <div class="form-row" style="grid-template-columns:1fr"><div class="label" data-i18n="rules.min_est">最小预估节省</div>
+                  <div class="select" data-select data-key="skip_factor" data-scale="percent"><div class="select-box"><span data-i18n="rules.min_est.13">13%（推荐）</span><span class="chev">▼</span></div>
+                    <div class="select-menu">
+                      <div class="opt" data-value="1.05">5%</div>
+                      <div class="opt" data-value="1.15">15%</div>
+                      <div class="opt" data-value="1.20">20%</div>
+                      <div class="opt" data-value="1.30">30%</div>
+                    </div></div></div>
+                <div class="form-row" style="grid-template-columns:1fr"><div class="label" data-i18n="rules.min_actual">最小实际节省</div>
+                  <div class="select" data-select data-key="min_saving"><div class="select-box"><span data-i18n="rules.min_actual.5">5%（推荐）</span><span class="chev">▼</span></div>
+                    <div class="select-menu">
+                      <div class="opt" data-value="0.02">2%</div>
+                      <div class="opt" data-value="0.05" data-i18n="rules.min_actual.5">5%（推荐）</div>
+                      <div class="opt" data-value="0.10">10%</div>
+                    </div></div></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===== 视图：处理报告（双模式：列表 / 单路径详情） ===== -->
+      <section class="view" id="view-report">
+        <div class="view-head">
+          <div><h2 id="report-title" data-i18n="web.nav.report">处理报告</h2><div class="sub" id="report-sub" data-i18n="web.report.empty">选择一条路径查看明细</div></div>
+          <div class="spacer"></div>
+          <button class="btn" id="report-back" style="display:none" onclick="showReportList()"><svg class="i i-sm"><use href="#i-back"/></svg><span data-i18n="web.report.exit">退出报告</span></button>
+        </div>
+
+        <!-- 模式一：报告列表 -->
+        <div id="report-list-mode" style="display:flex;flex-direction:column;flex:1;min-height:0">
+          <div class="rlist" id="rlist"></div>
+        </div>
+
+        <!-- 模式二：单路径详情 -->
+        <div id="report-body" style="display:none;flex:1;flex-direction:column;min-height:0">
+          <div class="report-warn" id="report-warn"><svg class="i i-sm"><use href="#i-warn"/></svg><span data-i18n="web.report.snapshot_note">任务尚未完成，以下数据为当前进度快照，完成后需重新查看。</span></div>
+          <div class="summary-cards" id="summary-cards"></div>
+          <div class="report-list">
+            <table>
+              <thead><tr><th data-i18n="web.report.col_name">文件名</th><th style="width:100px" data-i18n="web.tasks.col_status">状态</th><th style="width:100px" data-i18n="web.report.col_before">原始大小</th><th style="width:100px" data-i18n="web.report.col_after">压缩后</th><th style="width:80px" data-i18n="web.report.col_time">耗时</th></tr></thead>
+              <tbody id="report-tbody"></tbody>
+            </table>
+          </div>
+          <div class="metrics">
+            <h4 data-i18n="web.report.metrics">运行指标（整批完成时统计）</h4>
+            <div class="metric-grid" id="metric-grid"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===== 视图：设置 ===== -->
+      <section class="view" id="view-settings">
+        <div class="view-head">
+          <div><h2 data-i18n="web.nav.settings">设置</h2><div class="sub" data-i18n="web.settings.sub">常规、外观、性能与数据清理</div></div>
+        </div>
+        <div class="settings-body">
+          <!-- 左侧：快速跳转（不是切页） -->
+          <div class="settings-nav" id="set-nav">
+            <div class="n-item active" data-sec="sec-language" onclick="scrollToSec('sec-language')"><svg class="i i-sm"><use href="#i-language"/></svg><span data-i18n="web.settings.language">语言</span></div>
+            <div class="n-item" data-sec="sec-startup" onclick="scrollToSec('sec-startup')"><svg class="i i-sm"><use href="#i-startup"/></svg><span data-i18n="web.settings.startup">启动</span></div>
+            <div class="n-item" data-sec="sec-perf" onclick="scrollToSec('sec-perf')"><svg class="i i-sm"><use href="#i-perf"/></svg><span data-i18n="web.settings.performance">性能</span></div>
+            <div class="n-item" data-sec="sec-ui" onclick="scrollToSec('sec-ui')"><svg class="i i-sm"><use href="#i-layout"/></svg><span data-i18n="web.settings.ui">界面</span></div>
+            <div class="n-item" data-sec="sec-appearance" onclick="scrollToSec('sec-appearance')"><svg class="i i-sm"><use href="#i-appearance"/></svg><span data-i18n="web.settings.appearance">外观</span></div>
+            <div class="n-item" data-sec="sec-clean" onclick="scrollToSec('sec-clean')"><svg class="i i-sm"><use href="#i-clean"/></svg><span data-i18n="settings.tab.data">数据清理</span></div>
+          </div>
+
+          <!-- 右侧：所有设置在同一页，按标题分段 -->
+          <div class="settings-content" id="set-content">
+
+            <!-- ① 语言 -->
+            <section class="set-sec" id="sec-language">
+              <div class="sec-title"><svg class="i"><use href="#i-language"/></svg><span data-i18n="web.settings.language">语言</span></div>
+              <div class="group-card">
+                <h3 data-i18n="settings.language">界面语言</h3>
+                <div class="form-row"><div class="label" data-i18n="web.settings.language.current">当前语言</div>
+                  <div class="select" data-select data-key="language"><div class="select-box"><span>简体中文</span><span class="chev">▼</span></div>
+                    <div class="select-menu">
+                      <div class="opt active" data-value="zh-CN">简体中文</div>
+                      <div class="opt" data-value="zh-TW">繁體中文</div>
+                      <div class="opt" data-value="en">English</div>
+                      <div class="opt" data-value="ja">日本語</div>
+                    </div></div>
+                  <div class="hint" data-i18n="web.settings.language.note">切换后立即生效</div></div>
+              </div>
+            </section>
+
+            <!-- ② 启动 -->
+            <section class="set-sec" id="sec-startup">
+              <div class="sec-title"><svg class="i"><use href="#i-startup"/></svg><span data-i18n="web.settings.startup">启动</span><span class="badge-mini" data-i18n="web.settings.startup.todo">待实现</span></div>
+              <!-- 开关样式而不是勾选框：和「关机确认提示」统一，
+                   也让"开/关"这种二元状态一眼能看出来 -->
+              <div class="group-card switch-list">
+                <label class="switch-row">
+                  <span class="meta"><span data-i18n="web.settings.startup.autostart">开机自动启动 VidSlim</span><span class="sub-hint" data-i18n="web.settings.startup.tray">启动后最小化到托盘，不弹出窗口</span></span>
+                  <span class="switch">
+                    <input type="checkbox" id="opt-autostart">
+                    <span class="switch-track"><span class="switch-knob"></span></span>
+                  </span>
+                </label>
+                <label class="switch-row">
+                  <span class="meta"><span data-i18n="web.settings.startup.resume">启动后自动继续未完成的任务</span><span class="sub-hint" data-i18n="web.settings.startup.resume_note">若有因暂停或退出而未跑完的队列</span></span>
+                  <span class="switch">
+                    <input type="checkbox" id="opt-resume">
+                    <span class="switch-track"><span class="switch-knob"></span></span>
+                  </span>
+                </label>
+              </div>
+              <div class="empty-tip" data-i18n="web.settings.startup.todo_note">这两项尚未接入后端，勾选不会生效。</div>
+            </section>
+
+            <!-- ③ 性能（编码器 + 进程优先级） -->
+            <section class="set-sec" id="sec-perf">
+              <div class="sec-title"><svg class="i"><use href="#i-perf"/></svg><span data-i18n="web.settings.performance">性能</span></div>
+              <div class="group-card">
+                <!-- 编码器已移到「压缩规则」（2026-11-29）：它属于规则，不属性能 -->
+                <h3 data-i18n="web.settings.priority_title">性能优先级</h3>
+                <!-- 分段控件而不是下拉：只有两个值，下拉要多点一次才看得全 -->
+                <div class="perf-row">
+                  <div class="seg" id="seg-priority" data-seg data-key="priority">
+                    <button data-value="normal" data-i18n="settings.priority.normal">正常</button>
+                    <button data-value="below_normal" data-i18n="settings.priority.below">低于正常</button>
+                  </div>
+                  <div class="hint" data-i18n="web.settings.priority.note">低优先级下系统更流畅，压缩会慢一些；同时影响编码与扫描</div>
+                </div>
+
+                <h3 style="margin-top:20px" data-i18n="web.settings.concurrency">并发</h3>
+                <!-- 三个并发放一行：它们是同一类参数，并排才好横向比较。
+                     原来两列排，第四个（进程优先级）被迫和采样并发并排，
+                     右边空一截，看着别扭（用户反馈）。 -->
+                <div class="conc-row">
+                  <div class="form-row stack"><div class="label" data-i18n="settings.parallel">并行编码数</div>
+                    <div class="select" data-select data-key="encode_concurrency"><div class="select-box"><span data-i18n="web.settings.recommended|n=4">4（推荐）</span><span class="chev">▼</span></div>
+                      <div class="select-menu">
+                        <div class="opt" data-value="2">2</div><div class="opt active" data-value="4" data-i18n="web.settings.recommended|n=4">4（推荐）</div>
+                        <div class="opt" data-value="6">6</div><div class="opt" data-value="8">8</div>
+                      </div></div></div>
+                  <div class="form-row stack"><div class="label" data-i18n="settings.scan_conc">扫描并发数</div>
+                    <div class="select" data-select data-key="probe_concurrency"><div class="select-box"><span data-i18n="web.settings.recommended|n=8">8（推荐）</span><span class="chev">▼</span></div>
+                      <div class="select-menu">
+                        <div class="opt" data-value="4">4</div><div class="opt active" data-value="8" data-i18n="web.settings.recommended|n=8">8（推荐）</div>
+                        <div class="opt" data-value="12">12</div>
+                      </div></div></div>
+                  <div class="form-row stack"><div class="label" data-i18n="settings.sample_conc">采样并发数</div>
+                    <div class="select" data-select data-key="sample_concurrency"><div class="select-box"><span data-i18n="web.settings.recommended|n=4">4（推荐）</span><span class="chev">▼</span></div>
+                      <div class="select-menu">
+                        <div class="opt" data-value="2">2</div><div class="opt active" data-value="4" data-i18n="web.settings.recommended|n=4">4（推荐）</div>
+                        <div class="opt" data-value="6">6</div>
+                      </div></div></div>
+                </div>
+              </div>
+            </section>
+
+            <!-- ③½ 界面：纯界面相关的开关都放这里，不涉及压缩行为 -->
+            <section class="set-sec" id="sec-ui">
+              <div class="sec-title"><svg class="i"><use href="#i-layout"/></svg><span data-i18n="web.settings.ui">界面</span></div>
+              <div class="group-card">
+                <h3 data-i18n="web.settings.ui.notify">通知</h3>
+                <div class="form-row">
+                  <div class="label" data-i18n="web.notify.max">同时显示条数</div>
+                  <div class="select" data-select data-key="notify_max">
+                    <div class="select-box"><span>6</span><span class="chev">▼</span></div>
+                    <div class="select-menu">
+                      <div class="opt" data-value="4">4</div>
+                      <div class="opt" data-value="6">6</div>
+                      <div class="opt" data-value="8">8</div>
+                      <div class="opt" data-value="10">10</div>
+                      <div class="opt" data-value="12">12</div>
+                    </div>
+                  </div>
+                  <div class="hint" data-i18n="web.settings.ui.notify.hint">超出条数时最早的先消失</div>
+                </div>
+                <div class="form-row">
+                  <div class="label" data-i18n="web.settings.ui.test">测试通知</div>
+                  <div class="btn-row">
+                    <button class="btn sm" onclick="testNotify('ok')" data-i18n="web.notify.ok">成功</button>
+                    <button class="btn sm" onclick="testNotify('warn')" data-i18n="web.notify.warn">警告</button>
+                    <button class="btn sm" onclick="testNotify('err')" data-i18n="web.notify.err">失败</button>
+                    <button class="btn sm" onclick="testNotify('info')" data-i18n="web.notify.info">提示</button>
+                  </div>
+                  <div class="hint" data-i18n="web.settings.ui.test.hint">点一下各类型，检查出现位置与配色</div>
+                </div>
+                <!-- 关机确认提示：勾了「不再提示」之后，得有个地方改回来。
+                     之前只存在 localStorage，界面里没有任何入口，
+                     勾一次就再也取消不了（用户反馈）。 -->
+                <div class="form-row">
+                  <div class="label" data-i18n="web.settings.ui.shutdown_confirm">关机确认提示</div>
+                  <label class="switch">
+                    <input type="checkbox" id="opt-shutdown-confirm-skip">
+                    <span class="switch-track"><span class="switch-knob"></span></span>
+                    <span class="switch-label" data-i18n="web.settings.ui.shutdown_confirm_on">开启「完成后关机」时先弹出说明</span>
+                  </label>
+                  <div class="hint" data-i18n="web.settings.ui.shutdown_confirm.hint">取消勾选后，打开开关会直接生效，不再弹出说明</div>
+                </div>
+              </div>
+            </section>
+
+            <!-- ④ 外观 -->
+            <section class="set-sec" id="sec-appearance">
+              <div class="sec-title"><svg class="i"><use href="#i-appearance"/></svg><span data-i18n="web.settings.appearance">外观</span></div>
+              <div class="group-card">
+                <h3 data-i18n="web.settings.theme">全局主题</h3>
+                <div class="form-row"><div class="label" data-i18n="web.settings.theme.mode">主题模式</div>
+                  <div class="seg disabled-row"><button data-i18n="web.settings.theme.light">浅色</button><button class="active" data-i18n="web.settings.theme.dark">深色</button><button data-i18n="web.settings.theme.system">跟随系统</button></div>
+                  <div class="hint" data-i18n="web.settings.theme.dark_only">当前仅支持深色</div></div>
+                <div class="form-row"><div class="label" data-i18n="web.settings.accent">强调色</div>
+                  <div class="swatches">
+                    <div class="swatch active" style="background:#2f7cf6" onclick="pickSwatch(this)"></div>
+                    <div class="swatch" style="background:#22c1e8" onclick="pickSwatch(this)"></div>
+                    <div class="swatch" style="background:#34c77b" onclick="pickSwatch(this)"></div>
+                    <div class="swatch" style="background:#f5a623" onclick="pickSwatch(this)"></div>
+                    <div class="swatch" style="background:#ef5b5b" onclick="pickSwatch(this)"></div>
+                  </div></div>
+                <div class="form-row"><div class="label" data-i18n="web.settings.bg">窗口背景</div>
+                  <div class="seg disabled-row"><button class="active" data-i18n="web.settings.def">默认</button><button data-i18n="web.settings.bg.outline">浅色描边</button><button data-i18n="web.settings.bg.blur">模糊窗口</button></div>
+                  <div class="hint" data-i18n="web.settings.bg.default_only">当前仅支持默认</div></div>
+              </div>
+            </section>
+
+            <!-- ⑤ 数据清理 -->
+            <section class="set-sec" id="sec-clean">
+              <div class="sec-title"><svg class="i"><use href="#i-clean"/></svg><span data-i18n="settings.tab.data">数据清理</span></div>
+              <div class="notice" data-i18n="web.settings.clean.note">勾选要清理的数据类型。清理不可撤销；未勾选的项目不受影响，处理中无法清理。</div>
+              <div class="group-card" style="padding:6px 18px">
+                <label class="check-row"><input type="checkbox" class="cb" onchange="cleanCount()"><span class="meta" data-i18n="settings.data.kind.runtime">运行日志</span><span class="count"></span></label>
+                <label class="check-row"><input type="checkbox" class="cb" onchange="cleanCount()"><span class="meta" data-i18n="settings.data.kind.crash">崩溃归档</span><span class="count"></span></label>
+                <label class="check-row"><input type="checkbox" class="cb" onchange="cleanCount()"><span class="meta" data-i18n="settings.data.kind.failure">失败详情</span><span class="count"></span></label>
+                <label class="check-row"><input type="checkbox" class="cb" onchange="cleanCount()"><span class="meta" data-i18n="settings.data.kind.cache">扫描与采样缓存</span><span class="count"></span></label>
+                <label class="check-row"><input type="checkbox" class="cb" onchange="cleanCount()"><span class="meta" data-i18n="settings.data.kind.state">处理进度</span><span class="count"></span></label>
+              </div>
+              <!-- 清理按钮：之前漏掉了，本次补回 -->
+              <div class="clean-foot">
+                <span class="empty-tip" id="clean-tip" style="padding:0" data-i18n="settings.data.none_selected">未选择任何类型</span>
+                <span class="spacer"></span>
+                <button class="btn danger-soft" id="btn-clean" disabled onclick="doClean()" data-i18n="web.settings.clean.go">清理所选数据</button>
+              </div>
+            </section>
+          </div>
+        </div>
+      </section>
+
+    </main>
+  </div>
+
+    <!-- 全局固定栏：不随页面切换 -->
+    <footer class="global-bar">
+      <!-- 只放「跑任务时有意义」的四项。空闲时全部显示 —，
+           不显示 0%，因为 0% 会被误读成"在跑但没效率"。 -->
+      <div class="hw-group">
+        <span class="hw-item">NVENC <b id="hw-enc">—</b></span>
+        <span class="hw-item">NVDEC <b id="hw-dec">—</b></span>
+        <span class="hw-item"><span data-i18n="hw.disk_write">磁盘写</span> <b id="hw-io">—</b></span>
+        <span class="hw-item"><span data-i18n="hw.speed">倍速</span> <b id="hw-speed">—</b></span>
+      </div>
+      <span class="spacer"></span>
+      <div class="shutdown-ctl">
+        <label class="switch">
+          <input type="checkbox" id="opt-shutdown">
+          <span class="switch-track"><span class="switch-knob"></span></span>
+          <span class="switch-label" data-i18n="bottom.auto_shutdown">完成后关机</span>
+        </label>
+        <span class="info-dot" id="shutdown-info" role="button" tabindex="0">
+          <svg class="i i-xs"><use href="#i-info"/></svg>
+          <div class="info-pop" id="shutdown-pop" data-i18n="bottom.auto_shutdown_hint">仅本次任务生效，全部任务结束后自动关机。</div>
+        </span>
+      </div>
+    </footer>
+</div>
+
+<!-- 右键菜单 -->
+<div class="ctx-menu" id="ctx-menu">
+  <div class="item" onclick="ctxOpenSource();hideCtx()"><svg class="i i-sm"><use href="#i-folder"/></svg><span data-i18n="menu.open_source">打开源文件夹</span></div>
+  <div class="item" onclick="ctxOpenOutput();hideCtx()"><svg class="i i-sm"><use href="#i-folder-out"/></svg><span data-i18n="menu.open_output">打开输出文件夹</span></div>
+  <div class="sep" id="ctx-sep-subdir" style="display:none"></div>
+  <div class="item" id="ctx-item-subdir" style="display:none" onclick="ctxOpenSubdir();hideCtx()"><svg class="i i-sm"><use href="#i-subdir"/></svg><span data-i18n="menu.view_subdirs">查看子文件夹</span></div>
+  <div class="sep"></div>
+  <div class="item" onclick="ctxOpenLogs();hideCtx()"><svg class="i i-sm"><use href="#i-log"/></svg><span data-i18n="menu.open_logs">打开日志目录</span></div>
+  <div class="sep"></div>
+  <div class="item danger" onclick="ctxRemove();hideCtx()"><svg class="i i-sm"><use href="#i-trash"/></svg><span id="ctx-remove-label" data-i18n="menu.remove">移除此路径</span></div>
+</div>
+
+<!-- 关机确认弹窗：开关第一次打开时出现 -->
+<div class="vs-modal-mask" id="shutdown-modal">
+  <div class="vs-modal" role="dialog" aria-modal="true">
+    <div class="vs-modal-head">
+      <svg class="i i-sm"><use href="#i-bell"/></svg>
+      <span class="vs-modal-title" data-i18n="shutdown.title">开启自动关机</span>
+      <button class="vs-modal-close" onclick="closeShutdownModal(false)" aria-label="关闭">✕</button>
+    </div>
+    <div class="vs-modal-body" data-i18n="shutdown.body">开启后，当前所有任务完成后将自动关机。关机前会保存已完成的结果。</div>
+    <div class="vs-modal-foot">
+      <label class="modal-check">
+        <input type="checkbox" id="shutdown-dontask">
+        <span data-i18n="shutdown.dont_ask">不再提示</span>
+      </label>
+      <div class="spacer"></div>
+      <button class="btn" onclick="closeShutdownModal(false)" data-i18n="btn.cancel">取消</button>
+      <button class="btn confirm-light" onclick="closeShutdownModal(true)" data-i18n="shutdown.confirm">确认开启</button>
+    </div>
+  </div>
+</div>
+
+<!-- 通用确认框：由 jsConfirm() 动态填充，替代浏览器原生 confirm。
+     原生 confirm 的标题是 127.0.0.1:端口，样式也和软件无关（用户反馈）。
+     结构固定在这里，文案和按钮由 JS 写进去。 -->
+<div class="vs-modal-mask" id="confirm-modal">
+  <div class="vs-modal" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
+    <div class="vs-modal-head">
+      <svg class="i i-sm" id="confirm-icon"><use href="#i-warn"/></svg>
+      <span class="vs-modal-title" id="confirm-title"></span>
+      <button class="vs-modal-close" id="confirm-x" aria-label="关闭">✕</button>
+    </div>
+    <div class="vs-modal-body" id="confirm-body"></div>
+    <div class="vs-modal-foot">
+      <div class="spacer"></div>
+      <button class="btn" id="confirm-cancel" data-i18n="btn.cancel">取消</button>
+      <button class="btn confirm-light" id="confirm-ok"></button>
+    </div>
+  </div>
+</div>

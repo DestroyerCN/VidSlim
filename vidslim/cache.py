@@ -1,0 +1,460 @@
+# -*- coding: utf-8 -*-
+"""
+持久化：采样缓存 + 任务状态。
+
+**采样缓存**按「路径指纹」索引。指纹 = 该路径下所有视频文件的
+「文件名 + 大小 + 修改时间」算出的哈希，比对只需要读文件属性（毫秒级），
+不用重新采样。
+
+覆盖的几种情况：
+  移除路径       → 只从队列移除，缓存**保留**，加回来免重采
+  添加新路径     → 只采新的，与老数据做加减
+  文件数量变了   → 指纹变了，自动重采这一个路径
+  手动「刷新」   → 强制重采某个路径（清掉它的缓存）
+
+缓存随时可以删——删掉 cache.json 就会全部重新采样，没有任何副作用。
+"""
+
+import hashlib
+import json
+import os
+import tempfile
+import threading
+import time
+from dataclasses import dataclass, field
+from typing import Any, Dict, List, Optional
+
+from . import config, probe
+
+CACHE_VERSION = 1
+STATE_VERSION = 1
+
+
+# --------------------------------------------------------------------------
+# 路径指纹
+# --------------------------------------------------------------------------
+
+def folder_fingerprint(file_paths: List[str]) -> str:
+    """
+    算出路径指纹。
+
+    只看文件名、大小、修改时间 —— 都是文件属性，不读内容，
+    所以几百个文件也是毫秒级。
+    """
+    parts: List[str] = []
+    for path in sorted(file_paths, key=lambda p: os.path.basename(p).lower()):
+        name = os.path.basename(path)
+        try:
+            st = os.stat(path)
+            parts.append(f"{name}\t{st.st_size}\t{int(st.st_mtime)}")
+        except OSError:
+            parts.append(f"{name}\t?\t?")
+    digest = hashlib.sha256("\n".join(parts).encode("utf-8")).hexdigest()
+    return digest[:16]
+
+
+# --------------------------------------------------------------------------
+# 原子写入
+# --------------------------------------------------------------------------
+
+def _write_json_atomic(path: str, data: Any) -> None:
+    """先写临时文件再替换，避免中途崩溃留下半个坏文件。"""
+    folder = os.path.dirname(path) or "."
+    try:
+        os.makedirs(folder, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=folder, prefix=".vidslim_", suffix=".tmp")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                json.dump(data, fh, ensure_ascii=False, indent=1)
+            os.replace(tmp, path)
+        except BaseException:
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+            raise
+    except OSError:
+        pass  # 写不进去也不该让工具崩掉
+
+
+def _read_json(path: str) -> Optional[Dict[str, Any]]:
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+        return data if isinstance(data, dict) else None
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+        return None
+
+
+# --------------------------------------------------------------------------
+# 采样缓存
+# --------------------------------------------------------------------------
+
+@dataclass
+class CachedEntry:
+    """一个文件的缓存记录。"""
+
+    name: str
+    size: int
+    mtime: float
+    media: Dict[str, Any] = field(default_factory=dict)   # 探测结果
+    sample: Dict[str, Any] = field(default_factory=dict)  # 采样结果
+
+    def media_info(self, path: str):
+        """还原成 MediaInfo（探测结果的缓存复用）。"""
+        return probe.media_from_dict(path, self.media)
+
+
+class SampleCache:
+    """采样结果缓存（cache.json）。"""
+
+    def __init__(self, path: Optional[str] = None):
+        self.path = path or config.CACHE_FILE
+        self._folders: Dict[str, Dict[str, Any]] = {}
+        self._dirty = False
+        # 多路径并行扫描会同时读写缓存：save() 序列化 _folders 时另一个线程
+        # 往里加键，会抛 "dictionary changed size during iteration"。
+        # 所以所有访问 _folders 的方法都得过这把锁。
+        self._lock = threading.RLock()
+        self._load()
+
+    # ---- 读写 ----
+
+    def _load(self) -> None:
+        data = _read_json(self.path)
+        if not data or data.get("version") != CACHE_VERSION:
+            return
+        folders = data.get("folders")
+        if isinstance(folders, dict):
+            self._folders = folders
+
+    def save(self) -> None:
+        with self._lock:
+            if not self._dirty:
+                return
+            _write_json_atomic(self.path, {
+                "version": CACHE_VERSION,
+                "updated": time.strftime("%Y-%m-%d %H:%M:%S"),
+                "folders": self._folders,
+            })
+            self._dirty = False
+
+    # ---- 查询 ----
+
+    def reset(self) -> None:
+        """清空全部缓存（内存 + 盘）。界面「清理数据」用。"""
+        with self._lock:
+            self._folders = {}
+            self._dirty = True
+            self.save()
+
+    def lookup(self, folder: str, file_paths: List[str],
+               sig: str = "") -> Dict[str, CachedEntry]:
+        """
+        查缓存，返回**可复用**的条目（可能不完整）。
+
+        逐文件核对「大小 + 修改时间」—— 变了的那几个文件自然不在结果里，
+        调用方据此只重采缺的那部分。这样新增一个文件不会让整个路径重新采样。
+
+        sig = 当前规则的参数指纹。采样结果是用某套参数测出来的，换了
+        编码器/CQ/分辨率之后就不能再用（等于拿旧尺子量新裁缝活）。
+        指纹不符时**只丢 sample，保留 media** —— 探测结果与规则无关，
+        重扫时这几百个文件也不必重新 ffprobe。
+        """
+        with self._lock:
+            record = self._folders.get(folder)
+            if not record:
+                return {}
+            raw_entries = record.get("entries") or {}
+
+        result: Dict[str, CachedEntry] = {}
+
+        for path in file_paths:
+            name = os.path.basename(path)
+            entry = raw_entries.get(name)
+            if not isinstance(entry, dict):
+                continue
+            try:
+                st = os.stat(path)
+            except OSError:
+                continue
+            if (entry.get("size") != st.st_size
+                    or int(entry.get("mtime", -1)) != int(st.st_mtime)):
+                continue
+            sample = entry.get("sample") or {}
+            if sig and sample and sample.get("sig") not in (None, sig):
+                sample = {}          # 旧参数测的，作废
+            result[name] = CachedEntry(
+                name=name,
+                size=st.st_size,
+                mtime=st.st_mtime,
+                media=entry.get("media") or {},
+                sample=sample,
+            )
+        return result
+
+    def invalidate_samples(self, folder: Optional[str] = None) -> None:
+        """
+        清掉采样结果，保留探测结果。
+
+        切换规则时用：采样值是旧参数算的，探测值（分辨率/时长/码率）与
+        规则无关，留着能省掉几百次 ffprobe。
+        """
+        with self._lock:
+            records = ([self._folders[folder]] if folder in self._folders
+                       else list(self._folders.values()))
+            for record in records:
+                for entry in (record.get("entries") or {}).values():
+                    if isinstance(entry, dict) and entry.get("sample"):
+                        entry["sample"] = {}
+            self._dirty = True
+
+    def fingerprint_matches(self, folder: str, file_paths: List[str]) -> bool:
+        """整个路径是否与上次完全一致（启动时做静默校验用）。"""
+        record = self._folders.get(folder)
+        if not record:
+            return False
+        return record.get("fingerprint") == folder_fingerprint(file_paths)
+
+    def summary(self, folder: str) -> str:
+        record = self._folders.get(folder)
+        if not record:
+            return "无缓存"
+        return f"缓存于 {record.get('updated', '?')}（{len(record.get('entries') or {})} 个文件）"
+
+    # ---- 写入 ----
+
+    def store(
+        self,
+        folder: str,
+        file_paths: List[str],
+        entries: Dict[str, CachedEntry],
+    ) -> None:
+        """写入（合并）缓存。已不在目录里的文件的旧记录会被清掉。"""
+        with self._lock:
+            record = self._folders.setdefault(folder, {})
+            payload: Dict[str, Any] = record.get("entries") or {}
+
+            for name, entry in entries.items():
+                payload[name] = {
+                    "size": entry.size,
+                    "mtime": entry.mtime,
+                    "media": entry.media,
+                    "sample": entry.sample,
+                }
+
+            # 清掉已经从目录里消失的文件，避免缓存无限膨胀
+            alive = {os.path.basename(p) for p in file_paths}
+            for name in list(payload):
+                if name not in alive:
+                    del payload[name]
+
+            record["entries"] = payload
+            record["fingerprint"] = folder_fingerprint(file_paths)
+            record["updated"] = time.strftime("%Y-%m-%d %H:%M:%S")
+            self._dirty = True
+
+    def mark_incompressible(self, folder: str, name: str) -> None:
+        """
+        记下"这个文件压不动"，下次直接跳过，连编码都省掉。
+
+        只有真跑过一遍编码才知道压不压得动 —— 采样预估会偏（实测偏过
+        55%），而这批文件往往要十几分钟才压完，所以把结论存下来很值。
+        代价是以后想再试一次得手动清缓存（删 cache.json 或点「重新采样」）。
+        """
+        with self._lock:
+            record = self._folders.get(folder)
+            if not record:
+                return
+            entry = (record.get("entries") or {}).get(name)
+            if not isinstance(entry, dict):
+                return
+            sample = entry.setdefault("sample", {})
+            if sample.get("incompressible"):
+                return
+            sample["incompressible"] = True
+            self._dirty = True
+
+    def invalidate(self, folder: str) -> None:
+        """清掉某个路径的缓存（手动「刷新」用）。"""
+        with self._lock:
+            if folder in self._folders:
+                del self._folders[folder]
+                self._dirty = True
+
+    def drop_missing_folders(self, alive: List[str]) -> None:
+        """删掉已经不存在于路径列表里的缓存？不 —— 缓存要保留，
+        以便路径被移除后又加回来时免重采。这里只做记录大小控制。"""
+        return
+
+
+# --------------------------------------------------------------------------
+# 任务状态（断点续跑 + 上次的路径列表）
+# --------------------------------------------------------------------------
+
+class TaskState:
+    """
+    运行状态（state.json）。
+
+    记录：
+      - 上次的路径列表（下次打开直接恢复）
+      - 每个已完成文件的结果（断点续跑不重复劳动；
+        也用来判断输出目录里的同名文件是"成品"还是"上次中断的残骸"）
+    """
+
+    def __init__(self, path: Optional[str] = None):
+        self.path = path or config.STATE_FILE
+        self.folders: List[str] = []
+        self.completed: Dict[str, Dict[str, Any]] = {}
+        self.window_pos: Optional[List[int]] = None
+        # 上次退出时是不是暂停状态。暂停是用户明确的选择，不该因为关了
+        # 软件就变成"继续跑" —— 重启后按它恢复。
+        self.paused: bool = False
+        self._dirty = False
+        # 同 SampleCache：save() 序列化 completed 时，扫描线程可能正在
+        # 读、处理线程正在 mark_done，需要加锁避免迭代中被改。
+        self._lock = threading.RLock()
+        self._load()
+
+    def _load(self) -> None:
+        data = _read_json(self.path)
+        if not data or data.get("version") != STATE_VERSION:
+            return
+        folders = data.get("folders")
+        if isinstance(folders, list):
+            self.folders = [str(f) for f in folders]
+        completed = data.get("completed")
+        if isinstance(completed, dict):
+            self.completed = completed
+        win = data.get("window_pos")
+        if (isinstance(win, list) and len(win) == 2
+                and all(isinstance(v, int) for v in win)):
+            self.window_pos = [int(win[0]), int(win[1])]
+        self.paused = bool(data.get("paused"))
+
+    def save(self) -> None:
+        # 没变化就不写盘：减少无谓 IO，也避免多个实例互相覆盖
+        with self._lock:
+            if not self._dirty:
+                return
+            _write_json_atomic(self.path, {
+                "version": STATE_VERSION,
+                "updated": time.strftime("%Y-%m-%d %H:%M:%S"),
+                "folders": self.folders,
+                "completed": self.completed,
+                "window_pos": self.window_pos,
+                "paused": self.paused,
+            })
+            self._dirty = False
+
+    # ---- 窗口位置 ----
+
+    def set_window_pos(self, x: int, y: int) -> None:
+        """记住窗口关闭时的屏幕位置。"""
+        if self.window_pos != [x, y]:
+            self.window_pos = [x, y]
+            self._dirty = True
+
+    def get_window_pos(self) -> Optional[List[int]]:
+        return self.window_pos
+
+    def set_paused(self, paused: bool) -> None:
+        """记住暂停状态（重启后据此恢复）。"""
+        if self.paused != bool(paused):
+            self.paused = bool(paused)
+            self._dirty = True
+
+    def clear(self) -> None:
+        """
+        清空全部进度记录（内存 + 盘）。
+
+        ⚠️ 清完之后已压好的成品不再被识别，下次会重压一遍 —— 这是用户
+        在界面上勾选「处理进度」并二次确认后才会走到这里。
+        窗口位置与暂停状态一并复位，否则留着一个"已暂停"没有意义。
+        """
+        with self._lock:
+            self.folders = []
+            self.completed = {}
+            self.window_pos = None
+            self.paused = False
+            self._dirty = True
+            self.save()
+
+    # ---- 路径列表 ----
+
+    def set_folders(self, folders: List[str]) -> None:
+        if folders != self.folders:
+            self.folders = list(folders)
+            self._dirty = True
+
+    # ---- 完成记录 ----
+
+    def is_done(self, src_path: str) -> bool:
+        """
+        该源文件是否已经处理完成（成功或跳过都算完成，**失败不算**）。
+
+        关键一：失败不能算完成。失败时输出目录里放的是**原文件副本**
+        （没压缩），当成完成的话这个文件就永远不会被重压 —— 用户拿到的
+        一直是没压过的版本，而且界面上还显示"已完成"，看不出问题。
+
+        关键二：还要确认**产物文件仍然存在**。用户常把输出目录里的成品
+        搬走、再替换回源目录，这时记录还在但产物没了 —— 必须重做，
+        否则输出目录会缺文件。
+        """
+        record = self.completed.get(src_path)
+        if not record:
+            return False
+        # action 缺失时按"完成"处理（老版本 state.json 没有这个字段）
+        if (record.get("action") or "encoded") == "failed":
+            return False
+        out_path = record.get("out")
+        if out_path and not os.path.isfile(out_path):
+            return False
+        return True
+
+    def get(self, src_path: str) -> Optional[Dict[str, Any]]:
+        return self.completed.get(src_path)
+
+    def mark_done(self, src_path: str, action: str, out_path: str = "",
+                  src_size: int = 0, out_size: int = 0, note: str = "") -> None:
+        """
+        action: encoded / skipped / failed
+        """
+        with self._lock:
+            self.completed[src_path] = {
+                "action": action,
+                "out": out_path,
+                "src_size": src_size,
+                "out_size": out_size,
+                "note": note,
+                "when": time.strftime("%Y-%m-%d %H:%M:%S"),
+            }
+            self._dirty = True
+
+    def forget(self, src_path: str) -> None:
+        with self._lock:
+            if src_path in self.completed:
+                del self.completed[src_path]
+                self._dirty = True
+
+    def forget_folder(self, folder: str) -> None:
+        """清掉某个路径下所有文件的完成记录（配合「刷新」）。"""
+        with self._lock:
+            prefix = os.path.abspath(folder).lower()
+            doomed = [k for k in self.completed
+                      if os.path.abspath(k).lower().startswith(prefix)]
+            for key in doomed:
+                del self.completed[key]
+            if doomed:
+                self._dirty = True
+
+    def stats(self, folder: Optional[str] = None) -> Dict[str, int]:
+        counts = {"encoded": 0, "skipped": 0, "failed": 0}
+        prefix = os.path.abspath(folder).lower() if folder else None
+        for src, record in self.completed.items():
+            if prefix and not os.path.abspath(src).lower().startswith(prefix):
+                continue
+            action = record.get("action")
+            if action in counts:
+                counts[action] += 1
+        return counts

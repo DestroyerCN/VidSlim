@@ -1,0 +1,2776 @@
+# -*- coding: utf-8 -*-
+"""
+任务调度引擎。
+
+职责：
+  - 扫描路径 → 探测 → 采样（带缓存复用）→ 生成处理方案
+  - 多路并发派发任务，支持暂停 / 取消 / 断点续跑
+  - 跳过的文件复制进输出目录，失败的文件也复制（保证输出目录不缺文件）
+  - 单个文件出错不中断整批
+
+线程模型：
+  主线程（GUI）只读写状态；一个派发线程负责把任务喂给线程池；
+  N 个工作线程执行编码。所有共享状态用一把 RLock 保护。
+"""
+
+import json
+import os
+import queue
+import re
+import shutil
+import statistics
+import threading
+import traceback
+import time
+from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
+from dataclasses import dataclass, field
+from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
+
+# 注意不要在这里 import report —— 它反过来引用本模块的 FileTask/Status，
+# 顶层互相 import 会形成环。用到它的地方在函数内部 import。
+from . import cache as cache_mod
+from . import (config, encoder, failure, i18n, logger, presets, probe,
+               jobstore, rules, runtime, sampler, verify)
+
+
+def _file_size(path: str) -> int:
+    """取文件大小，取不到就是 0（不像 os.path.getsize 那样抛异常）。"""
+    try:
+        return os.path.getsize(path)
+    except OSError:
+        return 0
+
+
+def _worth_keeping(src_size: int, out_size: int, rule=None) -> bool:
+    """
+    压完的体积值不值得换掉原文件。
+
+    省不到 min_saving（默认 5%）的，说明源本身已经够紧凑 —— 换上有损重编码的
+    版本只是白丢一点画质，留原文件更划算。这类文件不算失败，算"跳过"。
+    体积取不到（0）时没法判断，按"值得"处理，交回原来的流程。
+    """
+    if not src_size or not out_size:
+        return True
+    if out_size >= src_size:
+        return False
+    need = float(rule.min_saving) if rule is not None else config.MIN_SAVING_RATIO
+    return (src_size - out_size) / src_size >= need
+
+
+def _only_size_issue(verification) -> bool:
+    """校验不过的原因是不是**只有**"体积没变小"这一条。"""
+    issues = verification.severe_issues
+    return bool(issues) and all(i.field == i18n.t("field.size") for i in issues)
+
+
+def _media_is_broken(media: Any) -> bool:
+    """
+    缓存里这条探测结果是"失败"吗。
+
+    失败结果**不该被复用**：文件被重新拷好之后，缓存还记着上次的失败，
+    用户会看到"明明换了好文件还是失败"。而且旧版失败文案写得含糊
+    （"命令执行失败（退出码 1）"），固化下来就再也改不动了。
+    """
+    if isinstance(media, dict):
+        return bool(media.get("probe_error"))
+    return bool(getattr(media, "probe_error", ""))
+
+
+def _looks_incompressible(note: str) -> bool:
+    """
+    识别旧版本留下的"压完没变小"记录：这类不算故障，按"压不动"处理。
+
+    判据收紧到"唯一的问题就是体积"：多条问题是用「；」拼的，只要还夹着
+    别的（时长、音轨…）就是真失败。
+
+    **不能用 `i18n.t("engine.verify_failed")` 整条去 split** —— 它带
+    `{detail}`，不传参拿到的是模板原文，split 必然落空。这里按语言分别取
+    "前缀"和"体积"两个词比对，几种语言都试（旧记录可能是别的语言）。
+    """
+    if not note:
+        return False
+    for code in i18n.LANGUAGES:
+        size_word = i18n.t("field.size", lang=code)
+        prefix = i18n.t("engine.verify_failed", lang=code, detail="")
+        if size_word not in note:
+            continue
+        body = note.split(prefix, 1)[-1]
+        parts = [p for p in re.split(r"[;；]", body) if p.strip()]
+        if len(parts) == 1 and parts[0].strip().startswith(size_word):
+            return True
+    return False
+
+
+def _record_is_stale(record: Dict[str, Any]) -> bool:
+    """
+    这条历史失败记录该不该丢掉。
+
+    两类"产物不存在"必须分开处理，混在一起会误伤：
+
+      · **输出目录整个没了** → 用户主动删的。这条记录对现在毫无意义，
+        丢掉并当"没处理过"，否则用户一添加路径就顶着几个红字。
+      · **输出目录还在、只有产物没了** → 多半是上次跑到一半被关机/强杀，
+        或者用户把成品搬走了。这种情况**不能静默丢弃**：要让人看到
+        "上次没跑完"，所以保留记录（回退到"上一次失败"的展示）。
+
+    判据与 `TaskState.is_done()` 同口径（`out` 有值且文件不存在），
+    多了一层"父目录是否存在"的区分。
+    """
+    out = record.get("out") or ""
+    if not out or os.path.isfile(out):
+        return False
+    # 产物不在：再看看它该在的那个输出目录还在不在
+    return not os.path.isdir(os.path.dirname(out))
+
+
+def _record_was_interrupted(record: Dict[str, Any]) -> bool:
+    """
+    产物不在、但输出目录还在 —— 判断成"上次跑到一半被打断"。
+
+    这就是 `_record_is_stale()` 之外的另一半：文件没了但目录在，说明不是
+    用户把整个 vsOutput 删了，更可能是关机/强杀时产物还没写完，或者用户
+    把成品搬去了别处。两种都应当重做，且**要留提示**，不能当成"已完成"。
+    """
+    out = record.get("out") or ""
+    if not out or os.path.isfile(out):
+        return False
+    return os.path.isdir(os.path.dirname(out))
+
+
+def _stage_from_error(text: str) -> str:
+    """
+    从一条失败记录里认出"哪一步"失败的。
+
+    现在的记录是「阶段　原因」的格式；很老的记录只有原因，认不出就返回空
+    —— 界面上不显示阶段而已，原因照样在。
+    """
+    if not text:
+        return ""
+    head = str(text).split("　", 1)[0].strip()
+    # 阶段名是 i18n 的（随界面语言变），所以按**当前语言**的写法反查
+    for key in failure.STAGES:
+        if failure.label(key) == head:
+            return key
+    return ""
+
+
+# --------------------------------------------------------------------------
+# 任务模型
+# --------------------------------------------------------------------------
+
+class Status:
+    PENDING = "pending"
+    ENCODING = "encoding"
+    DONE = "done"
+    SKIPPED = "skipped"
+    FAILED = "failed"
+    CANCELLED = "cancelled"
+
+
+@dataclass
+class FileTask:
+    """一个文件的处理任务。"""
+
+    src_path: str
+    folder: str
+    out_dir: str
+    info: Optional[probe.MediaInfo] = None
+    plan: Optional[rules.Plan] = None
+
+    out_path: str = ""
+    status: str = Status.PENDING
+    progress: float = 0.0
+    error: str = ""
+    note: str = ""
+
+    # 失败的三件套：哪一步出的错、ffmpeg 退出码、详情文件在哪。
+    # 报告只显示一行摘要，完整的报错原文在 detail 指向的 txt 里。
+    stage: str = ""          # failure.PROBE / ENCODE / VERIFY / WRITE / INTERNAL
+    exit_code: Optional[int] = None
+    detail: str = ""         # logs\failures\<文件名>.txt
+    retries: int = 0         # 已经自动重试过几次
+    final: bool = False      # 终态失败：本轮不再自动重试（只能手动「重试失败的文件」）
+    from_last_run: bool = False   # 这个失败是上次运行留下的（重开软件恢复出来的）
+
+    src_size: int = 0
+    out_size: int = 0
+    # 本次是否真的往输出目录写了文件。跳过策略为 skip 时保持 False，
+    # 完成记录就不带产物路径 —— 否则 is_done() 会因文件不存在判成未完成。
+    out_written: bool = False
+    elapsed: float = 0.0
+    speed: float = 0.0
+    frames: int = 0
+    vmaf: Optional[float] = None
+
+    @property
+    def filename(self) -> str:
+        return os.path.basename(self.src_path)
+
+    @property
+    def will_encode(self) -> bool:
+        return bool(self.plan and self.plan.will_encode)
+
+    @property
+    def duration(self) -> float:
+        return self.info.duration if self.info else 0.0
+
+    @property
+    def saved_bytes(self) -> int:
+        if self.status in (Status.DONE, Status.SKIPPED) and self.src_size and self.out_size:
+            return max(0, self.src_size - self.out_size)
+        return 0
+
+
+@dataclass
+class FolderJob:
+    """一个路径（一个文件夹）的处理任务。"""
+
+    path: str
+    tasks: List[FileTask] = field(default_factory=list)
+    status: str = "new"          # new / scanning / ready / running / done / error
+    error: str = ""
+    processed: int = 0
+    scan_done: int = 0
+    scan_total: int = 0
+    scan_stage: str = ""
+    # 当前正在探测/采样的文件（完整路径），界面状态栏显示用。
+    # 并发时会互相覆盖，但状态栏只需要"知道在动"，取任一即可。
+    scan_current: str = ""
+    # 分级采样统计：粗算直接拍板了几个、真正跑 ffmpeg 采样了几个
+    coarse_count: int = 0
+    sample_count: int = 0
+    # 当前层里还有子文件夹 —— 本工具不会进去，界面上用橙色提醒
+    # （输出目录 vsOutput 不算，见 probe.list_subdirs）
+    subdir_names: List[str] = field(default_factory=list)
+    # 输出目录的情况（路径下有 vsOutput = 以前处理过）
+    has_output: bool = False     # vsOutput 是否存在
+    reused_count: int = 0        # 本次直接复用、没再采样的成品数
+    temp_removed: int = 0        # 清掉的上次中断留下的半成品数
+    # 这条路径用哪条规则（id）。空 = 跟随"当前选中的规则"。
+    # 扫描时按它取一份快照存进下面的 rule，之后跑批不再变。
+    rule_id: str = ""
+    # 用户取消了这次扫描。采样循环看到就开始收尾，已扫的部分不留。
+    scan_cancelled: bool = False
+    # 扫描这个路径时用的规则（快照）。跑批过程中不再变 ——
+    # 用户改了规则必须重新扫描，见 Engine.apply_rule()。
+    rule: Any = None
+    # 扫描时用的编码器（快照，av1 / hevc）。编码器在应用配置里，改它要重扫。
+    encoder: str = ""
+    # 扫描时的编码并发（快照），只用于估算耗时；0 = 用引擎当前值
+    encode_concurrency: int = 0
+
+    @property
+    def has_subdirs(self) -> bool:
+        return bool(self.subdir_names)
+
+    @property
+    def resume_hint(self) -> str:
+        """
+        一句话说清"这个路径上次处理到哪了"。
+
+        路径下存在 vsOutput 就说明处理过，但处理过 ≠ 处理完了：
+        闪退、暂停、关窗口都会留下一个做了一半的输出目录，用户需要知道。
+        """
+        if not self.has_output:
+            return ""
+        total = self.total_files
+        done = self.processed
+        parts = []
+        if total and done >= total:
+            parts.append(i18n.t("resume.done_all", n=self.reused_count))
+        elif done:
+            parts.append(i18n.t("resume.partial", done=done, total=total,
+                                n=self.reused_count))
+        else:
+            parts.append(i18n.t("resume.mismatch"))
+        if self.temp_removed:
+            parts.append(i18n.t("resume.temp_removed", n=self.temp_removed))
+        # 产物没写完（上次被打断）的文件数：单列出来，否则用户只看到
+        # "上次处理到 13/45"，不知道其中几个其实要重做
+        interrupted = sum(1 for t in self.tasks
+                          if getattr(t, "was_interrupted", False))
+        if interrupted:
+            parts.append(i18n.t("resume.interrupted", n=interrupted))
+        return "　".join(parts)
+
+    @property
+    def out_dir(self) -> str:
+        return os.path.join(self.path, config.OUTPUT_DIR_NAME)
+
+    @property
+    def failed_dir(self) -> str:
+        return os.path.join(self.out_dir, config.FAILED_DIR_NAME)
+
+    # ---- 汇总（界面列表用） ----
+
+    @property
+    def total_files(self) -> int:
+        return len(self.tasks)
+
+    @property
+    def encode_count(self) -> int:
+        """
+        扫描阶段给「计划要压」的数量；跑完后给实际成功的数量。
+
+        两者会不同：计划要压的文件里有一部分压完发现省得太少（闸门 2），
+        会改判成跳过。列表和报告必须同口径，否则数字对不上。
+        """
+        if self.status == "done":
+            return sum(1 for t in self.tasks if t.status == Status.DONE)
+        return sum(1 for t in self.tasks if t.plan and t.plan.will_encode)
+
+    @property
+    def skip_count(self) -> int:
+        """与 encode_count 同口径：扫描阶段是计划值，跑完是实际跳过数。"""
+        if self.status == "done":
+            return sum(1 for t in self.tasks if t.status == Status.SKIPPED)
+        return sum(1 for t in self.tasks if t.plan and not t.plan.will_encode)
+
+    @property
+    def total_duration(self) -> float:
+        return sum(t.duration for t in self.tasks)
+
+    @property
+    def total_size(self) -> int:
+        return sum(t.info.size if t.info else 0 for t in self.tasks)
+
+    @property
+    def estimated_size(self) -> int:
+        total = 0
+        for task in self.tasks:
+            if task.status in (Status.DONE, Status.SKIPPED) and task.out_size:
+                # 已经完成的用产物真实体积 —— 比任何预估都准
+                total += task.out_size
+                continue
+            if not task.plan:
+                continue
+            if task.plan.will_encode:
+                total += task.plan.skip.estimated_size or task.info.size
+            else:
+                total += task.info.size
+        return total
+
+    @property
+    def estimated_seconds(self) -> float:
+        """按采样实测速度累加估算总耗时（已折算并发）。"""
+        total = 0.0
+        for task in self.tasks:
+            if not (task.plan and task.plan.will_encode):
+                continue
+            if not (task.info and task.info.video):
+                continue
+            speed = getattr(task, "sample_speed", 0.0)
+            if speed > 0:
+                total += sampler.estimate_seconds(
+                    task.info.total_frames, speed, task.info.video.fps,
+                    self.encode_concurrency or config.CONCURRENCY)
+        return total
+
+
+# --------------------------------------------------------------------------
+# 引擎
+# --------------------------------------------------------------------------
+
+class Engine:
+    """任务调度引擎。GUI 通过回调感知变化，所有公开方法都可跨线程调用。"""
+
+    def _migrate_skip_action(self) -> None:
+        """
+        2026-11-25 起「跳过处理」归压缩规则，旧版本存在 runtime.json 里。
+
+        只在 rules.json 里还没有这个键时搬一次，避免覆盖用户已设的规则；
+        搬完把 runtime.json 重写一遍，遗留字段自然消失。
+        """
+        try:
+            with open(self.runtime.path, encoding="utf-8") as fh:
+                legacy = json.load(fh).get("skip_action")
+        except (OSError, ValueError):
+            return
+        if legacy not in presets.SKIP_ACTIONS:
+            return
+        try:
+            with open(self.rules.path, encoding="utf-8") as fh:
+                data = json.load(fh)
+        except (OSError, ValueError):
+            data = {}
+        if any(isinstance(r, dict) and "skip_action" in r
+               for r in (data.get("rules") or [])):
+            return
+        for rule in self.rules.rules:
+            rule.skip_action = str(legacy)
+        self.rules.save()
+        self.runtime.save()
+
+    def __init__(self, sample_cache=None, state=None, rule_store=None,
+                 runtime_store=None, job_store=None):
+        self.cache = sample_cache or cache_mod.SampleCache()
+        self.state = state or cache_mod.TaskState()
+        # 草稿区 + 任务队列。和执行用的 self.jobs 分开：
+        # jobs 是"当前这一轮要处理什么"，job_store.tasks 是"用户排的队"。
+        self.job_store = job_store or jobstore.JobStore()
+        # 规则（预设）在引擎里持有：GUI 的配置窗口和扫描/编码共用同一份，
+        # 不各存一个 —— 否则"界面上改了但引擎还在用旧的"这种 bug 迟早出现。
+        self.rules = rule_store or presets.RuleStore()
+        # 应用配置（编码器 + 并发 + 优先级）同理由引擎持有。
+        self.runtime = runtime_store or runtime.RuntimeStore()
+        # 旧版本把「跳过处理」存在 runtime.json，现在归规则，搬一次
+        self._migrate_skip_action()
+
+        self.jobs: List[FolderJob] = []
+
+        self._lock = threading.RLock()
+        self._cancel_evt = threading.Event()
+        self._pause_evt = threading.Event()
+        self._running = False
+        self._finished = threading.Event()
+        self._dispatcher: Optional[threading.Thread] = None
+        self._vmaf_counter = 0
+        # 本批次允许处理的路径；None = 全部。开始压缩时按勾选锁定。
+        self._batch_paths: Optional[set] = None
+        # 当前占用的路径（空 = 没有）。并发只在这条路径内，
+        # 所以任何时刻最多一条路径被锁，见 _next_pending()。
+        self._active_path: str = ""
+        # 当前被占用规则（界面据此锁规则页）
+        self._active_rule_id: str = ""
+
+        # ---- 扫描调度（多路径并行）----
+        # 老实现在 GUI 里用一个 _scan_thread 标志位卡着，导致"上一个还在扫"
+        # 时新加的路径被静默丢掉。改成队列 + 工作者池：路径随时入队，
+        # 同时最多扫 SCAN_JOB_CONCURRENCY 个。
+        self._scan_queue: "queue.Queue[FolderJob]" = queue.Queue()
+        self._scan_workers: List[threading.Thread] = []
+        # 扫描完成后回调：{路径: 函数}，见 enqueue_scan(on_done=)
+        self._scan_done_hooks: Dict[str, Callable] = {}
+        self._scan_lock = threading.Lock()
+        self._quitting_scan = False
+        # 全局采样池：所有路径的采样共享同一个池，总并发恒定
+        # SAMPLE_CONCURRENCY，不会因为多路径并行变成 4×N 路打爆 GPU。
+        self._sample_pool: Optional[ThreadPoolExecutor] = None
+
+        # 计时：started_at 是起跑时刻，暂停时长单独累计并扣除，
+        # 这样界面上的"已用"反映的是真正在干活的时间。
+        # finished_at 一到就把用时冻结住（结束后界面仍能看到总用时）。
+        self._paused_at = 0.0
+        self._paused_total = 0.0
+        self.finished_at = 0.0
+
+        # 回调（由 GUI 注册）
+        self.on_change: Optional[Callable[[], None]] = None
+        self.on_file_done: Optional[Callable[[FileTask], None]] = None
+        self.on_all_done: Optional[Callable[[], None]] = None
+
+        # 运行统计
+        self.started_at = 0.0
+        self.done_count = 0
+        self.saved_bytes = 0
+
+    # ==================================================================
+    # 规则（预设）
+    # ==================================================================
+
+    @property
+    def rule(self) -> presets.Rule:
+        """当前生效的规则。改它只能走 apply_rule()。"""
+        return self.rules.active()
+
+    @property
+    def run(self) -> runtime.RuntimeConfig:
+        """当前应用配置。改它只能走 apply_runtime()。"""
+        return self.runtime.cfg
+
+    @property
+    def encoder(self) -> str:
+        """
+        当前规则用的编码格式（av1 / hevc / h264）。
+
+        2026-11-29 起编码器归压缩规则：换编码器是换输出格式，和使用者
+        拿这批素材做什么有关，跟机器无关。能不能用由界面按探测结果禁用。
+        """
+        return self.rules.active().encoder
+
+    def codec(self) -> str:
+        """
+        实际调用的 ffmpeg 编码器名（av1_nvenc / libx265 …）。
+
+        编码格式 + 软硬解偏好 → 具体编码器，由 encoder.resolve_codec 解析。
+        机器上连软件编码都没有时返回空串，调用方必须当成错误处理 ——
+        不要静默换一个别的编码器，那会让人以为设置生效了。
+        """
+        rule = self.rules.active()
+        return encoder.resolve_codec(rule.encoder, rule.encoder_mode)
+
+    def is_busy(self) -> bool:
+        """
+        能不能改配置：正在编码或正在扫描都不行。
+
+        扫描也算忙 —— 扫描途中换规则，前半截用旧参数、后半截用新参数，
+        同一批里混着两套规则，报告没法解释。
+        """
+        if self.is_running:
+            return True
+        with self._lock:
+            return any(job.status == "scanning" or job.scan_stage
+                       for job in self.jobs)
+
+    def apply_rule(self, rule_id: str) -> Tuple[bool, str]:
+        """
+        切换当前规则，并**重扫所有路径**。
+
+        为什么必须重扫：处理方案（分辨率/帧率/跳过判定）是扫描时算好的，
+        不重扫就等于"界面换了、实际没换"。重扫不会重压已完成的东西 ——
+        输出目录里的成品会被复用逻辑认回来。
+        """
+        if self.is_busy():
+            return False, i18n.t("tip.busy_rules")
+        if not self.rules.set_active(rule_id):
+            return False, i18n.t("engine.rule_missing")
+
+        warning = "" if self.rules.save() else i18n.t("engine.save_warn_rules")
+
+        # 采样结果是**旧参数**算出来的，必须全部作废：换了 CQ 还拿旧预估
+        # 判断"值不值得压"，等于用错尺子量。探测结果（media）留着，重扫很快。
+        try:
+            self.cache.invalidate_samples()
+        except Exception:
+            pass
+
+        rule = self.rules.active()
+        self._reset_for_rescan(rule)
+
+        try:
+            logger.event("switch rule", rule=rule.name,
+                         params=rule.summary(self.encoder))
+        except Exception:
+            pass
+
+        if self.jobs:
+            self.enqueue_scan(list(self.jobs))
+        self._notify()
+        return True, warning
+
+    def set_job_rule(self, path: str, rule_id: str) -> Tuple[bool, str]:
+        """
+        给单条路径指定规则，并重扫这条路径。
+
+        只重扫这一条，别的路径不动 —— 各路径的规则本来就是独立的，
+        为了一条路径换规则去重扫全部，白等。
+        """
+        job = next((j for j in self.jobs if j.path == path), None)
+        if job is None:
+            return False, i18n.t("engine.rule_missing")
+        # 已经被占用（正在压这条路径里的文件）就不许换：
+        # 中途换规则会让同一路径里混着两套参数
+        if self.active_path == path:
+            return False, i18n.t("tip.rule_locked_busy")
+        if rule_id and self.rules.get(rule_id) is None:
+            return False, i18n.t("engine.rule_missing")
+        job.rule_id = rule_id
+        return self._rescan_job(job)
+
+    def _rescan_job(self, job: FolderJob) -> Tuple[bool, str]:
+        """按 job 当前的 rule_id 重扫一条路径。"""
+        hold = self.is_paused
+        with self._lock:
+            job.rule = self._rule_for(job)
+            job.encoder = self.encoder
+            job.encode_concurrency = self.run.encode_concurrency
+            job.tasks = []
+            job.status = "new"
+            job.error = ""
+            job.scan_stage = ""
+            job.scan_done = 0
+            job.scan_total = 0
+            job.coarse_count = 0
+            job.sample_count = 0
+            job.processed = 0
+            job.reused_count = 0
+            job.temp_removed = 0
+        if hold:
+            self.pause()
+        self.enqueue_scan([job])
+        self._notify()
+        return True, ""
+
+    def _rule_for(self, job: FolderJob) -> presets.Rule:
+        """
+        这条路径该用哪条规则。
+
+        job.rule_id 为空 = 跟随当前选中的规则（老数据的默认行为）；
+        指定了但那条规则被删了，也回退到当前选中的 —— 不能让扫描
+        因为规则没了就整条路径报错。
+        """
+        if job.rule_id:
+            rule = self.rules.get(job.rule_id)
+            if rule is not None:
+                return rule
+        return self.rules.active()
+
+    def _reset_for_rescan(self, rule: presets.Rule) -> None:
+        """把所有路径清回"未扫描"，等下一轮 enqueue_scan 重新算方案。"""
+        encoder = self.encoder
+        concurrency = self.run.encode_concurrency
+        # 已暂停的话要一直保持暂停：恢复空闲时会 resolve_pause() 放行，
+        # 不能在这里无条件清掉，否则一换规则就自动开跑。
+        hold = self.is_paused
+        with self._lock:
+            for job in self.jobs:
+                job.rule = rule
+                job.encoder = encoder
+                job.encode_concurrency = concurrency
+                job.tasks = []
+                job.status = "new"
+                job.error = ""
+                job.scan_stage = ""
+                job.scan_done = 0
+                job.scan_total = 0
+                job.coarse_count = 0
+                job.sample_count = 0
+                job.processed = 0
+                job.reused_count = 0
+                job.temp_removed = 0
+        if hold:
+            self.pause()
+
+    def set_auto_shutdown(self, on: bool) -> bool:
+        """
+        只改「完成后自动关机」这一项。**压缩中也允许改**。
+
+        为什么单独开一个入口而不是放宽 `apply_runtime`：
+        那个函数会换编码器、改并发、触发重扫，忙的时候做这些会出事；
+        而这一项只是个开关，不碰任何正在跑的东西，随时改都安全。
+
+        返回是否写盘成功。
+        """
+        with self._lock:
+            # self.run 是 property，返回 self.runtime.cfg（RuntimeConfig 本体）
+            self.run.auto_shutdown = bool(on)
+        try:
+            ok = self.runtime.save()
+        except Exception:
+            ok = False
+        try:
+            logger.event("auto shutdown set", on=bool(on))
+        except Exception:
+            pass
+        return ok
+
+    def apply_runtime(self, cfg: runtime.RuntimeConfig):
+        """
+        保存应用配置。返回 (成功, 提示, 是否需要重扫)。
+
+        **只有编码器变了才重扫**：并发/优先级只影响速度和占用，不影响
+        "压成什么样"。改并发还重扫一遍，白花时间还让人以为出了事。
+        编码器变了必须重扫 —— 采样是按旧编码器的尺子量的，预估会系统性
+        偏掉约 15%，而且 CQ 的换算也跟着换。
+        """
+        if self.is_busy():
+            return False, i18n.t("tip.busy_settings"), False
+
+        old_encoder = self.encoder
+        old_concurrency = self.run.encode_concurrency
+
+        self.runtime.replace(cfg)
+        warning = "" if self.runtime.save() else i18n.t("engine.save_warn_settings")
+
+        new_encoder = self.encoder
+        need_rescan = old_encoder != new_encoder
+
+        if need_rescan:
+            # 采样结果是按旧编码器测的，全部作废（探测结果留着，重扫很快）
+            try:
+                self.cache.invalidate_samples()
+            except Exception:
+                pass
+            self._reset_for_rescan(self.rules.active())
+
+        # 并发改了但没重扫：估算耗时会变，界面要重算一次
+        if not need_rescan and old_concurrency != self.run.encode_concurrency:
+            with self._lock:
+                for job in self.jobs:
+                    job.encode_concurrency = self.run.encode_concurrency
+
+        try:
+            logger.event("switch settings",
+                         params=self.runtime.cfg.summary(),
+                         rescan=need_rescan or None)
+        except Exception:
+            pass
+
+        # 优先级要立刻生效（不然要等下次启动）
+        try:
+            from . import power
+            power.apply_nice_priority()
+        except Exception:
+            pass
+
+        if need_rescan and self.jobs:
+            self.enqueue_scan(list(self.jobs))
+        self._notify()
+        return True, warning, need_rescan
+
+    # ==================================================================
+    # 路径管理
+    # ==================================================================
+
+    def add_folder(self, path: str, scan: bool = True) -> Optional[FolderJob]:
+        """
+        添加一个路径（只处理当前层，不进子目录）。
+
+        scan=False 只登记不扫描 —— 队列化之后，扫描由「加入压缩任务」
+        显式触发，加路径只是把这个路径摆到草稿区，用户还没决定要不要它。
+        """
+        path = os.path.abspath(path)
+        if not os.path.isdir(path):
+            return None
+        with self._lock:
+            job = next((j for j in self.jobs if j.path == path), None)
+            if job is None:
+                job = FolderJob(path=path)
+                self.jobs.append(job)
+        # 磁盘 I/O 放在锁外面：目录不可读时不能拖住其它线程
+        self._probe_subdirs(job)
+        self._persist_folders()
+        self._notify()
+        return job
+
+    def has_folder(self, path: str) -> bool:
+        """路径是否已经在列表里（加之前先查，用来区分「新增」和「重复」）。"""
+        path = os.path.abspath(path)
+        with self._lock:
+            return any(job.path == path for job in self.jobs)
+
+    @staticmethod
+    def _probe_subdirs(job: "FolderJob") -> None:
+        """
+        记下这个路径当前层有没有子文件夹（界面据此标橙色提醒）。
+
+        一次 scandir，开销可以忽略；但放在锁外面调用更安全 ——
+        add_folder 是在界面线程跑的，不能因为目录不可读就卡住界面。
+        """
+        try:
+            job.subdir_names = probe.list_subdirs(job.path)
+        except OSError:
+            job.subdir_names = []
+
+    def remove_folder(self, path: str) -> None:
+        """移除路径。采样缓存**保留**，下次加回来免重采。"""
+        path = os.path.abspath(path)
+        with self._lock:
+            self.jobs = [j for j in self.jobs if j.path != path]
+        self._persist_folders()
+        self._notify()
+
+    def clear_folders(self) -> None:
+        with self._lock:
+            self.jobs = []
+        self._persist_folders()
+        self._notify()
+
+    def _persist_folders(self) -> None:
+        self.state.set_folders([j.path for j in self.jobs])
+        self.state.save()
+
+    # ==================================================================
+    # 扫描与采样
+    # ==================================================================
+
+    def enqueue_scan(self, jobs: List[FolderJob],
+                     on_done: Optional[Callable] = None) -> None:
+        """
+        把路径加入扫描队列并立即开始（不阻塞调用方）。
+
+        可以随时追加 —— 正在扫的路径不受影响，新路径排队等着。
+        这是修「加第二个路径时弹提示且不再被采样」那个 bug 的入口：
+        GUI 不再自己管线程，交给这里的队列调度。
+
+        on_done: 扫完（或失败）后回调，参数是 job。队列化之后用它
+        把扫完的路径建成任务 —— 必须等扫完，队列里不能有没扫的条目。
+        """
+        if not jobs:
+            return
+        for job in jobs:
+            if on_done is not None:
+                with self._scan_lock:
+                    self._scan_done_hooks[job.path] = on_done
+            self._scan_queue.put(job)
+        self._ensure_scan_workers()
+
+    def cancel_scan(self, job: FolderJob) -> None:
+        """
+        取消一条正在扫的路径。
+
+        尽力而为：已经在跑的 ffmpeg 采样会跑完当前这一段（强杀会留下
+        半截文件），但不再继续取这个路径里的后续文件。
+        """
+        with self._lock:
+            job.scan_cancelled = True
+        self._notify()
+
+    def _ensure_scan_workers(self) -> None:
+        """按需拉起扫描线程，空闲超时后会自行退出，不常驻。"""
+        with self._scan_lock:
+            self._scan_workers = [t for t in self._scan_workers if t.is_alive()]
+            need = config.SCAN_JOB_CONCURRENCY - len(self._scan_workers)
+            for _ in range(max(0, need)):
+                thread = threading.Thread(
+                    target=self._scan_worker_loop,
+                    name="vidslim-scan", daemon=True)
+                thread.start()
+                self._scan_workers.append(thread)
+
+    def _scan_worker_loop(self) -> None:
+        """扫描线程主循环：从队列取路径扫，队列空转一段时间后退出。"""
+        try:
+            while True:
+                if self._quitting_scan:
+                    return
+                try:
+                    job = self._scan_queue.get(
+                        timeout=config.SCAN_WORKER_IDLE_TIMEOUT)
+                except queue.Empty:
+                    return
+                try:
+                    self.scan_job(job)
+                except Exception as exc:  # 单个路径炸了不能拖垮整个线程
+                    job.status = "error"
+                    job.error = i18n.t("engine.scan_error", error=exc)
+                    self._notify()
+                finally:
+                    self._scan_queue.task_done()
+                    # 扫完（含失败、含取消）通知调用方
+                    with self._scan_lock:
+                        hook = self._scan_done_hooks.pop(job.path, None)
+                    if hook is not None:
+                        try:
+                            hook(job)
+                        except Exception:
+                            # 带上堆栈：回调里出错不记原因的话，
+                            # 表现就是"界面一直卡在正在创建"，很难查
+                            logger.warn("scan on_done failed: "
+                                        + traceback.format_exc(limit=3))
+        finally:
+            self.cache.save()
+
+    def stop_scanning(self) -> None:
+        """通知扫描线程尽快退出（退出流程用；已在跑的那个 job 会跑完）。"""
+        self._quitting_scan = True
+
+    def scan_jobs_wait(self, timeout: Optional[float] = None) -> bool:
+        """等所有排队的路径扫完（CLI 用；GUI 不需要）。"""
+        try:
+            self._scan_queue.join()
+            for thread in list(self._scan_workers):
+                # 队列已空，工作者会在 idle 超时后退出，这里不等它
+                _ = thread
+            return True
+        except Exception:
+            return False
+
+    def scan_job(self, job: FolderJob) -> bool:
+        """
+        扫描一个路径：探测 + 采样（尽量复用缓存），生成任务列表。
+
+        返回是否成功。可在后台线程调用。
+
+        ⚠️ 开头必须**清掉取消标志**：取消是给"当前这一批压缩"用的，扫完就
+        该复位。否则用户暂停/停止之后再添加路径，`detect()` 一进来就 return，
+        所有文件都探测不到、被填成"已取消"，进而整批标成失败 ——
+        表现为"刚加的路径莫名有 4 个失败"（2026-11-27 用户报过）。
+        """
+        # 只取消"压缩"，不取消"扫描"：新一次扫描代表用户又要看结果了
+        self._cancel_evt.clear()
+        self._finished.clear()
+        with self._lock:
+            job.status = "scanning"
+            job.error = ""
+            job.scan_done = 0
+            job.scan_total = 0
+            # 规则快照：这次扫描从头到尾用同一套参数。
+            # 用户要换规则得走 apply_rule()，那会重新扫描 —— 不允许
+            # "扫到一半换参数"，否则同一个路径里会混着两套结果。
+            # 编码器和并发同理（改编码器要走 apply_runtime()，也会重扫）。
+            job.rule = self._rule_for(job)
+            job.encoder = self.encoder
+            job.encode_concurrency = self.run.encode_concurrency
+        self._notify()
+
+        # 顺手刷新一下子文件夹情况（用户可能在加完之后才往里放了子目录）
+        self._probe_subdirs(job)
+
+        try:
+            files = probe.list_videos(job.path)
+        except OSError as exc:
+            job.status = "error"
+            job.error = i18n.t("engine.dir_unreadable", error=exc)
+            self._notify()
+            return False
+
+        if job.scan_cancelled:
+            # 用户取消了：把已经扫出来的东西全部丢掉。
+            # 取消往往是因为规则选错或文件动过，那份结果本来就不该用。
+            job.tasks = []
+            job.status = "new"
+            job.scan_stage = ""
+            job.scan_done = 0
+            job.scan_total = 0
+            self._notify()
+            return False
+
+        if not files:
+            job.tasks = []
+            job.status = "ready"
+            job.scan_stage = i18n.t("scan.no_video")
+            self._notify()
+            return True
+
+        # 采样缓存带"参数指纹"：换了编码器/CQ/分辨率之后，旧采样结果
+        # 是用旧参数测的，不能拿来判断 —— lookup 会把它们丢掉，只留探测结果。
+        cached = self.cache.lookup(job.path, files,
+                                   sig=job.rule.signature() if job.rule else "")
+
+        try:
+            logger.event(
+                "scan start",
+                path=logger.short(job.path),
+                files=len(files),
+                cached=sum(1 for p in files
+                           if os.path.basename(p) in cached),
+            )
+        except Exception:
+            pass
+
+        # ---------- 阶段 1：探测 ----------
+        with self._lock:
+            job.scan_stage = i18n.t("scan.probing")
+            job.scan_total = len(files)
+        self._set_step(i18n.t("scan.step_probe",
+                              name=logger.short(job.path), n=len(files)))
+        self._notify()
+
+        infos: Dict[str, probe.MediaInfo] = {}
+        sample_data: Dict[str, Dict] = {}
+
+        # ffprobe 的开销几乎全在进程启动和读文件头，不吃 CPU/GPU，
+        # 所以可以开很多路。实测串行 40 个文件 24.4 秒 → 8 路并发 1.8 秒。
+        # （注意 cached 只读，多线程访问安全。）
+        detect_lock = threading.Lock()
+        detect_done = {"n": 0}
+
+        def detect(path: str) -> None:
+            if self._cancel_evt.is_set():
+                return
+            name = os.path.basename(path)
+            with detect_lock:
+                job.scan_current = path
+            entry = cached.get(name)
+            if entry and entry.media and not _media_is_broken(entry.media):
+                info = entry.media_info(path)
+            else:
+                # 探测失败的**不认缓存**：坏文件的结论不该被固化。
+                # 缓存里如果存着旧版的失败结果（例如"命令执行失败（退出码 1）"
+                # 这种说不清原因的文案），复用它会让修好的说明永远不生效，
+                # 也会让用户重拷一份好文件后仍然被判失败（2026-11-27 实测）。
+                info = probe.probe(path)
+            with detect_lock:
+                infos[path] = info
+                sample_data[path] = dict(entry.sample) if entry else {}
+                detect_done["n"] += 1
+                job.scan_done = detect_done["n"]
+            self._notify()
+
+        workers = min(self.run.probe_concurrency, max(1, len(files)))
+        with ThreadPoolExecutor(max_workers=workers,
+                                thread_name_prefix="vidslim-probe") as pool:
+            list(pool.map(detect, files))
+
+        # 被取消时可能有文件没探测到，补齐空槽避免后面 KeyError
+        cancel_note = i18n.t("state.cancelled")
+        cancelled_paths = set()
+        for path in files:
+            infos.setdefault(path, probe.MediaInfo(
+                path=path, size=0, duration=0.0, format_name="",
+                probe_error=cancel_note))
+            sample_data.setdefault(path, {})
+        for path, info in infos.items():
+            if info.probe_error == cancel_note:
+                cancelled_paths.add(path)
+
+        # ---------- 阶段 1.5：复用输出目录里已有的成品 ----------
+        # 放在探测之后、采样之前：探测只要读个文件头（8 路并发几乎白送），
+        # 而采样要真跑一段 ffmpeg（约 7 秒/文件）—— 能不复用的才是大头。
+        reused = self._collect_reusable_outputs(job, files, infos)
+        job.reused_count = len(reused)
+        if reused:
+            try:
+                logger.event(
+                    "reuse outputs",
+                    path=logger.short(job.path),
+                    files=len(reused),
+                    temp=job.temp_removed or None,
+                )
+            except Exception:
+                pass
+
+        # ---------- 阶段 2：粗算筛 + 精细采样（只处理缺结果的） ----------
+        pending = [p for p in files
+                   if p not in reused
+                   and not sample_data.get(p, {}).get("estimated_size")]
+        if pending:
+            # 先零成本粗算过一遍：一眼能定的直接拍板，只有算不准的才真跑 ffmpeg。
+            # 这是分级采样的核心 —— 采样成本约 7 秒/文件，能省一个是一个。
+            with self._lock:
+                job.scan_stage = i18n.t("scan.estimate")
+                job.scan_done = 0
+                job.scan_total = len(pending)
+            self._set_step(i18n.t("scan.step_estimate",
+                                  name=logger.short(job.path), n=len(pending)))
+            self._notify()
+
+            need_sample: List[str] = []
+            coarse_set = 0
+            for path in pending:
+                info = infos[path]
+                est = rules.coarse_estimate(info, job.rule, self.encoder)
+                saving = (rules.coarse_saving_ratio(info, est)
+                          if est is not None and est > 0 else None)
+                if saving is None:
+                    # 算不出来（缺码率/帧率/分辨率）→ 交给精细采样
+                    need_sample.append(path)
+                    continue
+                if (saving >= config.COARSE_BAND_HIGH
+                        or saving < config.COARSE_BAND_LOW):
+                    # 粗算就能拍板：省得多 → 压；几乎不省甚至变大 → 跳过。
+                    # 标记 coarse，避免下次把它当成采样实测值复用。
+                    sample_data[path] = {
+                        "estimated_size": est,
+                        "encode_speed": 0.0,
+                        "bitrate_bps": est * 8 / max(info.duration, 1e-6),
+                        "coarse": True,
+                    }
+                    coarse_set += 1
+                else:
+                    need_sample.append(path)
+
+            job.coarse_count = coarse_set
+            job.sample_count = len(need_sample)
+
+            if need_sample:
+                with self._lock:
+                    job.scan_stage = i18n.t("scan.sample")
+                    job.scan_done = 0
+                    job.scan_total = len(need_sample)
+                self._notify()
+                self._set_step(i18n.t("scan.step_sample",
+                                      name=logger.short(job.path),
+                                      n=len(need_sample)))
+                self._sample_batch(job, need_sample, infos, sample_data)
+
+        if self._cancel_evt.is_set():
+            return False
+
+        # ---------- 生成任务 ----------
+        self._build_tasks(job, files, infos, sample_data, reused,
+                          cancelled_paths)
+
+        # ---------- 写缓存 ----------
+        # 每条采样结果都盖上"参数指纹"：下次换了规则就认得出这是旧参数测的，
+        # 自动作废。没有这个字段的话，改完 CQ 还拿旧预估判断，结论全错。
+        sig = job.rule.signature(self.encoder) if job.rule else ""
+        entries: Dict[str, cache_mod.CachedEntry] = {}
+        for path in files:
+            name = os.path.basename(path)
+            try:
+                st = os.stat(path)
+            except OSError:
+                continue
+            sample = dict(sample_data.get(path, {}))
+            if sample:
+                sample["sig"] = sig
+            entries[name] = cache_mod.CachedEntry(
+                name=name, size=st.st_size, mtime=st.st_mtime,
+                media=probe.media_to_dict(infos[path]),
+                sample=sample,
+            )
+        self.cache.store(job.path, files, entries)
+        self.cache.save()
+
+        with self._lock:
+            job.status = "ready"
+            job.scan_stage = ""
+        self._set_step("")   # 扫完了，别让心跳还挂着"采样到一半"
+        self._notify()
+
+        try:
+            logger.event(
+                "scan done",
+                path=logger.short(job.path),
+                files=len(files),
+                coarse=job.coarse_count,   # 粗算直接拍板（没跑采样）
+                sampled=job.sample_count,  # 真正跑了 ffmpeg 采样
+                reused=job.reused_count or None,      # 复用输出目录里的成品
+                temp=job.temp_removed or None,        # 清掉的半成品
+                encode=job.encode_count,
+                skip=job.skip_count,
+            )
+        except Exception:
+            pass
+        return True
+
+    def _sample_batch(
+        self,
+        job: FolderJob,
+        paths: List[str],
+        infos: Dict[str, probe.MediaInfo],
+        sample_data: Dict[str, Dict],
+    ) -> None:
+        """并发采样。
+
+        实测吞吐：2 路 11.3x、4 路 14.3x（+27%）、6 路 14.1x 不再涨，
+        所以取与编码一致的 4 路。
+
+        用的是**全局池**而不是每个路径各开一个：多路径并行扫描时，
+        per-job 池会让总并发变成 4×N 路，反而拖慢。全局池保证
+        所有路径加起来恒定为 SAMPLE_CONCURRENCY。
+        """
+        lock = threading.Lock()
+        counter = {"done": 0}
+
+        def work(path: str) -> None:
+            if self._cancel_evt.is_set() or job.scan_cancelled:
+                return
+            info = infos[path]
+            with lock:
+                job.scan_current = path
+            plan0 = rules.build_plan(info, estimated_size=0, rule=job.rule,
+                                     encoder=self.encoder)
+            result = sampler.sample_file(info, plan0, cancel_evt=self._cancel_evt)
+            with lock:
+                if result.ok:
+                    sample_data[path] = {
+                        "estimated_size": result.estimated_size,
+                        "encode_speed": result.encode_speed,
+                        "bitrate_bps": result.bitrate_bps,
+                    }
+                else:
+                    sample_data[path] = {"error": result.error}
+                counter["done"] += 1
+                job.scan_done = counter["done"]
+            self._notify()
+
+        # pool.map 会一次性提交全部任务，但池只有 N 个线程，
+        # 所以实际并发就是 N —— 用全局池即自动限流。
+        list(self._get_sample_pool().map(work, paths))
+
+    def _get_sample_pool(self) -> ThreadPoolExecutor:
+        """懒创建全局采样池（空闲时不占资源，线程阻塞在队列上）。"""
+        with self._lock:
+            if self._sample_pool is None:
+                self._sample_pool = ThreadPoolExecutor(
+                    max_workers=self.run.sample_concurrency,
+                    thread_name_prefix="vidslim-sample")
+            return self._sample_pool
+
+    def _build_tasks(
+        self,
+        job: FolderJob,
+        files: List[str],
+        infos: Dict[str, probe.MediaInfo],
+        sample_data: Dict[str, Dict],
+        reused: Optional[Dict[str, Dict]] = None,
+        cancelled_paths: Optional[set] = None,
+    ) -> None:
+        """根据探测与采样结果生成任务列表，并处理输出重名。"""
+        cancelled_paths = cancelled_paths or set()
+        out_dir = job.out_dir
+        used: Dict[str, str] = {}
+        tasks: List[FileTask] = []
+        reused = reused or {}
+
+        for path in files:
+            info = infos[path]
+            sample = sample_data.get(path, {})
+            estimated = int(sample.get("estimated_size") or 0)
+            if not estimated and path in reused:
+                # 成品已经在了：直接用它的真实体积当预估，不必再采样
+                estimated = int(reused[path].get("out_size") or 0)
+
+            plan = rules.build_plan(info, estimated, job.rule)
+            out_path = self._resolve_out_path(path, out_dir, used)
+
+            task = FileTask(
+                src_path=path,
+                folder=job.path,
+                out_dir=out_dir,
+                info=info,
+                plan=plan,
+                out_path=out_path,
+                src_size=info.size,
+            )
+            # 采样速度挂到任务上（估算耗时用）；粗算分支没有，稍后统一补
+            setattr(task, "sample_speed", float(sample.get("encode_speed") or 0.0))
+            # 体积预估是谁给的，报告里要能区分（粗算 vs 采样实测）
+            setattr(task, "estimate_coarse", bool(sample.get("coarse")))
+
+            if info.probe_error:
+                if path in cancelled_paths:
+                    # 扫描被打断，文件根本没探测 —— 这不是文件的错，
+                    # 不能记成失败（否则界面顶着红字、用户以为文件坏了）。
+                    # 保持 PENDING，下次扫描重新探测它。
+                    tasks.append(task)
+                    continue
+                task.stage = failure.PROBE
+                task.status = Status.FAILED
+                task.error = failure.summarize(failure.PROBE, info.probe_error)
+
+            # 上次测过"压不动"的，这次连编码都省了
+            if sample.get("incompressible"):
+                plan.skip.skip = True
+                plan.skip.reason = i18n.t("task.incompressible_cached")
+                task.note = i18n.t("task.incompressible_cached")
+
+            tasks.append(task)
+
+        # 已有完成记录的标记为完成，避免重复劳动
+        for task in tasks:
+            if task.status == Status.FAILED:
+                continue
+            # 上次失败的要**原样恢复**，不能当成没处理过。
+            # 放在复用判断前面：失败时复制进输出目录的是完整的原文件，
+            # 一走复用就会被当成成品，失败数凭空归零 —— 这正是"报告会变"的原因。
+            last = self.state.get(task.src_path)
+            if last and (last.get("action") or "") == "failed":
+                if _record_is_stale(last):
+                    # 输出目录整个被删了：用户主动清的，这条失败对现在没有
+                    # 意义。当"没处理过"，本次重新压 —— 否则用户删了 vsOutput
+                    # 再添加路径，一进来就顶着几个红字，还以为出了新问题。
+                    self.state.forget(task.src_path)
+                    continue
+                if _record_was_interrupted(last):
+                    # 目录还在、产物没了：上次多半被关机/强杀打断了（或成品
+                    # 被搬走）。**不能静默丢掉**，排队重做并留一句提示，
+                    # 让人知道"上次没跑完"——否则用户会以为文件早就处理过了。
+                    self.state.forget(task.src_path)
+                    task.note = i18n.t("task.interrupted_before")
+                    setattr(task, "was_interrupted", True)
+                    continue
+                if _looks_incompressible(last.get("note")):
+                    # 旧记录把"压完没变小"记成了失败，按现在的规则是跳过：
+                    # 状态改成跳过（红字清零），同时记住别再压一遍。
+                    task.status = Status.SKIPPED
+                    task.out_size = int(last.get("out_size") or 0)
+                    task.note = i18n.t("task.incompressible_legacy",
+                                       enc=self.encoder.upper())
+                    self._remember_incompressible(task)
+                    continue
+                task.status = Status.FAILED
+                task.from_last_run = True
+                task.final = True
+                task.error = last.get("note") or i18n.t("task.failed_no_reason")
+                task.stage = _stage_from_error(task.error)
+                task.out_size = int(last.get("out_size") or 0)
+                task.note = i18n.t("task.failed_before")
+                continue
+            done_info = reused.get(task.src_path)
+            if done_info:
+                # 输出目录里已有成品 → 直接算完成，不采样也不编码
+                task.status = (Status.DONE if done_info.get("action") == "encoded"
+                               else Status.SKIPPED)
+                task.out_size = int(done_info.get("out_size") or 0)
+                task.note = i18n.t("task.reused_output")
+                continue
+            if self.state.is_done(task.src_path):
+                record = self.state.get(task.src_path) or {}
+                action = record.get("action")
+                task.status = Status.DONE if action == "encoded" else Status.SKIPPED
+                task.out_size = int(record.get("out_size") or 0)
+                task.note = i18n.t("task.done_before")
+
+        self._fill_missing_speeds(tasks)
+
+        with self._lock:
+            job.tasks = tasks
+            # 失败也算"已经过手"——它确实被处理过（还复制了原文件进输出
+            # 目录），进度提示里要体现出来，不然看起来像没动过
+            job.processed = sum(
+                1 for t in tasks
+                if t.status in (Status.DONE, Status.SKIPPED, Status.FAILED))
+
+    def _fill_missing_speeds(self, tasks: List[FileTask]) -> None:
+        """
+        给没有实测编码速度的任务补一个估算值。
+
+        走粗算分支的文件没跑过采样，拿不到 encode_speed；不补的话
+        「预计耗时」会把它们当成 0 秒，整批耗时被严重低估。
+        优先取同批次实测速度的中位数，整批都没有才退回经验值。
+        """
+        measured = [getattr(t, "sample_speed", 0.0) for t in tasks]
+        measured = [s for s in measured if s > 0]
+        fallback = (statistics.median(measured) if measured
+                    else config.FALLBACK_ENCODE_SPEED)
+        for task in tasks:
+            if getattr(task, "sample_speed", 0.0) <= 0:
+                setattr(task, "sample_speed", fallback)
+
+    # ==================================================================
+    # 复用输出目录里已有的成品
+    # ==================================================================
+
+    def _collect_reusable_outputs(
+        self,
+        job: FolderJob,
+        files: List[str],
+        infos: Dict[str, probe.MediaInfo],
+    ) -> Dict[str, Dict]:
+        """
+        找出输出目录里**能直接复用**的成品，这些文件不再采样、不再计算。
+
+        路径下有 vsOutput 就说明以前处理过（可能是上次正常做完，
+        也可能是闪退/暂停/关窗口留下的半截）。三种东西要分开对待：
+
+          1. 完整成品           → 直接算完成，跳过采样（采样约 7 秒/文件，
+                                  是全流程最贵的一步，能省一个是一个）
+          2. .vidslim_tmp_ 残骸 → 上次中断留下的半成品，删掉
+          3. 不完整的正式名文件 → **不删**，重做时会被原子替换覆盖
+                                  （主动删用户的文件太危险，没必要）
+
+        关于"能不能接着压"：不能。MP4 的索引（moov）在文件末尾，
+        中断的文件既没有完整索引也没有完整数据，ffmpeg 没有可靠的
+        断点续编能力 —— 半成品只能重来。好在编码流程是"写临时文件 →
+        校验 → 改名"，所以正式名的文件要么完整、要么是被中断的直复制，
+        重做会覆盖它，不需要手动清理。
+
+        可信度分两级，能不探测就不探测：
+          · state.json 有完成记录 → 直接信（还能认出"上次失败"要重来）
+          · 没有记录（state 被删 / 从别的机器拷来）→ 探测成品比对时长
+        """
+        out_dir = job.out_dir
+        reused: Dict[str, Dict] = {}
+
+        if not os.path.isdir(out_dir):
+            job.has_output = False
+            return reused
+        job.has_output = True
+
+        # ---- 1) 清掉上次中断留下的半成品 ----
+        try:
+            names = os.listdir(out_dir)
+        except OSError:
+            names = []
+
+        existing: Dict[str, str] = {}   # 小写路径 → 实际路径
+        removed = 0
+        for name in names:
+            full = os.path.join(out_dir, name)
+            if name.startswith(encoder.TEMP_PREFIX):
+                # 前缀是我们自己的，而且编码一定是"先写临时文件、校验通过才
+                # 改名"，所以带这个前缀的一定是没跑完的残骸，删掉没有风险。
+                try:
+                    os.remove(full)
+                    removed += 1
+                except OSError:
+                    pass
+                continue
+            if os.path.isfile(full):
+                existing[full.lower()] = full
+        job.temp_removed = removed
+
+        # ---- 2) 按与 _build_tasks 完全相同的顺序分配输出路径 ----
+        # 顺序一致才能保证重名时的 _2、_3 编号对得上
+        used: Dict[str, str] = {}
+        pairs: List[Tuple[str, str]] = []
+        for path in files:
+            out_path = self._resolve_out_path(path, out_dir, used)
+            hit = existing.get(out_path.lower())
+            if hit:
+                pairs.append((path, hit))
+        if not pairs:
+            return reused
+
+        # ---- 3) 有记录的完全按记录判断，不去猜文件 ----
+        # 注意不能反过来"记录说失败就当作没记录去探测"：失败时复制进去的是
+        # 原文件，它本身是完整的，一探测就会被当成成品复用 —— 失败品永远
+        # 等不到重压。所以只要有记录，就以记录为准。
+        need_verify: List[Tuple[str, str]] = []
+        for src, out_path in pairs:
+            record = self.state.get(src)
+            if record:
+                action = record.get("action") or "encoded"
+                if action == "failed":
+                    continue        # 上次没压成，这次重来
+                if not self.state.is_done(src):
+                    continue        # 产物被搬走了，重做
+                reused[src] = {
+                    "out_path": out_path,
+                    "out_size": int(record.get("out_size") or 0) or _file_size(out_path),
+                    "action": action,
+                }
+            else:
+                need_verify.append((src, out_path))
+
+        # ---- 4) 没记录的：探测成品，确认它是完整的 ----
+        if need_verify:
+            with self._lock:
+                job.scan_stage = i18n.t("scan.verify")
+                job.scan_done = 0
+                job.scan_total = len(need_verify)
+            self._set_step(i18n.t("scan.step_verify",
+                                  name=logger.short(job.path),
+                                  n=len(need_verify)))
+            self._notify()
+
+            lock = threading.Lock()
+            done = {"n": 0}
+
+            def verify(item: Tuple[str, str]) -> None:
+                src, out_path = item
+                if self._cancel_evt.is_set():
+                    return
+                ok = self._output_is_complete(infos.get(src), out_path)
+                with lock:
+                    done["n"] += 1
+                    job.scan_done = done["n"]
+                    if ok:
+                        reused[src] = {
+                            "out_path": out_path,
+                            "out_size": _file_size(out_path),
+                            "action": "encoded",
+                        }
+                self._notify()
+
+            workers = min(self.run.probe_concurrency, max(1, len(need_verify)))
+            with ThreadPoolExecutor(max_workers=workers,
+                                    thread_name_prefix="vidslim-verify") as pool:
+                list(pool.map(verify, need_verify))
+
+        return reused
+
+    @staticmethod
+    def _output_is_complete(src_info: Optional[probe.MediaInfo],
+                            out_path: str) -> bool:
+        """
+        输出目录里的成品是否完整可用。
+
+        走到这儿说明 state.json 里没有记录，只能看文件本身。判据是时长：
+        压好的成品时长应当和源一致；中断的直复制缺 moov，探测会失败或
+        时长明显偏短。
+
+        容差取"相对 2% 与绝对 1 秒的较大者" —— 短视频只用相对容差
+        （6 秒的 2% 只有 0.12 秒）会误判。
+        """
+        if not os.path.isfile(out_path):
+            return False
+        try:
+            info = probe.probe(out_path)
+        except Exception:
+            return False
+        if info.probe_error or not info.video:
+            return False
+        if src_info and src_info.duration > 0:
+            tol = max(src_info.duration * 0.02, 1.0)
+            if abs(info.duration - src_info.duration) > tol:
+                return False
+        return True
+
+    def _resolve_out_path(self, src_path: str, out_dir: str,
+                          used: Dict[str, str]) -> str:
+        """算出输出文件路径，同批重名就加序号（不静默覆盖）。"""
+        stem = os.path.splitext(os.path.basename(src_path))[0]
+        candidate = os.path.join(out_dir, stem + ".mp4")
+
+        key = candidate.lower()
+        if key in used and used[key] != src_path:
+            index = 2
+            while True:
+                alt = os.path.join(out_dir, f"{stem}_{index}.mp4")
+                if alt.lower() not in used:
+                    candidate = alt
+                    break
+                index += 1
+
+        used[candidate.lower()] = src_path
+        return candidate
+
+    # ==================================================================
+    # 运行控制
+    # ==================================================================
+
+    # ==================================================================
+    # 任务队列：指纹复核
+    # ==================================================================
+
+    @staticmethod
+    def read_fingerprint(folder: str) -> Dict[str, List[Any]]:
+        """
+        目录里视频文件的指纹：{文件名: [大小, 修改时间]}。
+
+        扫描时存一份，任务轮到自己时再算一次对比。只读目录项、不跑 ffprobe，
+        一个目录几十个文件也就几毫秒。
+        """
+        fp: Dict[str, List[Any]] = {}
+        try:
+            full_paths = probe.list_videos(folder)
+        except OSError:
+            return fp
+        for full in full_paths:
+            # 用文件名作键，不用完整路径：文件夹被整体挪走时，
+            # 路径变了但内容没变，不该判成"文件有变化"
+            name = os.path.basename(full)
+            try:
+                st = os.stat(full)
+            except OSError:
+                continue
+            fp[name] = [st.st_size, int(st.st_mtime)]
+        return fp
+
+    def check_task_fingerprint(self, task: "jobstore.QueueTask") -> Tuple[bool, str]:
+        """
+        任务轮到自己时，确认文件夹内容和扫描时一致。
+
+        返回 (可以处理, 原因)。不一致就跳过 —— 扫描方案是按旧文件算的，
+        用户可能改了规则、换了文件，那份预估已经不可信。
+
+        判据是"文件集合 + 大小 + 修改时间"三项全等。只比名字不够：
+        用户可能用同名文件覆盖，名字没变但内容完全不同。
+        """
+        now_fp = self.read_fingerprint(task.path)
+        old_fp = task.fingerprint or {}
+        if not old_fp:
+            # 没有指纹（老任务）就不拦，否则升级后所有老任务都卡住
+            return True, ""
+        if set(now_fp) != set(old_fp):
+            return False, "changed"
+        for name, (size, mtime) in now_fp.items():
+            old = old_fp.get(name) or [None, None]
+            if old[0] != size or old[1] != mtime:
+                return False, "changed"
+        return True, ""
+
+    def activate_next_task(self) -> Optional["jobstore.QueueTask"]:
+        """
+        把队首待执行的任务变成"当前批次"。
+
+        顺序按队列，不是按 self.jobs 的添加顺序 —— 用户调整过顺序，
+        那个顺序才是他要的执行顺序。
+        """
+        task = self.job_store.next_pending_task()
+        if task is None:
+            return None
+        if not any(j.path == task.path for j in self.jobs):
+            # 队列里有、引擎里没有：路径被移走过，跳过这条
+            return None
+        # 只处理这一条：并发在任务内部，任务之间严格串行
+        self._batch_paths = {task.path}
+        return task
+
+    def mark_task_running(self, task: "jobstore.QueueTask") -> None:
+        with self._lock:
+            task.state = jobstore.RUNNING
+        self.job_store.save()
+
+    def finish_task(self, task: "jobstore.QueueTask", state: str,
+                    reason: str = "") -> None:
+        with self._lock:
+            task.state = state
+            if reason:
+                task.reason = reason
+        self.job_store.save()
+
+    def start(self, paths: Optional[Iterable[str]] = None) -> bool:
+        """开始处理。paths 给出本批次允许的路径；不传则处理全部。"""
+        with self._lock:
+            if self._running:
+                return False
+            # 暂停中还点了开始：先把暂停放行，否则派发线程起来就一直空转。
+            hold = self._pause_evt.is_set()
+            self._pause_evt.clear()
+            batch = set(paths) if paths is not None else None
+            # 队列化之后：没指定 paths 就按队列顺序取第一条
+            if batch is None:
+                first = self.job_store.next_pending_task()
+                if first is not None:
+                    batch = {first.path}
+            pending = [t for job in self.jobs
+                       if batch is None or job.path in batch
+                       for t in job.tasks
+                       if t.status == Status.PENDING]
+            # 队列里待执行的任务可能还没扫描（tasks 为空），
+            # 这时不要直接拒绝，交给上层提示"请先加入压缩任务"
+            if not pending:
+                return False
+            self._batch_paths = batch
+            # 锁定这条任务：执行期间它不能被移除、不能被调序。
+            # batch 里只会有当前这条路径（并发在任务内部，任务间串行）。
+            locked = None
+            if batch:
+                locked = self.job_store.task_of_path(sorted(batch)[0])
+            if locked is not None and locked.state == jobstore.PENDING:
+                locked.state = jobstore.RUNNING
+                self.job_store.save()
+            self._running = True
+            self._cancel_evt.clear()
+            self._finished.clear()
+            self.started_at = time.monotonic()
+            self._paused_at = 0.0
+            self._paused_total = 0.0
+            self.finished_at = 0.0
+            self.done_count = 0
+            self.saved_bytes = 0
+            self._vmaf_counter = 0
+
+        # 恢复出来的暂停：批次已就绪（扫描完、任务在列表里），但仍挂着不动，
+        # 等用户点「继续压缩」。选完路径不该自己开跑。
+        if hold:
+            self.pause()
+            self._notify()
+            return True
+
+        total_bytes = sum(t.src_size for t in pending)
+        try:
+            logger.event(
+                "batch start",
+                files=len(pending),
+                gb=round(total_bytes / (1024 ** 3), 2),
+                concurrency=self.run.encode_concurrency,
+                codec=self.codec(),
+                rule=self.rule.name,
+            )
+        except Exception:
+            pass
+
+        self._dispatcher = threading.Thread(target=self._dispatch_loop,
+                                            name="vidslim-dispatch", daemon=True)
+        self._dispatcher.start()
+        self._notify()
+        return True
+
+    def pause(self) -> None:
+        """暂停：不再派发新任务，**当前正在编码的文件会跑完**再挂起。"""
+        with self._lock:
+            if not self._pause_evt.is_set():
+                self._paused_at = time.monotonic()
+            self._pause_evt.set()
+        self.state.set_paused(True)
+        self._notify()
+
+    def resume(self) -> None:
+        with self._lock:
+            if self._pause_evt.is_set():
+                if self._paused_at:
+                    self._paused_total += time.monotonic() - self._paused_at
+                self._paused_at = 0.0
+            self._pause_evt.clear()
+        self.state.set_paused(False)
+        self._notify()
+
+    def resolve_pause(self) -> bool:
+        """
+        恢复上次退出时的暂停状态。返回 True 表示现在是暂停态。
+
+        批次还没跑（第一次点开始）也没有活动任务时，撤掉暂停标记 ——
+        否则用户重启后看到"已暂停"却没有任何东西可继续，界面永远停在
+        「继续压缩」，得先点它才回到正常。
+        """
+        if not self._pause_evt.is_set():
+            return False
+        if not self._running and not self._next_pending():
+            self._pause_evt.clear()
+            self._paused_at = 0.0
+            self.state.set_paused(False)
+            self._notify()
+            return False
+        return True
+
+    def elapsed_seconds(self) -> float:
+        """
+        已用时间（秒）。暂停的时长**不算进去** —— 用户要的是"干活用了多久"。
+
+        未开始 / 从未开始过则返回 0。已完成时保留最终用时（不再增长）。
+        """
+        with self._lock:
+            if not self.started_at:
+                return 0.0
+            end = self.finished_at or time.monotonic()
+            total = end - self.started_at - self._paused_total
+            if self._pause_evt.is_set() and self._paused_at:
+                total -= (end - self._paused_at)
+            return max(0.0, total)
+
+    def cancel(self) -> None:
+        """取消：立即终止正在运行的 ffmpeg（会产生不完整文件，由引擎清理）。"""
+        self._cancel_evt.set()
+        self._notify()
+
+    @property
+    def is_running(self) -> bool:
+        return self._running
+
+    @property
+    def is_paused(self) -> bool:
+        return self._pause_evt.is_set()
+
+    @property
+    def is_cancelled(self) -> bool:
+        return self._cancel_evt.is_set()
+
+    def wait(self, timeout: Optional[float] = None) -> bool:
+        return self._finished.wait(timeout)
+
+    def retry_failed(self, folders: Optional[List[str]] = None) -> int:
+        """
+        把终态失败的任务重新排队（右键「重试失败的文件」）。
+
+        返回重新排队的个数；调用方负责再 start() 一次。
+        什么时候用：换过显卡驱动、关掉了占用文件的播放器之后。
+        已经自动重试过、仍然失败的文件才会被收进来 —— 本轮的新失败也在此列。
+        """
+        picked: List[FileTask] = []
+        with self._lock:
+            for job in self.jobs:
+                if folders and job.path not in folders:
+                    continue
+                for task in job.tasks:
+                    if task.status != Status.FAILED:
+                        continue
+                    task.status = Status.PENDING
+                    task.final = False
+                    task.from_last_run = False
+                    task.retries = 0
+                    task.progress = 0.0
+                    task.error = ""
+                    task.stage = ""
+                    task.exit_code = None
+                    task.detail = ""
+                    task.note = ""
+                    picked.append(task)
+
+        if not picked:
+            return 0
+
+        for task in picked:
+            self.state.forget(task.src_path)
+        self.state.save()
+        try:
+            logger.event("retry failed", count=len(picked))
+        except Exception:
+            pass
+        self._notify()
+        return len(picked)
+
+    def _advance_queue(self) -> bool:
+        """
+        当前任务的文件都跑完了：结算它，换下一条。
+
+        返回 True 表示换上了新任务（继续派发），False 表示队列空了。
+        """
+        task = self.job_store.running_task()
+        if task is not None:
+            self._settle_task(task)
+
+        nxt = self.job_store.next_pending_task()
+        if nxt is None:
+            return False
+        if not any(j.path == nxt.path for j in self.jobs):
+            # 路径已经不在引擎里（被移除），跳过这一条继续往下
+            self.finish_task(nxt, jobstore.DONE, "missing")
+            return self._advance_queue()
+
+        # 复核：用户可能在创建任务之后动过文件
+        ok, reason = self.check_task_fingerprint(nxt)
+        if not ok:
+            self.finish_task(nxt, jobstore.STALE, reason)
+            return self._advance_queue()
+
+        self.mark_task_running(nxt)
+        self._batch_paths = {nxt.path}
+        self._active_path = ""
+        self._notify()
+        return True
+
+    def _settle_task(self, task: "jobstore.QueueTask") -> None:
+        """按这条路径的实际结果结算任务（写回数字供界面显示）。"""
+        job = next((j for j in self.jobs if j.path == task.path), None)
+        if job is None:
+            self.finish_task(task, jobstore.DONE, "missing")
+            return
+        with self._lock:
+            task.done_count = sum(
+                1 for t in job.tasks if t.status == Status.DONE)
+            task.failed_count = sum(
+                1 for t in job.tasks if t.status == Status.FAILED)
+            task.saved_bytes = sum(
+                t.saved_bytes for t in job.tasks
+                if t.status in (Status.DONE, Status.SKIPPED))
+        self.finish_task(task, jobstore.DONE)
+
+    def _dispatch_loop(self) -> None:
+        """派发线程：维护最多 CONCURRENCY 个并发任务。"""
+        pool = ThreadPoolExecutor(max_workers=self.run.encode_concurrency,
+                                  thread_name_prefix="vidslim-worker")
+        futures: Dict[Future, FileTask] = {}
+
+        try:
+            while True:
+                if self._cancel_evt.is_set():
+                    break
+
+                # 派发新任务（暂停时不派发）
+                if not self._pause_evt.is_set():
+                    while len(futures) < self.run.encode_concurrency:
+                        task = self._next_pending()
+                        if task is None:
+                            break
+                        task.status = Status.ENCODING
+                        if not task.note:
+                            task.note = i18n.t("status.encoding_short") if task.will_encode else i18n.t("status.copying")
+                        task.progress = 0.0
+                        futures[pool.submit(self._process_one, task)] = task
+                        self._notify()
+
+                if not futures:
+                    # 没有在跑的文件了：要么全做完，要么暂停中
+                    if self._pause_evt.is_set() and not self._cancel_evt.is_set():
+                        time.sleep(0.2)
+                        continue
+                    # 队列里还有下一条就接着跑，整批结束才退出。
+                    # 一条任务跑完不等于整个队列跑完 —— 以前这里直接 break，
+                    # 队列化之后那样会导致"只处理第一条、剩下的不动"。
+                    if self._advance_queue():
+                        continue
+                    break
+
+                done, _ = wait(list(futures.keys()),
+                               timeout=0.3, return_when=FIRST_COMPLETED)
+                for future in done:
+                    task = futures.pop(future, None)
+                    if task is None:
+                        continue
+                    try:
+                        future.result()
+                    except Exception as exc:  # 兜底：工作线程里的意外异常
+                        self._fail(task, i18n.t("error.internal", error=exc),
+                                   stage=failure.INTERNAL)
+                    self._after_task(task)
+
+        finally:
+            pool.shutdown(wait=True)
+            with self._lock:
+                self._running = False
+                self._batch_paths = None
+                self._active_path = ""
+                self._active_rule_id = ""
+                if not self.finished_at:
+                    self.finished_at = time.monotonic()
+            self._finished.set()
+
+            try:
+                tasks = [t for job in self.jobs for t in job.tasks]
+                logger.event(
+                    "batch end",
+                    done=sum(1 for t in tasks if t.status == Status.DONE),
+                    skipped=sum(1 for t in tasks if t.status == Status.SKIPPED),
+                    failed=sum(1 for t in tasks if t.status == Status.FAILED),
+                    min=round(self.elapsed_seconds() / 60, 1),
+                    saved_gb=round(self.saved_bytes / (1024 ** 3), 2),
+                )
+            except Exception:
+                pass
+
+            self._persist_folders()
+            self.state.save()
+            self.cache.save()
+            # 报告不落盘：输出目录只放视频成品。
+            # 看报告走列表右键 →「查看处理报告」（实时从任务状态渲染）。
+            self._notify()
+            if self.on_all_done:
+                try:
+                    self.on_all_done()
+                except Exception:
+                    pass
+
+    def _eligible_jobs(self) -> List[FolderJob]:
+        """
+        本批次允许处理的路径，按列表顺序（= 队列顺序）。
+
+        **"还有活"包括正在编码中的文件**，不能只看 PENDING ——
+        只看 PENDING 的话，一条只剩 1 个文件的路径刚派发出去就被
+        判成"跑完了"，立刻切下一条，两条路径同时被占用（踩过）。
+        """
+        batch = self._batch_paths
+        return [j for j in self.jobs
+                if (batch is None or j.path in batch)
+                and any(t.status in (Status.PENDING, Status.ENCODING)
+                        for t in j.tasks)]
+
+    def _active_job(self) -> Optional[FolderJob]:
+        """当前占用中的路径（界面据此锁规则）。没有在跑则为 None。"""
+        with self._lock:
+            if not self._running:
+                return None
+            path = self._active_path
+            if not path:
+                return None
+            return next((j for j in self.jobs if j.path == path), None)
+
+    @property
+    def active_path(self) -> str:
+        """当前正在处理的路径。空串表示没有路径被占用。"""
+        return self._active_path if self._running else ""
+
+    def _next_pending(self) -> Optional[FileTask]:
+        """
+        取下一个要处理的文件。
+
+        **只在当前路径内取，不跨路径**：并发是"一条路径里同时压几个文件"，
+        不是"同时压几条路径"。这样锁总是只锁一条路径、一条规则，
+        用户能改别的路径和别的规则。逐个路径跑完再切下一条。
+
+        路径里没有待处理文件了就切到下一条 —— 切换只发生在
+        "这条路径全跑完"的时刻，所以不会出现两条路径同时占用的中间态。
+        """
+        with self._lock:
+            jobs = self._eligible_jobs()
+            if not jobs:
+                self._active_path = ""
+                return None
+
+            # 当前路径还有活就继续用它
+            cur = next((j for j in jobs if j.path == self._active_path), None)
+            if cur is not None:
+                for task in cur.tasks:
+                    if task.status == Status.PENDING:
+                        return task
+                # 这条路径还有文件在编码中：本次不派发。
+                # 返回 None 让派发循环等它们跑完，再切下一条路径。
+                if any(t.status == Status.ENCODING for t in cur.tasks):
+                    return None
+
+            # 当前路径真的跑完了（或还没选路径）：切下一条
+            nxt = jobs[0]
+            self._active_path = nxt.path
+            for task in nxt.tasks:
+                if task.status == Status.PENDING:
+                    # 切换路径后要重算并发数：新路径可能只有 1 个文件
+                    self._active_rule_id = getattr(nxt.rule, "id", "")
+                    return task
+        return None
+
+    def _after_task(self, task: FileTask) -> None:
+        with self._lock:
+            job = next((j for j in self.jobs if j.path == task.folder), None)
+            if job:
+                job.processed = sum(
+                    1 for t in job.tasks
+                    if t.status in (Status.DONE, Status.SKIPPED, Status.FAILED))
+                if job.total_files and job.processed >= job.total_files:
+                    job.status = "done"
+            if task.status in (Status.DONE, Status.SKIPPED):
+                self.done_count += 1
+                self.saved_bytes += task.saved_bytes
+
+            # 写完成记录（成功/跳过/失败都记，失败的不算完成）
+            if task.status in (Status.DONE, Status.SKIPPED):
+                self.state.mark_done(
+                    task.src_path,
+                    action="encoded" if task.status == Status.DONE else "skipped",
+                    out_path=task.out_path if task.out_written else "",
+                    src_size=task.src_size,
+                    out_size=task.out_size,
+                    note=task.note,
+                )
+            elif task.status == Status.FAILED:
+                self.state.mark_done(
+                    task.src_path, action="failed",
+                    out_path=task.out_path if task.out_written else "",
+                    src_size=task.src_size, out_size=task.out_size,
+                    note=task.error,
+                )
+
+        self.state.save()
+
+        try:
+            logger.event(
+                "processing end",
+                file=task.filename,
+                result=task.status,
+                sec=f"{task.elapsed:.1f}" if task.elapsed else "",
+                src_mb=round(task.src_size / (1024 * 1024), 1),
+                out_mb=round(task.out_size / (1024 * 1024), 1),
+                err=(task.error or "")[:200],
+            )
+        except Exception:
+            pass
+
+        if self.on_file_done:
+            try:
+                self.on_file_done(task)
+            except Exception:
+                pass
+        self._notify()
+
+    # ==================================================================
+    # 单任务处理
+    # ==================================================================
+
+    def _process_one(self, task: FileTask) -> None:
+        """处理一个文件（在工作线程中执行）。"""
+        os.makedirs(task.out_dir, exist_ok=True)
+
+        # 每个文件都记一笔开始：万一崩在这个文件上，日志最后一行就是它
+        try:
+            logger.event(
+                "processing start",
+                file=task.filename,
+                act="encode" if (task.plan and task.plan.will_encode) else "skip",
+                src_mb=round(task.src_size / (1024 * 1024), 1),
+                dur=f"{task.duration:.0f}s" if task.duration else "",
+            )
+        except Exception:
+            pass
+
+        if task.info is None or task.plan is None or task.info.probe_error:
+            # 探测失败是确定性的（同一个文件再读一次还是读不出来），
+            # 直接定格，别浪费一次重试
+            self._fail(task, task.info.probe_error if task.info else i18n.t("error.probe_failed"),
+                       stage=failure.PROBE)
+            task.final = True
+            return
+
+        if self._cancel_evt.is_set():
+            task.status = Status.CANCELLED
+            return
+
+        # 源文件已经不存在了（同样是确定性的，重试没意义）
+        if not os.path.isfile(task.src_path):
+            self._fail(task, i18n.t("error.src_missing"), stage=failure.PROBE)
+            task.final = True
+            return
+
+        if task.plan.will_encode:
+            self._encode(task)
+        else:
+            self._skip(task)
+
+        # ---- 自动重试 ----
+        # 编码、写入这类失败常常是瞬时冲突（显卡编码器被占满、目标文件
+        # 被播放器锁着），等一下再来一次往往就过了。探测和校验是确定性的
+        # —— 同一个输入必然得到同一个结果，重试只是白等。
+        rule = task.plan.rule if task.plan else None
+        retry_limit = int(rule.retries) if rule is not None else config.RETRY_TIMES
+        if (task.status == Status.FAILED
+                and task.retries < retry_limit
+                and failure.retryable(task.stage)
+                and not self._cancel_evt.is_set()):
+            task.retries += 1
+            task.status = Status.ENCODING
+            task.note = i18n.t("task.attempt", n=task.retries + 1)
+            task.error = ""
+            task.progress = 0.0
+            self._notify()
+            try:
+                logger.event("auto retry", file=task.filename,
+                             stage=failure.label(task.stage),
+                             n=task.retries)
+            except Exception:
+                pass
+            # 等一会儿：给占用它的程序一点松手的时间。
+            # 这会占住一个并发槽，但重试是少数情况，不值得为此单开调度。
+            time.sleep(config.RETRY_DELAY_SEC)
+            if self._cancel_evt.is_set():
+                task.status = Status.CANCELLED
+                return
+            if task.plan.will_encode:
+                self._encode(task)
+            else:
+                self._skip(task)
+
+        if task.status == Status.FAILED:
+            # 重试机会用完了（或这类失败根本不该重试）→ 定格，
+            # 本轮不再碰它，只能靠右键「重试失败的文件」手动重来
+            task.final = True
+
+    def _encode(self, task: FileTask) -> None:
+        """编码 → 校验 → 改名。任一步失败都作废输出，源文件不动。"""
+        tmp_path = encoder.temp_output_path(task.out_path)
+        encoder.cleanup(tmp_path)
+
+        try:
+            cmd = encoder.build_command(task.info, task.plan, tmp_path)
+        except (ValueError, KeyError) as exc:
+            self._fail(task, i18n.t("error.build_cmd", error=exc),
+                       stage=failure.INTERNAL)
+            return
+
+        def on_progress(frac: float, status: Dict[str, float]) -> None:
+            task.progress = frac
+            task.speed = status.get("speed", 0.0)
+            task.frames = int(status.get("frame", 0))
+            self._notify()
+
+        result = encoder.run_encode(cmd, total_duration=task.info.duration,
+                                    progress_cb=on_progress,
+                                    cancel_evt=self._cancel_evt)
+        task.elapsed = result.elapsed
+        task.speed = result.speed or task.speed
+        task.frames = result.frames or task.frames
+        task.note = "；".join(cmd.notes) if cmd.notes else ""
+
+        if result.cancelled or self._cancel_evt.is_set():
+            encoder.cleanup(tmp_path)
+            task.status = Status.CANCELLED
+            return
+
+        if not result.ok:
+            encoder.cleanup(tmp_path)
+            self._fail(task, result.error or i18n.t("error.encode_failed"),
+                       stage=failure.ENCODE, exit_code=result.returncode,
+                       log_text=result.log)
+            return
+
+        # ---- 强制校验 ----
+        verification = verify.verify_output(task.info, task.plan, tmp_path)
+        if not verification.ok:
+            encoder.cleanup(tmp_path)
+            if _only_size_issue(verification):
+                # 技术上没问题，只是没变小 —— 这不是故障，是源本身已经够紧凑，
+                # 换上压过的版本只会平白损失一点画质。按"跳过"处理。
+                self._mark_incompressible(task, task.src_size)
+            else:
+                self._fail(task,
+                           i18n.t("engine.verify_failed",
+                                  detail=verification.summary()),
+                           stage=failure.VERIFY)
+            return
+
+        # ---- 省得太少就别换了 ----
+        # 走到这儿说明产物本身是合格的，只是省下的空间微不足道
+        # （低于 MIN_SAVING_RATIO）。这种情况留原文件更划算。
+        out_size = _file_size(tmp_path)
+        if not _worth_keeping(task.src_size, out_size,
+                              task.plan.rule if task.plan else None):
+            encoder.cleanup(tmp_path)
+            self._mark_incompressible(task, out_size)
+            return
+
+        # ---- VMAF 抽检 ----
+        self._maybe_check_vmaf(task, tmp_path, verification)
+
+        # ---- 通过：改名落地 ----
+        try:
+            if os.path.exists(task.out_path):
+                os.remove(task.out_path)
+            os.replace(tmp_path, task.out_path)
+        except OSError as exc:
+            encoder.cleanup(tmp_path)
+            self._fail(task, i18n.t("error.write_output", error=exc),
+                       stage=failure.WRITE)
+            return
+
+        task.out_size = os.path.getsize(task.out_path)
+        task.out_written = True
+        task.progress = 1.0
+        task.status = Status.DONE
+        if task.note:
+            task.note = task.note + i18n.t("task.verified_suffix")
+        else:
+            task.note = i18n.t("task.verified")
+
+    def _maybe_check_vmaf(self, task: FileTask, dist_path: str,
+                          verification: verify.VerifyResult) -> None:
+        """按抽样频率做 VMAF 校验（0 表示全部校验）。"""
+        rule = task.plan.rule if task.plan else None
+        every = int(rule.vmaf_every) if rule is not None else config.VMAF_SAMPLE_EVERY
+        with self._lock:
+            self._vmaf_counter += 1
+            index = self._vmaf_counter
+        # 每 N 个抽 1 个；第一个总是抽 —— 否则处理不足 N 个的批次
+        # （用户常见的一次几十个）永远拿不到画质数据
+        if every > 0 and index != 1 and index % every != 0:
+            return
+
+        video = task.info.video
+        if video is None:
+            return
+
+        # 只有**降过帧**的输出才需要把参考流也转到同一帧率。
+        # 没降帧时必须传 None —— 否则 `fps=23.976` 这类小数帧率会引入精度漂移
+        # （真实是 24000/1001），两路帧数对不上，VMAF 会崩到 20 分那种离谱值。
+        fps = task.plan.fps.fps if task.plan.fps.changed else None
+
+        start, span = verify.pick_vmaf_window(task.info)
+        score = verify.compute_vmaf(
+            dist_path, task.src_path,
+            width=task.plan.resolution.width,
+            height=task.plan.resolution.height,
+            fps=fps,
+            ref_start=start,
+            duration=span,
+            dist_start=start,
+        )
+        if score is None:
+            return
+
+        # 只作为参考值记录，不当失败条件。
+        # 实测：源本身是 H.264 这类有损编码时，它的压缩伪影和重编码产生的新伪影
+        # 并不相同，VMAF（拿源当参考）会天然低估 —— 把码率加倍（CQ 20，
+        # 体积甚至超过源）分数也只从 81 升到 84。所以低分不代表观感差。
+        task.vmaf = score
+        verification.vmaf = score
+
+    def _mark_incompressible(self, task: FileTask, out_size: int) -> None:
+        """
+        压不动：源本身已经够紧凑，AV1 在这个画质目标下榨不出空间。
+
+        **这不是故障**，所以状态是"跳过"而不是"失败" —— 报告里不该出现
+        一个吓人的红字。落地方式与其它跳过一样，由应用配置的「跳过处理」决定。
+
+        结论会记进缓存（cache.json），下次遇到同一个文件连编码都省掉
+        —— 这类文件往往要十几分钟才能压完，白跑一次很心疼。
+        """
+        from . import report      # 只用它的体积格式化；顶层 import 会成环
+
+        rule = task.plan.rule if task.plan else None
+        need = float(rule.min_saving) if rule is not None else config.MIN_SAVING_RATIO
+        enc = {"av1": "AV1", "hevc": "HEVC"}.get(self.encoder, "AV1")
+
+        src, out = task.src_size, out_size
+        if src and out:
+            delta = src - out
+            if delta <= 0:
+                why = i18n.t("reason.bigger", size=report.human_size(abs(delta)))
+            else:
+                why = i18n.t("reason.low_saving",
+                             pct=f"{delta / src * 100:.1f}",
+                             need=f"{need * 100:.0f}")
+        else:
+            why = i18n.t("reason.no_smaller")
+
+        # 复用跳过流程：把原文件（或重封装成 MP4）放进输出目录
+        self._skip(task)
+        if task.status == Status.SKIPPED:
+            task.note = i18n.t("task.incompressible", enc=enc, why=why)
+            task.stage = ""
+            task.error = ""
+            self._remember_incompressible(task)
+        # _skip 内部失败的话维持它的失败结论（连复制都做不到是真失败）
+
+    def _remember_incompressible(self, task: FileTask) -> None:
+        """把"这个文件压不动"记进缓存，下次直接跳过。"""
+        if self.cache is None or not task.folder:
+            return
+        try:
+            self.cache.mark_incompressible(task.folder, task.filename)
+        except Exception:
+            pass        # 记不进去也不该影响处理流程
+
+    def _place_output(self, src: str, dst: str, writer,
+                      cancel_evt=None) -> Tuple[bool, int, str]:
+        """
+        把产物安全地放到 `dst`：**只有确认能播才给正式文件名**。
+
+        流程：先写到临时名 → 校验是不是一个能正常播放的视频 → 通过才改名。
+
+        为什么必须这样：
+        用户的习惯是把 `vsOutput` 里的成品整批剪切回源目录**覆盖**同名源文件。
+        中断留下的文件是"同名、有体积、但没写 moov 播不了"，
+        这个覆盖动作会把还能用的原片永久毁掉。
+
+        所以判据是"**确认成功**"而不是"操作没报错"：
+        · 写入成功但校验不过 → 删掉临时文件，不留正式名；
+        · 进程被杀/关机 → 只有临时名残留，用户剪切也覆盖不到源文件。
+
+        `writer(tmp)` 负责真正写文件，返回 (是否成功, 字节数, 错误说明)。
+        返回 (是否落地成功, 字节数, 失败原因)。
+        """
+        tmp = encoder.temp_output_path(dst)
+        encoder.cleanup(tmp)
+        try:
+            ok, size, error = writer(tmp)
+            if not ok:
+                encoder.cleanup(tmp)
+                return False, 0, error or i18n.t("error.write_output", error="")
+            if cancel_evt is not None and cancel_evt.is_set():
+                # 已取消：不确认产物，删掉临时文件（取消不是"成功"）
+                encoder.cleanup(tmp)
+                return False, 0, i18n.t("state.cancelled")
+            playable, why = verify.is_playable_video(tmp)
+            if not playable:
+                encoder.cleanup(tmp)
+                return False, 0, i18n.t("verify.not_playable") + f"：{why}"
+            try:
+                if os.path.exists(dst):
+                    os.remove(dst)
+                os.replace(tmp, dst)
+            except OSError as exc:
+                encoder.cleanup(tmp)
+                return False, 0, i18n.t("error.write_output", error=exc)
+            return True, size or os.path.getsize(dst), ""
+        except Exception as exc:      # 写盘这一步不能再抛出去拖垮整批
+            encoder.cleanup(tmp)
+            return False, 0, i18n.t("error.write_output", error=exc)
+
+    def _skip(self, task: FileTask) -> None:
+        """
+        跳过编码的文件按应用配置的「跳过处理」落地。
+
+        skip  = 输出目录不生成文件
+        copy  = 原样复制，保留源扩展名
+        remux = MP4 直接复制；其他容器用 -c copy 重封装为 MP4
+        三条路径都算完成，只有真正写了产物才记 out_written。
+        """
+        rule = getattr(task.plan, "rule", None) if task.plan else None
+        action = (rule.skip_action if rule is not None
+                  else str(config.SKIP_ACTION))
+        src = task.src_path
+
+        if action == "skip":
+            task.out_size = 0
+            task.out_written = False
+            task.status = Status.SKIPPED
+            task.note = i18n.t("task.skip_no_file")
+            task.progress = 1.0
+            return
+
+        os.makedirs(task.out_dir, exist_ok=True)
+
+        if action == "copy":
+            ext = os.path.splitext(src)[1] or ".mp4"
+            dst = os.path.splitext(task.out_path)[0] + ext
+            task.out_path = dst
+            ok, size, error = self._place_output(
+                src, dst,
+                lambda tmp: self._copy_to(src, tmp))
+            if ok:
+                task.out_size = size
+                task.out_written = True
+                task.status = Status.SKIPPED
+                task.note = i18n.t("task.copy_original")
+                task.progress = 1.0
+            else:
+                self._fail(task, error, stage=failure.WRITE)
+            return
+
+        # remux：保持「使用 MP4 复制」的既有行为
+        dst = task.out_path
+        if os.path.splitext(src)[1].lower() == ".mp4":
+            # 已经是 MP4：字节级复制最快
+            ok, size, error = self._place_output(
+                src, dst, lambda tmp: self._copy_to(src, tmp))
+            if ok:
+                task.out_size = size
+                task.out_written = True
+                task.status = Status.SKIPPED
+                task.note = i18n.t("task.thin_copied")
+                task.progress = 1.0
+                return
+            self._fail(task, error, stage=failure.WRITE)
+            return
+
+        # 其他容器：只换容器不重编码，零画质损失
+        ok, size, error = self._place_output(
+            src, dst,
+            lambda tmp: self._remux_to(src, tmp),
+            cancel_evt=self._cancel_evt)
+        if ok:
+            task.out_size = size
+            task.out_written = True
+            task.status = Status.SKIPPED
+            task.note = i18n.t("task.thin_remuxed")
+            task.progress = 1.0
+            return
+
+        if self._cancel_evt.is_set():
+            task.status = Status.CANCELLED
+            return
+
+        # 重封装失败（老编码嵌不进去）→ 原样复制兜底，保证不丢文件。
+        # 同样走 _place_output：确认能播才给正式名。
+        ok, size, error = self._place_output(
+            src, dst, lambda tmp: self._copy_to(src, tmp))
+        if ok:
+            task.out_size = size
+            task.out_written = True
+            task.status = Status.SKIPPED
+            task.note = i18n.t("task.thin_remux_failed")
+            task.progress = 1.0
+        else:
+            self._fail(task, error, stage=failure.WRITE)
+
+    # ---- 写盘的三种方式（统一给 _place_output 用） ----
+
+    @staticmethod
+    def _copy_to(src: str, tmp: str) -> Tuple[bool, int, str]:
+        """字节级复制到临时路径。"""
+        result = encoder.copy_file(src, tmp)
+        if result.ok:
+            return True, result.size, ""
+        return False, 0, result.error or ""
+
+    def _remux_to(self, src: str, tmp: str) -> Tuple[bool, int, str]:
+        """只换容器（-c copy）到临时路径。"""
+        result = encoder.remux_to_mp4(src, tmp, cancel_evt=self._cancel_evt)
+        if result.ok:
+            return True, os.path.getsize(tmp) if os.path.exists(tmp) else 0, ""
+        return False, 0, result.error or ""
+
+    def _fail(self, task: FileTask, reason: str,
+              stage: str = "", exit_code: Optional[int] = None,
+              log_text: str = "") -> None:
+        """
+        失败处理：**不产出任何文件**，只记录失败原因。
+
+        为什么不再复制原文件（2026-11-27 用户定的）：
+        以前失败会把原文件复制进输出目录并给它正式文件名，理由是
+        "用户整批替换回去时不会少片子"。这个理由不成立 ——
+        用户剪切回去覆盖的是**源目录**，而 VidSlim 从不动源文件，
+        源片本来就在那儿，不会少。反而复制出来的那份会被误当成压缩成果，
+        一旦源文件本身是坏的，就真的把好文件覆盖了。
+
+        现在的规则只有一条：**只有确认成功才有正式文件名**。
+        失败只留两样：界面/报告里的原因，和 logs\\failures 里的详情。
+
+        stage 决定两件事：报告里怎么写（中文阶段名），以及要不要自动重试
+        （见 failure.retryable —— 探测、校验这类确定性失败重试没意义）。
+        """
+        stage = stage or failure.INTERNAL
+        task.status = Status.FAILED
+        task.stage = stage
+        task.exit_code = exit_code
+        task.error = failure.summarize(stage, reason, exit_code, log_text)
+        task.detail = failure.save_detail(
+            task.src_path, stage, reason, exit_code=exit_code,
+            log_text=log_text, src_size=task.src_size, out_path=task.out_path,
+            attempt=task.retries + 1)
+
+        # 清掉可能残留的半成品：本次早先也许已经写过临时文件
+        task.out_written = False
+        task.out_size = 0
+        if task.out_path:
+            try:
+                encoder.cleanup(encoder.temp_output_path(task.out_path))
+            except Exception:
+                pass
+        task.note = i18n.t("task.fail_plain", reason=reason)
+
+    # ==================================================================
+    # 清理与统计
+    # ==================================================================
+
+    def cleanup_temp_files(self) -> int:
+        """
+        清掉上次中断留下的临时文件：
+          1. 输出目录里被中断的编码产物（.vidslim_tmp_*）—— 占空间且放不了
+          2. 工具目录里被强杀时残留的写文件临时件（.vidslim_*.tmp）
+        """
+        removed = 0
+
+        # 1. 输出目录里的不完整产物
+        for job in self.jobs:
+            out_dir = job.out_dir
+            if not os.path.isdir(out_dir):
+                continue
+            try:
+                for name in os.listdir(out_dir):
+                    if name.startswith(encoder.TEMP_PREFIX):
+                        try:
+                            os.remove(os.path.join(out_dir, name))
+                            removed += 1
+                        except OSError:
+                            pass
+            except OSError:
+                pass
+
+        # 2. 工具目录里的写文件残骸
+        try:
+            for name in os.listdir(config.APP_DIR):
+                if name.startswith(".vidslim_") and name.endswith(".tmp"):
+                    try:
+                        os.remove(os.path.join(config.APP_DIR, name))
+                        removed += 1
+                    except OSError:
+                        pass
+        except OSError:
+            pass
+
+        return removed
+
+    def output_need(self, job: FolderJob) -> int:
+        """
+        这个路径本次会往 vsOutput 写多少字节。
+
+        「跳过处理」决定跳过的文件占不占空间：skip 不写；copy / remux 写一份
+        约等于源体积的文件。已完成的任务用真实产物体积，最准。
+        """
+        total = 0
+        for task in job.tasks:
+            if task.status in (Status.DONE, Status.SKIPPED):
+                total += max(0, int(task.out_size or 0))
+                continue
+            if not task.plan:
+                continue
+            if task.plan.will_encode:
+                total += int(task.plan.skip.estimated_size
+                             or (task.info.size if task.info else 0))
+                continue
+            rule = getattr(task.plan, "rule", None) or job.rule
+            action = (rule.skip_action if rule is not None
+                      else str(config.SKIP_ACTION))
+            if action != "skip":
+                total += int(task.src_size
+                             or (task.info.size if task.info else 0))
+        return total
+
+    def check_disk_space(self, paths: Optional[Iterable[str]] = None) -> List[str]:
+        """
+        开工前检查磁盘空间，不够就说明要多少。返回警告列表。
+
+        只统计本批次（勾选的路径）；输出占用按当前「跳过处理」估算。
+        """
+        batch = set(paths) if paths is not None else None
+        warnings: List[str] = []
+        for job in self.jobs:
+            if batch is not None and job.path not in batch:
+                continue
+            need = self.output_need(job)
+            if need <= 0:
+                continue
+            anchor = job.path if os.path.isdir(job.path) else os.path.dirname(job.path)
+            try:
+                free = shutil.disk_usage(anchor).free
+            except OSError:
+                continue
+            # 留 20% 余量
+            if free < need * 1.2:
+                warnings.append(i18n.t("disk.low_space",
+                                       path=job.path, need=_gb(need),
+                                       free=_gb(free)))
+        return warnings
+
+    # ==================================================================
+    # 汇总（界面用）
+    # ==================================================================
+
+    def snapshot(self) -> Dict:
+        """线程安全地取一份状态快照给界面渲染。"""
+        with self._lock:
+            jobs = list(self.jobs)
+            running = self._running
+            paused = self._pause_evt.is_set()
+
+            totals = {
+                "files": sum(j.total_files for j in jobs),
+                "encode": sum(j.encode_count for j in jobs),
+                "skip": sum(j.skip_count for j in jobs),
+                "duration": sum(j.total_duration for j in jobs),
+                "size": sum(j.total_size for j in jobs),
+                "estimated": sum(self.output_need(j) for j in jobs),
+                "estimated_seconds": sum(j.estimated_seconds for j in jobs),
+            }
+
+            all_tasks = [t for j in jobs for t in j.tasks]
+            done = sum(1 for t in all_tasks
+                       if t.status in (Status.DONE, Status.SKIPPED))
+            failed = sum(1 for t in all_tasks if t.status == Status.FAILED)
+            active = [t for t in all_tasks if t.status == Status.ENCODING]
+
+            current = active[0] if active else None
+
+            elapsed = self.elapsed_seconds()
+            total_count = len(all_tasks)
+            progress = (done + failed) / total_count if total_count else 0.0
+
+            # 剩余时间：按已完成任务的实际速度滚动修正
+            eta = self._estimate_remaining(all_tasks, elapsed, done + failed)
+
+            return {
+                "running": running,
+                "paused": paused,
+                "cancelled": self._cancel_evt.is_set(),
+                "jobs": [self._job_snapshot(j) for j in jobs],
+                "totals": totals,
+                "done": done,
+                "failed": failed,
+                "total": total_count,
+                "progress": progress,
+                "elapsed": elapsed,
+                "eta": eta,
+                # 已省：按**当前列表里的任务**算，不用全局累加器。
+                # 累加器在用户把路径删掉之后仍然留着数，界面就会出现
+                # "列表空的、却写着已省 2.21GB"这种对不上的显示。
+                "saved": sum(t.saved_bytes for t in all_tasks),
+                "current_file": current.filename if current else "",
+                "current_path": current.src_path if current else "",
+                "current_progress": current.progress if current else 0.0,
+                "current_speed": current.speed if current else 0.0,
+                "active_count": len(active),
+                # 本批次平均压缩速度：只用**真正编过码**的任务，
+                # 跳过的文件不产生帧，混进来会把平均值拉低。
+                "avg_speed": self._avg_speed(all_tasks),
+            }
+
+    @staticmethod
+    def _avg_speed(tasks: List[FileTask]) -> float:
+        """
+        本批次的平均「倍速」= 总片长 ÷ 总耗时。
+
+        取平均而不是取当前那个，是为了不随任务轮换跳变；分母是实际耗时，
+        暂停的空转不计入。只统计真正编过码的任务 —— 跳过的文件不花时间，
+        混进来会让倍速虚高。样本不足返回 0，界面显示 "-"。
+        """
+        seconds = 0.0
+        duration = 0.0
+        for task in tasks:
+            if task.status != Status.DONE or task.elapsed <= 0:
+                continue
+            seconds += task.elapsed
+            duration += task.duration
+        if seconds <= 0 or duration <= 0:
+            return 0.0
+        return round(duration / seconds, 2)
+
+    def _estimate_remaining(self, tasks: List[FileTask], elapsed: float,
+                            finished: int) -> float:
+        """估算剩余秒数：优先用实测速度，否则用采样速度。"""
+        remaining = [t for t in tasks if t.status == Status.PENDING]
+        if not remaining:
+            return 0.0
+
+        # 实测：已完成任务的平均耗时 → 推算
+        if finished >= 2 and elapsed > 0:
+            per_task = elapsed / finished
+            # 未完成的任务里有一部分是"复制"（快），不能一概而论
+            encode_remaining = sum(1 for t in remaining if t.will_encode)
+            quick_remaining = len(remaining) - encode_remaining
+            quick_share = per_task * 0.15
+            return encode_remaining * per_task + quick_remaining * quick_share
+
+        # 回退：按采样速度累加
+        total = 0.0
+        for task in remaining:
+            if not (task.will_encode and task.info and task.info.video):
+                total += 3.0
+                continue
+            speed = getattr(task, "sample_speed", 0.0)
+            if speed > 0:
+                total += sampler.estimate_seconds(
+                    task.info.total_frames, speed, task.info.video.fps)
+            else:
+                total += 60.0
+        return total
+
+    def _job_snapshot(self, job: FolderJob) -> Dict:
+        return {
+            "path": job.path,
+            "status": job.status,
+            # 这个路径下**正在编码**的文件数（界面据此判断"正在处理"）。
+            # 不能用 job.status：它只在 ready/done 之间跳，没有 running。
+            "active": sum(1 for t in job.tasks if t.status == Status.ENCODING),
+            "error": job.error,
+            "files": job.total_files,
+            "encode": job.encode_count,
+            "skip": job.skip_count,
+            "duration": job.total_duration,
+            "size": job.total_size,
+            "estimated": job.estimated_size,
+            "processed": job.processed,
+            "scan_stage": job.scan_stage,
+            "scan_done": job.scan_done,
+            "scan_total": job.scan_total,
+            "scan_current": job.scan_current,
+            "coarse_count": job.coarse_count,
+            "sample_count": job.sample_count,
+            "out_dir": job.out_dir,
+            "has_subdirs": job.has_subdirs,
+            "subdir_names": list(job.subdir_names),
+            "has_output": job.has_output,
+            "reused": job.reused_count,
+            "temp_removed": job.temp_removed,
+            "resume_hint": job.resume_hint,
+        }
+
+    # ==================================================================
+
+    def _set_step(self, text: str) -> None:
+        """
+        记下"当前这一步"给心跳（比 stage 细）。
+
+        崩溃取证时 stage 只能说"在扫描"，而 step 能说"采样第 7/15 个"。
+        上一次崩溃（c0000409 堆损坏）只能定位到"刚开始扫描"，
+        就是因为缺了这一层。多路径并发时以最后一个为准，够用。
+        """
+        try:
+            logger.set_context(step=text)
+        except Exception:
+            pass
+
+    def _notify(self) -> None:
+        if self.on_change:
+            try:
+                self.on_change()
+            except Exception:
+                pass
+
+    def load_saved_folders(self) -> List[str]:
+        """恢复上次的路径列表。"""
+        return list(self.state.folders)
+
+    def migrate_old_folders(self) -> int:
+        """
+        把老版本的路径列表搬进草稿区。返回搬了几条。
+
+        老版本的路径列表是"加了就在里面"，没有草稿与队列之分。
+        队列化之后全部落到草稿区 —— 用户重新选规则、重新加入，
+        不会丢东西。已经在草稿或队列里的跳过，不会重复。
+        """
+        moved = 0
+        for path in self.state.folders:
+            if not os.path.isdir(path):
+                continue
+            if self.job_store.get_draft(path) or self.job_store.has_task_for(path):
+                continue
+            if not any(j.path == path for j in self.jobs):
+                self.add_folder(path, scan=False)
+            if self.job_store.add_draft(path) is not None:
+                moved += 1
+        if moved:
+            self.job_store.save()
+            # 搬完之后 state.folders 不再承担"路径列表"的职责，
+            # 但留着也无害：老 GUI 还在读它
+        return moved
+
+    def reload_after_clear(self) -> None:
+        """
+        清掉缓存 / 进度之后，把内存里的旧数据一起丢掉。
+
+        盘上的文件虽然删了，线程里还攥着一份 `SampleCache` / `TaskState`，
+        下一次 save() 会把它们原样写回盘 —— 那样清理等于没做。这里换成
+        空对象，并让所有路径回到"未扫描"，下次开始前会重新探测与采样。
+        """
+        self.cache = cache_mod.SampleCache(self.cache.path)
+        folders = list(self.jobs)
+        self.state = cache_mod.TaskState(self.state.path)
+        if not folders:
+            return
+        rule = self.rules.active()
+        with self._lock:
+            for job in folders:
+                job.tasks = []
+                job.status = "new"
+                job.error = ""
+                job.scan_stage = ""
+                job.scan_done = 0
+                job.scan_total = 0
+                job.coarse_count = 0
+                job.sample_count = 0
+                job.processed = 0
+                job.reused_count = 0
+                job.temp_removed = 0
+        self._reset_for_rescan(rule)
+        if self.jobs:
+            self.enqueue_scan(list(self.jobs))
+        self._notify()
+
+
+def _gb(size: int) -> str:
+    if size >= 1024 ** 3:
+        return f"{size / 1024 ** 3:.2f} GB"
+    return f"{size / 1024 ** 2:.0f} MB"
