@@ -5,6 +5,11 @@
   <defs>
     <!-- 品牌图标：按 vidslim.ico 重绘（蓝色圆角底 + 白色胶片 + 两侧锯齿 + 片窗内 V）。
          用 SVG 而不是贴 PNG：任意尺寸都清晰，且能跟随深色背景。 -->
+    <!-- 侧边栏 Logo：和 exe 图标同一套设计（V + 两条下沉弧线 + 底横杠）。
+         坐标按 _dev/vidslim.ico 的 64px 档逐行量出来，换算成 64 网格：
+           V 顶 y=15、尖端 y=36，横向 20~44.5，笔画粗 6
+           弧线1 y35~43，弧线2 y45~49，横杠 y53~56
+         弧线用 path 的二次贝塞尔，端点翘、中间平，和 ico 里一致。 -->
     <symbol id="brand" viewBox="0 0 64 64">
       <defs>
         <linearGradient id="brandBg" x1="0" y1="0" x2="0.65" y2="1">
@@ -12,10 +17,16 @@
         </linearGradient>
       </defs>
       <rect width="64" height="64" rx="15" fill="url(#brandBg)"/>
-      <!-- 只留字母 V：小尺寸下最容易辨认，也不会有"震动手机"那种误读 -->
-      <path d="M18.5 19.5 32 47l13.5-27.5"
-            fill="none" stroke="#fff" stroke-width="7"
-            stroke-linecap="round" stroke-linejoin="round"/>
+      <!-- V：外三角填实、内三角挖空，这样顶端是平的、尖端是实的 -->
+      <path d="M20 15 H26.2 L32 34.6 L37.8 15 H44 V18.4 L35.4 36 H28.6 L20 18.4 Z"
+            fill="#fff"/>
+      <!-- 两条下沉弧线：端点高、中间低 -->
+      <path d="M15.4 35.6 Q32 46.2 48.6 35.6" fill="none" stroke="#fff"
+            stroke-width="3.4" stroke-linecap="round"/>
+      <path d="M16.4 45.2 Q32 54 47.6 45.2" fill="none" stroke="#fff"
+            stroke-width="3.2" stroke-linecap="round"/>
+      <!-- 底横杠 -->
+      <rect x="14.6" y="53" width="34.8" height="3.4" fill="#fff"/>
     </symbol>
     <!-- 压缩任务：上下向内的箭头（把东西压小） -->
     <!-- 任务队列：四块实心竖条，直角、底边对齐；最左侧一条高，右侧三条同高。
