@@ -141,8 +141,9 @@
        pywebview 的 pywebview-drag-region 按下时会先"归位"再跟手，
        拖起来会先跳一下，所以不用它。 -->
   <div class="titlebar" id="titlebar">
-    <svg class="tb-ico"><use href="#brand"/></svg>
-    <span class="tb-name">VidSlim</span>
+    <!-- 左侧不放图标和名称：正下方紧跟着侧边栏的 Logo + 软件名，
+         同一屏出现两次是重复的（用户 2026-12-05 要求去掉）。
+         这里只保留拖拽区和右侧窗口按钮。 -->
     <div class="tb-spacer"></div>
     <div class="win-btns">
       <button title="最小化" onclick="VSACT.winMinimize()">—</button>

@@ -51,8 +51,8 @@ body{
      移动算位移。pywebview 的 drag-region 会先归位再跟手，拖起来跳一下 */
   user-select:none;
 }
-.titlebar .tb-ico{width:15px;height:15px;flex:none;display:block}
-.titlebar .tb-name{font-size:12px;font-weight:600;color:var(--text-2)}
+/* 标题栏左侧不再放图标和名称（图标在侧边栏顶部已有），
+   这两条规则随之一并删掉 */
 /* ===== 统一图标：线性描边，尺寸靠 font-size 无关的显式宽高控制 ===== */
 .i{
   width:18px;height:18px;flex:none;

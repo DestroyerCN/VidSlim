@@ -67,32 +67,31 @@ BUILD_ROOT = Path(os.environ.get("VIDSLIM_BUILD_DIR")
                   or (Path(tempfile.gettempdir()) / "VidSlim_build"))
 ICON = DEV / "vidslim.ico"
 
-# 图标来源有两种：
-#   ① 用 _dev/make_icon.py 画（默认）
-#   ② 外部给的设计图，手工放成 _dev/vidslim.ico，并在旁边放
-#      _dev/vidslim.ico.fixed 标记文件
-# 有标记文件时**一律不重新生成** —— 2026-12-05 用户提供了成品 ico，
-# 和脚本画的完全是两版（80% 像素不同），被脚本覆盖就找不回来了。
-ICON_SRC = DEV / "make_icon.py"
+# 图标只有唯一来源：_dev/vidslim.ico（用户 2026-12-05 提供的成品）。
+# 早先由 _dev/make_icon.py 画，后来成品和脚本画的不是同一版，
+# 用户要求只用成品，脚本已删除。
+# 这里**不再自动生成**：ico 缺失就直接报错，不做静默兜底 ——
+# 静默生成一个不一样的图标，比打包失败更难发现。
 ICON_FIXED = DEV / "vidslim.ico.fixed"
 
 
-def make_icon() -> None:
-    """调 _dev/make_icon.py 画图标（多尺寸 ico，不依赖外部素材）。"""
-    sys.path.insert(0, str(DEV))
-    import importlib
-    mod = importlib.import_module("make_icon")
-    importlib.reload(mod)
-    mod.write_ico(mod.PALETTES[mod.DEFAULT_PALETTE])
-
-
-def icon_is_stale() -> bool:
+def check_icon() -> None:
+    """确认 ico 在位且七档尺寸齐全。"""
     if not ICON.exists():
-        return True
-    # 有 fixed 标记 = 这是外部指定的成品，脚本不许动它
-    if ICON_FIXED.exists():
-        return False
-    return ICON_SRC.exists() and ICON_SRC.stat().st_mtime > ICON.stat().st_mtime
+        raise SystemExit(
+            "缺图标：%s\n"
+            "这个文件由用户提供，不在仓库自动生成。请补上再打包。" % ICON)
+    try:
+        from PIL import Image
+        with Image.open(ICON) as im:
+            got = sorted(w for w, _ in im.info.get("sizes", []))
+        want = [16, 24, 32, 48, 64, 128, 256]
+        missing = [s for s in want if s not in got]
+        if missing:
+            print("  警告：ico 缺这些尺寸 %s（Windows 会用别的档位缩放显示）"
+                  % missing)
+    except Exception as exc:
+        print("  警告：读不出 ico 尺寸：%s" % exc)
 
 
 def patch_subsystem(exe_path: Path) -> bool:
@@ -304,8 +303,7 @@ def _flatten_webview_dlls(exe_dir: Path) -> bool:
 
 
 def build(console: bool = False, onefile: bool = False) -> int:
-    if icon_is_stale():
-        make_icon()
+    check_icon()
 
     dist = BUILD_ROOT / "dist"
     work = BUILD_ROOT / "build"
