@@ -86,7 +86,7 @@ body{
   display:flex;align-items:center;gap:11px;
   padding:2px 10px 18px;height:86px;flex:none;
 }
-.side-brand .brand-ico{width:40px;height:40px;flex:none;object-fit:contain}
+.side-brand .brand-ico{width:45px;height:45px;flex:none;object-fit:contain}
 .side-brand .brand-text{display:flex;flex-direction:column;gap:1px;min-width:0;flex:1}
 .side-brand .name,
 .side-brand .tag,
