@@ -340,9 +340,9 @@ def build(console: bool = False, onefile: bool = False) -> int:
         "--exclude-module", "scipy",
         "--exclude-module", "pandas",
         "--exclude-module", "PIL.ImageQt",
-        # tkinter 版已停维护（见 待办清单 R1），不再打进包里。
-        # 省掉 Tcl/Tk 那一整套：145 个 .msg 多语言消息、82 个 .enc 编码表、
-        # 69 个 .tcl 脚本，以及 _tkinter.pyd。
+        # tkinter 版已于 2026-12-05 整体删除（源码、测试、入口一并清掉），
+        # 这里继续排除是为了不把 Tcl/Tk 打进来 —— 省掉 145 个 .msg 多语言
+        # 消息、82 个 .enc 编码表、69 个 .tcl 脚本，以及 _tkinter.pyd。
         "--exclude-module", "tkinter",
         "--exclude-module", "_tkinter",
         "--exclude-module", "turtle",

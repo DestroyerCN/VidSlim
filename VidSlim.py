@@ -21,31 +21,14 @@ if _HERE not in sys.path:
 
 
 def _run_gui() -> int:
+    """图形界面入口。
+
+    只有一个界面：vidslim/web_app.py（pywebview + WebView2），
+    界面本身写在 vidslim/web/ 下。
+
+    tkinter 版本已于 2026-12-05 完全移除（源码、测试、兼容入口一并删除）。
+    早先的 `VIDSLIM_UI=legacy` 环境变量也随之失效，不再有任何效果。
     """
-    图形界面入口。
-
-    只有一个界面，就是 VidSlim 本体（pywebview + WebView2）。
-
-    环境变量 `VIDSLIM_UI` 仍可设置，但唯一作用是**从源码运行时**叫出旧的
-    tkinter 界面做对照；打包版不带 tkinter，设了也不会生效。
-
-        $env:VIDSLIM_UI = "legacy"    # 仅源码运行、且仅用于对照
-
-    tkinter 版自 2026-11-29 起停止维护：不打包、不测试、不修 bug。
-    代码留着是为了删之前还能对照查问题，删掉之前它不参与发布。
-    """
-    ui = (os.environ.get("VIDSLIM_UI") or "").strip().lower()
-    if ui in ("legacy", "tk", "tkinter"):
-        try:
-            from vidslim.gui import main as legacy_main
-        except ImportError:
-            # 打包版已经把 tkinter 排除了，这里必定失败 —— 明确告诉用户，
-            # 不要静默回退成另一个界面，那样会让人以为设置生效了。
-            from vidslim import logger
-            logger.warn("tkinter 版未包含在发布版本中，改为启动 VidSlim")
-        else:
-            return legacy_main()
-
     from vidslim.web_app import main as app_main
     return app_main()
 

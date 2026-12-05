@@ -239,13 +239,20 @@ class AutoShutdown:
         self._do_shutdown()
 
     def _refresh_hint(self) -> None:
-        """倒计时写在进度行上：那是常驻的，不会被 5 秒规则收走。"""
+        """倒计时提示交给界面自己画。
+
+        原来这里有段 `from .gui import FG_WARN` 直接改 tkinter 控件的
+        text/fg —— tkinter 版删掉后那行会 ImportError。
+        现在改成调界面提供的钩子（若有），不存在的界面直接跳过。
+        """
         text = self.tick_text()
         if not text:
             return
+        hook = getattr(self._app, "show_autoshutdown_hint", None)
+        if hook is None:
+            return
         try:
-            from .gui import FG_WARN      # 延迟导入：gui 反过来要 import 本模块
-            self._app.lbl_progress.configure(text=text, fg=FG_WARN)
+            hook(text)
         except Exception:
             pass
 
