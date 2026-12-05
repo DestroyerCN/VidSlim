@@ -38,17 +38,17 @@ PLATE_R = 54                        # 圆角
 # 用两条粗线拼而不是套字体 —— 字体里的大写 V 比例各不相同，
 # 对不上原图这个"开口大、笔画粗、平顶"的形态。
 V_TOP_Y = 52.0
-V_BOT_Y = 132.0
-V_LEFT = 68.0
-V_RIGHT = 188.0
-V_STROKE = 25.5                     # 笔画**水平**宽度（原图实测 100px / 3.906）
+V_BOT_Y = 145.0
+V_LEFT = 74.0
+V_RIGHT = 182.0
+V_STROKE = 26.5                     # 笔画**水平**宽度（原图实测 100px / 3.906）
 V_APEX = 128.0                      # V 尖端的 x
 
 # 两条弧线：上弧从 y133 起、下垂 30；下弧从 y172 起、下垂 20。
-ARC1_Y = 133.0
-ARC1_DROP = 26.5
-ARC2_Y = 172.0
-ARC2_DROP = 18.0
+ARC1_Y = 143.0
+ARC1_DROP = 21.0
+ARC2_Y = 177.0
+ARC2_DROP = 16.5
 ARC_X0, ARC_X1 = 53.0, 203.0
 ARC_STROKE = 15.4
 
@@ -117,7 +117,7 @@ def _draw_v(d: ImageDraw.ImageDraw, k: float, top: float, bot: float,
         (_px(V_RIGHT - stroke, k), _px(top, k)),
         # 内三角的顶点高度决定尖端厚度：越高越厚。
         # stroke / 0.92 是让尖端在缩图后仍显得实心（薄了会被 LANCZOS 削掉）。
-        (_px(V_APEX, k), _px(bot - stroke * 1.15, k)),
+        (_px(V_APEX, k), _px(bot - stroke * 1.02, k)),
     ]
     d.polygon(outer, fill=255)
     d.polygon(inner, fill=0)
@@ -131,13 +131,16 @@ def _draw_arc(d: ImageDraw.ImageDraw, k: float, y0: float, drop: float,
     所以用抛物线采样成折线 + round joint 连起来。
     两端在 y0，中间下垂 drop。
     """
+    import math
     n = 48
     pts = []
     for i in range(n + 1):
         t = i / n
         x = ARC_X0 + (ARC_X1 - ARC_X0) * t
-        # 抛物线：t=0/1 在两端，t=0.5 在最下方
-        y = y0 + drop * (4 * t * (1 - t))
+        # 曲线用 sin：圆顺的单弧，视觉上最接近原图。
+        # 试过 sin^1.4（按单点采样拟合"两端慢起步"），中段被压得太平，
+        # 整条弧看着像 W，反而更不像 —— 单点拟合不可靠，要看整体。
+        y = y0 + drop * math.sin(math.pi * t)
         pts.append((_px(x, k), _px(y, k)))
     w = max(1, int(round(_px(stroke, k))))
     d.line(pts, fill=255, width=w, joint="curve")
