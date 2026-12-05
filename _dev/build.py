@@ -67,10 +67,14 @@ BUILD_ROOT = Path(os.environ.get("VIDSLIM_BUILD_DIR")
                   or (Path(tempfile.gettempdir()) / "VidSlim_build"))
 ICON = DEV / "vidslim.ico"
 
-# 图标由 _dev/make_icon.py 生成（胶片 + 两侧锯齿）。这里只负责在
-# "图标不存在" 或 "生成脚本比图标新" 时重新画一次 —— 改设计只需要动
-# make_icon.py，打包会自动跟上，不会再把旧图标打进去。
+# 图标来源有两种：
+#   ① 用 _dev/make_icon.py 画（默认）
+#   ② 外部给的设计图，手工放成 _dev/vidslim.ico，并在旁边放
+#      _dev/vidslim.ico.fixed 标记文件
+# 有标记文件时**一律不重新生成** —— 2026-12-05 用户提供了成品 ico，
+# 和脚本画的完全是两版（80% 像素不同），被脚本覆盖就找不回来了。
 ICON_SRC = DEV / "make_icon.py"
+ICON_FIXED = DEV / "vidslim.ico.fixed"
 
 
 def make_icon() -> None:
@@ -85,6 +89,9 @@ def make_icon() -> None:
 def icon_is_stale() -> bool:
     if not ICON.exists():
         return True
+    # 有 fixed 标记 = 这是外部指定的成品，脚本不许动它
+    if ICON_FIXED.exists():
+        return False
     return ICON_SRC.exists() and ICON_SRC.stat().st_mtime > ICON.stat().st_mtime
 
 
