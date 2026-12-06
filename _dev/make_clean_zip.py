@@ -13,7 +13,7 @@ r"""
     VidSlim.exe      主程序
     _internal\       运行时
     bin\             ffmpeg.exe + ffprobe.exe
-    使用说明.txt      给终端用户看的说明
+    USER_GUIDE.md    给终端用户看的说明
 
 **不装**：cache.json / state.json / logs\ / _dev\ / vidslim\ 源码 / testvideo\。
 这些全是运行时才会重新生成的，朋友第一次打开会自己建。
@@ -44,7 +44,7 @@ PARTS = [
     ("WebBrowserInterop.x86.dll", False),
     ("runtimes", True),           # 里面是 WebView2Loader.dll
     ("bin", True),
-    ("使用说明.txt", False),      # 建议带：朋友得知道怎么用、输出到哪
+    ("USER_GUIDE.md", False),     # 建议带：朋友得知道怎么用、输出到哪
 ]
 
 

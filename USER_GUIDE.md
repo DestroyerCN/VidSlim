@@ -1,0 +1,224 @@
+# VidSlim
+
+把文件夹里的视频批量压小，画质损失小，操作只有几步。
+Compress every video in a folder in a few steps, with minimal quality loss.
+
+## 功能介绍 | Features
+
+- **批量压缩**：一次处理整个文件夹的视频，自动排进任务队列依次执行。
+- **Batch compression**：Process a whole folder in one run; videos are queued automatically.
+
+- **画质优先**：以 VMAF 为基准标定画质档位，压小体积的同时保持观感。
+- **Quality first**：Quality tiers are calibrated against VMAF, so file size drops without visible loss.
+
+- **先估算再压**：扫描后给出可压缩数量、预计压后体积与耗时，再决定是否开始。
+- **Estimate before encoding**：Scanning reports how many files will be compressed, the estimated output size and time, before anything starts.
+
+- **源文件只读**：程序不会删除、改名或覆盖源文件，成果一律写在 `vsOutput` 子目录。
+- **Sources stay untouched**：Nothing in the source folder is deleted, renamed or overwritten; output goes to a `vsOutput` subfolder.
+
+- **成品校验**：文件只有在确认能正常播放后才获得正式文件名，中断留下的残片不会冒充成品。
+- **Verified output**：A file gets its final name only after it is confirmed playable; interrupted writes never masquerade as finished files.
+
+- **处理报告**：逐个文件记录原始大小、压缩后体积、耗时与失败原因。
+- **Reports**：Per-file record of original size, compressed size, elapsed time and failure reason.
+
+- **完成后关机**：可勾选，全部任务完成后倒计时关机，期间可取消。
+- **Auto shutdown**：Optional; after all tasks finish, the computer shuts down after a countdown that can be cancelled.
+
+- **四种界面语言**：简体中文、繁體中文、English、日本語。
+- **Four interface languages**：Simplified Chinese, Traditional Chinese, English, Japanese.
+
+## 系统要求 | System Requirements
+
+- **操作系统**：Windows 10 / 11 64 位。
+- **Operating System**：Windows 10 / 11, 64-bit.
+
+- **显卡**：NVIDIA，RTX 20 系及以上。
+  RTX 40/50 系可使用 AV1 编码，RTX 20/30 系使用 HEVC 编码。
+  GTX 10 系及更早型号、AMD 显卡、Intel 核显均不支持。
+  本程序没有软件编码兜底，显卡不符合要求时无法压缩。
+- **GPU**：NVIDIA RTX 20 series or newer.
+  RTX 40/50 series can use AV1, RTX 20/30 series use HEVC.
+  GTX 10 series and older, AMD GPUs and Intel integrated graphics are not supported.
+  There is no software fallback; without a supported GPU the program cannot compress.
+
+- **最低配置**：8 GB 内存，建议预留源文件夹 1/3 大小的磁盘空间用于输出。
+- **Minimum**：8 GB RAM; reserve disk space equal to roughly one third of the source folder for output.
+
+- **运行时**：WebView2 运行时。Windows 11 自带；Windows 10 若提示缺失，安装 Microsoft Edge WebView2 Runtime。
+- **Runtime**：WebView2 runtime. Bundled with Windows 11; on Windows 10 install Microsoft Edge WebView2 Runtime if prompted.
+
+- **可选依赖**：无。程序目录里的 `bin` 文件夹已包含 ffmpeg，无需另外安装。
+- **Optional dependencies**：None. The bundled `bin` folder already contains ffmpeg.
+
+## 快速上手 | Quick Start
+
+1. **下载对应版本程序 | Download the release**
+   拿到 `VidSlim` 压缩包后解压。整个文件夹可以放在任意位置，不需要安装，不写注册表。
+
+2. **解压 / 安装 | Extract / Install**
+   解压到本地磁盘，例如 `.`。
+   注意保持目录结构不变：`VidSlim.exe`、`_internal`、`bin` 三者必须在同一层。
+
+3. **打开程序 | Launch the application**
+   双击 `VidSlim.exe`。首次启动可能慢几秒，那是安全软件在扫描新程序。
+   关闭窗口后程序驻留托盘，右键托盘图标可退出。
+
+4. **按指引操作 | Follow the guide**
+   侧边栏按「添加路径 → 任务队列 → 处理报告」的顺序使用即可，详见下一节。
+
+## 使用教程 | Usage Guide
+
+界面左侧是侧边栏，共五个页面：**添加路径 / 任务队列 / 压缩规则 / 处理报告 / 应用设置**。
+底部是全局状态栏，显示硬件占用、进度与自动关机开关，切换页面时不消失。
+
+### 一、添加路径
+
+用于选择要处理的文件夹，并指定用哪条压缩规则。
+
+1. 点「添加文件夹」，或把文件夹直接拖进窗口（可一次拖多个）。
+2. 选中一行后，在右侧为该行指定压缩规则。默认使用标有「默认」的那条。
+3. 点「加入队列」。**只有加入队列后才会开始扫描。**
+
+表格各列含义：路径、文件数、体积、状态、操作。
+
+> 说明：本页只是待处理清单，扫描与压缩都在「任务队列」里进行。
+
+### 二、任务队列
+
+主工作区。已加入的路径在这里排队、扫描、执行。
+
+**两个标签页**：`待执行` 与 `已完成`。
+
+**待执行列表**每行显示文件名 / 跳过数 / 预计节省，状态有四种：
+
+| 状态 | 含义 |
+|---|---|
+| 排队中 | 已扫描完成，等待轮到它 |
+| 处理中 | 正在编码，此时该任务锁定，不能移动或移除 |
+| 需重新扫描 | 素材或规则变过，需重新扫描才能给出准确估算 |
+| 已完成 | 结束后移到「已完成」标签页 |
+
+**操作**：上移 / 下移调整顺序，重新扫描，移除。
+开始执行后，正在跑的那条会锁定，其余仍可调整顺序。
+
+**底部状态栏**显示本次的合计：可压缩数、跳过数、时长、当前体积、预计压后体积、预计耗时。
+进度条下方显示总体百分比。
+
+**「完成后关机」开关**在状态栏右侧。勾选后，全部任务完成时弹出倒计时浮窗（25 秒），
+期间可点「取消关机」中止，也可点「立即关机」跳过等待。
+该开关只对本次生效：放进倒计时的那一刻就自动取消勾选，程序下次启动也会复位。
+
+### 三、压缩规则
+
+决定"压成什么样"和"什么情况不压"。一条规则包含以下参数：
+
+| 参数 | 作用 | 说明 |
+|---|---|---|
+| 画质档位 | 决定 CQ 值 | 五档：最高 / 高 / 中 / 低 / 最低，也可自定义 |
+| 清晰度 | 目标短边长度 | 只降不升；源片更小时保持原分辨率（默认 1080） |
+| 帧率 | 目标帧率上限 | 默认 30，超过时减半处理，避免动作顿挫 |
+| 音频 | 编码与码率 | 立体声 192 kbps；单声道源保持单声道、码率 96 kbps |
+| 字幕 | 保留方式 | 转成 `mov_text` 内嵌字幕流，不烧录进画面 |
+| 跳过处理 | 跳过的文件怎么处理 | 不生成 / 原样复制 / 转成 MP4 |
+| 跳过门槛 | 预估省不到多少就别压 | 压之前判断，低于该比例的整数个文件不进队列 |
+| 最小收益 | 压完真省不到就丢弃 | 压之后复核，省不到的产物直接删掉，不留垃圾 |
+
+> 「跳过门槛」与「最小收益」是两个独立的判断：前者避免白跑一遍，
+> 后者防止跑完发现没省下空间。两者都可调，调宽后会有更多文件参与压缩。
+
+规则列表：1 条默认规则（不可删除，可修改、可恢复默认）+ 最多 10 条自定义规则。
+新建的路径默认继承「默认」规则。可新建、复制、改名、删除。
+编辑后点「保存」生效；有未保存修改时切换规则会提示确认。
+
+### 四、处理报告
+
+查看某条路径的逐文件明细。
+
+- 顶部显示 `N 文件 / N 成功 / N 跳过 / N 失败`，以及整批完成时的运行指标。
+- 表格四列：文件名、状态、原始大小、压缩后体积、耗时。
+- 任务尚未跑完时，报告标注"当前进度快照"，完成后需重新查看。
+
+### 五、应用设置
+
+- **语言**：简体中文 / 繁體中文 / English / 日本語，切换后立即生效。
+- **启动**：开机自动启动、启动后最小化到托盘、启动后自动继续未完成任务。
+  （标注"待实现"的项目尚未接入后端，勾选不会生效。）
+- **性能**：并发数，同时影响编码与扫描进程。默认值为推荐值。
+- **外观**：当前仅支持深色主题。
+- **数据清理**：清理采样缓存、任务状态等运行数据。
+
+### 输出文件
+
+成果放在**源文件夹下**的 `vsOutput` 子目录，例如：
+
+```
+D:\视频\2024旅行\          ← 源文件夹（原文件不动）
+├── a.mp4
+├── b.mkv
+└── vsOutput\             ← 输出目录
+    ├── a.mp4
+    └── b.mkv
+```
+
+只处理所选文件夹**这一层**的视频，不递归进入子文件夹。
+
+### 界面语言
+
+四种语言可在「应用设置 → 语言」中切换，立即生效，无需重启。
+程序运行日志保持中文，那是给排查问题用的，不参与界面翻译。
+
+## 常见问题 | FAQ
+
+**问题：双击后没反应，或窗口一闪就没了**
+解答：先看 `logs\session.log` 末尾的报错。最常见的原因是显卡不符合要求
+（非 NVIDIA、或型号早于 RTX 20 系），或 `bin\ffmpeg.exe` 缺失。
+另外检查是否已有实例在托盘里运行 —— 本程序单实例，重复启动只会唤起已有窗口。
+
+**问题：提示「显卡不支持」但我的显卡是新买的**
+解答：程序只认 NVIDIA 的 NVENC 硬件编码器。AMD 显卡与 Intel 核显同样无法使用。
+若确实是 RTX 20 系以上，检查显卡驱动版本是否过旧。
+
+**问题：扫描后显示"跳过"的文件比预期多**
+解答：跳过表示该文件压了也省不下空间（体积节省不足），或画质已经达标。
+两个判据在「压缩规则 → 两道门槛」里，可放宽后再扫描一次。
+
+**问题：压完的文件比原来还大**
+解答：检查「跳过处理」是否设成了"原样复制"或"转成 MP4"，那会把跳过的文件也写一份到输出目录。
+若压后体积确实偏大，可把画质档位调低一档，或提高清晰度的限制。
+
+**问题：`vsOutput` 里出现了奇怪名字的文件**
+解答：那是本次运行中已完成的部分成果，属于正常现象。程序只在确认文件能播放后才给正式文件名，
+带临时后缀的文件可以删除。
+
+**问题：能不能把 `vsOutput` 里的成品直接剪切回去覆盖原片？**
+解答：可以，这正是设计意图。但**务必等这批任务跑完**再操作 —— 跑到一半时，
+尚未处理完的文件还在 `vsOutput` 里没有对应成果。
+
+**问题：勾了「完成后关机」但没关机**
+解答：该开关只在本次运行生效，且要求所有任务都到达终态（完成或失败）。
+中途暂停或取消不会触发。若想在倒计时期间取消，点浮窗上的「取消关机」。
+
+**问题：压缩时还能用电脑吗**
+解答：可以。程序会自动阻止系统休眠，但不影响其它操作。
+若觉得卡顿，在「应用设置 → 性能」里把并发数调低。
+
+**问题：输出目录可以改吗**
+解答：不可以。输出位置固定为源文件夹下的 `vsOutput`，这样成品的归属关系一目了然。
+
+## 反馈 | Feedback
+
+遇到问题请提交 Issue，附上以下信息便于定位：
+
+1. 复现步骤、期望结果、实际结果
+2. `logs\session.log` 文件
+3. 出问题的源文件基本信息（分辨率、码率、编码格式）
+4. 显卡型号与驱动版本
+
+Issue 地址：<https://github.com/DestroyerCN/Vidslim/issues>
+
+---
+
+Copyright © 2026. 保留所有权利。本程序为私有项目，未提供开源许可证。
+Copyright © 2026. All rights reserved. This is a private project without an open-source license.
