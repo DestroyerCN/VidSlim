@@ -60,6 +60,13 @@
      草稿区可以展开（用户要确认里面到底有什么），任务队列不展开。 */
   var expanded = {};
 
+  /* 队列的"删除模式"开关。
+     false（默认）：每行右侧是拖拽抓手，可以调顺序。
+     true        ：同一位置换成删除按钮，**此时不能拖**。
+     两者互斥 —— 一只手不该同时做两件事，而且隔着同一块区域点删除
+     和抓起来太容易误操作。 */
+  var deleteMode = false;
+
   function renderDrafts() {
     var tbody = document.getElementById('draft-tbody');
     var empty = document.getElementById('draft-empty');
@@ -385,6 +392,25 @@
       }
     }
 
+    // 删除模式开关：开了右侧变删除按钮，关着是拖拽抓手。
+    // 状态放在闭包里，不进后端 —— 纯视觉开关，刷新页面回到拖拽态。
+    var delBtn = document.getElementById('btn-del-mode');
+    if (delBtn) {
+      delBtn.classList.toggle('on', deleteMode);
+      delBtn.title = deleteMode
+        ? t('web.queue.del_mode_off') : t('web.queue.del_mode_on');
+      if (!delBtn.dataset.bound) {
+        delBtn.dataset.bound = '1';
+        delBtn.addEventListener('click', function () {
+          deleteMode = !deleteMode;
+          renderTasks();
+        });
+      }
+    }
+    // 删除模式下整块加类：抓手不响应、光标改正常
+    var grid = document.getElementById('queue-grid');
+    if (grid) grid.classList.toggle('del-mode', deleteMode);
+
     // 右键菜单
     if (tbody) {
       tbody.querySelectorAll('.queue-row').forEach(function (tr) {
@@ -448,33 +474,38 @@
         (isRunning ? ' disabled' : '') + '>';
     }
 
-    // ---- 抓手 ----
-    // 默认是拖拽抓手；点了「删除任务」才换成移除按钮（用户要求）。
-    // 不可排序的行不给抓手，避免"抓了没反应"。
-    var grip = sortable
-      ? '<span class="grip" data-grip title="' + esc(t('web.queue.drag_hint')) +
+    // ---- 抓手 / 删除 ----
+    // 同一块位置：删除模式下是删除按钮，否则是拖拽抓手。
+    // 不可排序的行（跑中/已完成/需重扫）不给手指，避免"抓了没反应"。
+    var grip;
+    if (sortable) {
+      grip = '<span class="grip" data-grip title="' + esc(t('web.queue.drag_hint')) +
         '"><svg viewBox="0 0 8 14" aria-hidden="true">' +
         '<circle cx="2" cy="2.5" r="1.1"/><circle cx="6" cy="2.5" r="1.1"/>' +
         '<circle cx="2" cy="7" r="1.1"/><circle cx="6" cy="7" r="1.1"/>' +
         '<circle cx="2" cy="11.5" r="1.1"/><circle cx="6" cy="11.5" r="1.1"/>' +
-        '</svg></span>'
-      : '<span class="grip disabled"></span>';
+        '</svg></span>';
+    } else {
+      grip = '<span class="grip disabled"></span>';
+    }
+    // 删除模式下不能拖：抓手列整个空掉，避免"看起来能抓"
+    if (deleteMode) grip = '<span></span>';
 
-    // ---- 操作 ----
+    // ---- 操作列 ----
+    // 删除模式开着时这里是删除按钮（抓手列此时空着，不能拖）；
+    // 关着时这里放"看报告 / 重新扫描"这类只读操作。
     var ops = '';
-    if (isStale) {
+    if (deleteMode && !isDone && !isRunning) {
+      ops = '<button class="btn sm danger-soft q-del" data-armed="0" ' +
+        'data-tact="remove">' + esc(t('web.queue.delete_task')) + '</button>';
+    } else if (isStale) {
       ops = '<button class="btn sm" data-tact="rescan">' +
         esc(t('web.queue.rescan')) + '</button>';
     } else if (isDone) {
       ops = '<button class="btn sm" data-tact="report">' +
         esc(t('web.queue.view_report')) + '</button>';
     } else if (isRunning) {
-      // 跑中的不许移除，也不许拖动
       ops = '<span class="q-ops-lock">' + esc(t('web.queue.running_lock')) + '</span>';
-    } else {
-      // 默认只给一个「删除任务」；点了才变成「确认移除」
-      ops = '<button class="btn sm danger-soft" data-armed="0" data-tact="remove">' +
-        esc(t('web.queue.delete_task')) + '</button>';
     }
 
     var stText = t(st.key);

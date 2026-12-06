@@ -41,6 +41,10 @@
 
   function start(e, row, handle) {
     if (row.dataset.sortable !== '1') return;
+    // 删除模式下不拖：那个位置已经换成删除按钮了，抓不到抓手。
+    // 这层判断是双保险（按钮替换后本来就点不到 grip）。
+    if (document.getElementById('queue-grid') &&
+        document.getElementById('queue-grid').classList.contains('del-mode')) return;
     var list = sortableRows();
     if (list.length < 2) return;
 
@@ -138,16 +142,45 @@
       if (centerY < rect.top + rect.height / 2) { target = list[i]; break; }
     }
 
-    if (target) {
-      if (drag.placeholder.nextElementSibling !== target) {
-        host.insertBefore(drag.placeholder, target);
-      }
+    var ref = target || null;
+    if (ref) {
+      if (drag.placeholder.nextElementSibling === ref) return;   // 位置没变
     } else {
       var last = list[list.length - 1];
-      if (last && drag.placeholder.previousElementSibling !== last) {
-        host.insertBefore(drag.placeholder, last.nextElementSibling);
-      }
+      if (!last || drag.placeholder.previousElementSibling === last) return;
     }
+
+    // ---- FLIP：先记下每个受影响行的旧位置，移动后反向补偿，再滑回去 ----
+    // 直接 insertBefore 会让行"瞬移"，多行同时让位时看起来就是闪一下。
+    // 只需要记录"会被挤动"的行：就是可排序的那几条
+    var moved = list.slice();
+    var before = new Map();
+    moved.forEach(function (el) {
+      before.set(el, el.getBoundingClientRect().top);
+    });
+
+    if (ref) host.insertBefore(drag.placeholder, ref);
+    else host.insertBefore(drag.placeholder, last.nextElementSibling);
+
+    moved.forEach(function (el) {
+      var oldTop = before.get(el);
+      if (oldTop === undefined) return;
+      var delta = oldTop - el.getBoundingClientRect().top;
+      if (!delta) return;
+
+      // 先瞬间挪回旧位置（此时不能有过渡），下一帧再滑到 0
+      el.style.transition = 'none';
+      el.style.transform = 'translate3d(0,' + delta + 'px,0)';
+    });
+
+    // 强制重排，让上面的"瞬移"先落地，否则下面改回 0 会被合并、看不到动画
+    void host.offsetHeight;
+
+    moved.forEach(function (el) {
+      if (!el.style.transform) return;
+      el.style.transition = 'transform .16s cubic-bezier(.2,.8,.2,1)';
+      el.style.transform = '';
+    });
   }
 
   function updateAutoScroll(clientY) {

@@ -840,6 +840,21 @@ tr.sub-row.collapsed{display:none}
 .queue-row.unchecked:hover{opacity:.8}
 .queue-row.unchecked .q-path{text-decoration:none}
 
+/* 操作表头的删除模式开关：开着时红色常亮，一眼知道现在是"能删"状态 */
+.q-ops-head{display:flex;align-items:center;justify-content:center}
+#btn-del-mode{
+  width:auto;padding:0 10px;height:24px;
+  color:var(--text-3);
+}
+#btn-del-mode svg{width:13px;height:13px}
+#btn-del-mode:hover{color:var(--text-2)}
+#btn-del-mode.on{
+  color:#fff;background:var(--danger,#d84a4a);border-color:transparent;
+}
+/* 删除模式下抓手换成按钮，按钮别太宽把列撑开 */
+.q-del{padding:0 8px;font-size:11.5px;white-space:nowrap}
+#queue-grid.del-mode .queue-row{cursor:default}
+
 /* 拖拽抓手：默认是六点，鼠标按下变 grabbing */
 .grip{
   display:inline-flex;align-items:center;justify-content:center;
@@ -869,8 +884,15 @@ tr.sub-row.collapsed{display:none}
   cursor:grabbing;
   will-change:transform;
 }
+/* 提起那一下只过渡阴影/描边。
+   **transform 绝对不能加过渡** —— 加了之后行会永远慢半拍追着鼠标走，
+   快速拖动时看起来就是"阻尼很大、能拽得离鼠标很远"（用户反馈过）。
+
+   用 translate3d 提到合成层，走 GPU，每帧都跟得上光标；
+   如果哪天觉得还跟不上，先查这条 transition，别去加 will-change。 */
 .queue-row.dragging.lifted{
-  transition:box-shadow .12s, border-color .12s, transform .12s;
+  transition:box-shadow .12s, border-color .12s;
+  transform:translate3d(0,0,0);
 }
 
 /* 占位块：和被拖行同高，保证列表不塌陷。

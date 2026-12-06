@@ -314,7 +314,14 @@
             <div class="c" data-i18n="web.nav.rules">压缩规则</div>
             <div class="c" data-i18n="web.queue.col_summary">文件 / 跳过 / 预计节省</div>
             <div class="c" data-i18n="web.tasks.col_status">状态</div>
-            <div class="c" data-i18n="web.drafts.col_action">操作</div>
+            <!-- 操作表头就是"删除模式"的总开关：开了才出现删除按钮，
+                 关着时每行那个位置是拖拽抓手。两者互斥 ——
+                 删除态不能拖（免得一边点删除一边挪了位置）。 -->
+            <div class="c q-ops-head">
+              <button class="btn sm" id="btn-del-mode" title="">
+                <svg class="i i-sm"><use href="#i-trash"/></svg>
+              </button>
+            </div>
           </div>
           <div id="queue-tbody"><!-- 由 JS 渲染 --></div>
         </div>
