@@ -882,6 +882,35 @@ class Bridge:
         store.save()
         self._mark_dirty()
         self._notify_queue_changed()
+        # 刚加完就查一次空间 —— 加任务是人点的，此刻人一定在。
+        # 扫完才算得准（output_need 依赖 plan），所以放在这里而不是 enqueue_draft 开头。
+        self._nudge_disk_check()
+
+    def _nudge_disk_check(self) -> None:
+        """
+        往界面上推一次空间检查结果。
+
+        压完会自动关机、队列还可能有几十条，所以"逐任务弹窗"放在无人值守时
+        毫无意义。改成在**用户操作的那一刻**提醒：开始压缩前、加任务之后。
+        这里负责第二个时机。
+        """
+        try:
+            data = self.check_disk_for_queue()
+        except Exception:
+            logger.warn("_nudge_disk_check failed: "
+                        + traceback.format_exc(limit=2))
+            return
+        groups = data.get("groups") or []
+        if not groups or not self._window:
+            return
+        import json as _json
+        try:
+            payload = _json.dumps(groups, ensure_ascii=False)
+            self._window.evaluate_js(
+                "window.VS && window.VS.onDiskWarning && window.VS.onDiskWarning(%s)"
+                % payload)
+        except Exception:
+            logger.warn("推送空间提醒失败: " + traceback.format_exc(limit=2))
 
     def cancel_enqueue(self, path: str) -> Dict[str, Any]:
         """
@@ -1003,6 +1032,31 @@ class Bridge:
             },
             "encoder": enc_name,
         }
+
+    def check_disk_for_queue(self) -> Dict[str, Any]:
+        """
+        队列级空间检查，界面在场时才调。
+
+        时机有两个（都是"人一定在"的时刻）：
+          1. 点「开始压缩」之前
+          2. 往队列添加新任务时（添加是人的操作）
+        压缩进行中不再单独提示 —— 那时人可能已经走了，
+        提示弹给空椅子没用，而且压完会自动关机。
+        """
+        try:
+            data = self.engine.check_disk_space_queue()
+        except Exception:
+            logger.warn("check_disk_for_queue failed: "
+                        + traceback.format_exc(limit=2))
+            return {"ok": False, "groups": []}
+        # 附上人话版的数字，前端不用自己换单位
+        from .engine import _gb
+        for g in data.get("groups", []):
+            g["need_text"] = _gb(g["need"])
+            g["free_text"] = _gb(g["free"])
+            g["short_text"] = _gb(g.get("short", 0))
+            g["count"] = len(g.get("tasks", []))
+        return data
 
     def start(self) -> Dict[str, Any]:
         ok = self.engine.start()

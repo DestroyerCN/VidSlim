@@ -181,6 +181,21 @@
 
   /* Python 调这个把状态推过来 */
   window.VS = {
+    /* 加入队列后 Python 推来的空间提醒。
+       不在这个时机弹的话，用户加完就去干别的了，等到无人值守时
+       再提示等于没提示。 */
+    onDiskWarning: function (groups) {
+      if (!groups || !groups.length) return;
+      if (typeof window.jsConfirm !== 'function') return;
+      window.jsConfirm({
+        title: t('web.disk.title'),
+        body: fmtShortGroups(groups),
+        okText: t('web.disk.got_it'),
+        cancelText: '',
+        danger: false
+      });
+    },
+
     onSnapshot: function (data) {
       if (!data) return;
       lastSnap = data;
@@ -1759,6 +1774,48 @@
     });
   }
 
+  /* ---------- 队列级磁盘检查 ----------
+     时机：点「开始压缩」前、往队列添加任务时。
+     这两个时刻人一定在，提示才有意义。
+
+     压缩进行中不再逐任务提示 —— 队列可以很长、压完还会自动关机，
+     那时候用户早走了，弹窗只会晾在空椅子上。
+
+     检查按**磁盘**分组（同一盘上的多条路径合起来算），
+     因为分开看各自都"够"、合起来却可能写满。 */
+  function fmtShortGroups(groups) {
+    return groups.map(function (g) {
+      return t('web.disk.group', {
+        drive: g.drive || '?',
+        need: g.need_text,
+        free: g.free_text,
+        n: g.count
+      });
+    }).join('\n');
+  }
+
+  /* 查一次，空间够就直接执行 next()；不够则弹确认。 */
+  function checkDiskThen(next) {
+    return call('check_disk_for_queue').then(function (r) {
+      var groups = (r && r.groups) || [];
+      if (!groups.length) return next();
+
+      if (typeof window.jsConfirm !== 'function') {
+        // 极端情况：确认框没加载，别卡死用户，直接放行
+        return next();
+      }
+      return window.jsConfirm({
+        title: t('web.disk.title'),
+        body: fmtShortGroups(groups),
+        okText: t('web.disk.start_anyway'),
+        cancelText: t('web.disk.cancel'),
+        danger: true
+      }).then(function (ok) {
+        return ok ? next() : null;
+      });
+    });
+  }
+
   window.VSACT = {
     /* 添加文件夹：系统选择框支持多选，逐个交给后端。
 
@@ -1838,7 +1895,12 @@
       });
     },
 
-    start: function () { return call('start'); },
+    /* 开始压缩前先查磁盘。人一定在（是他点的），所以这时候提醒才有意义。
+       不够就弹确认框：确认 = 照常开始，取消 = 什么都不做
+       （任务仍留在队列里，用户可以去清点文件再回来点开始）。 */
+    start: function () {
+      return checkDiskThen(function () { return call('start'); });
+    },
     pause: function () { return call('pause'); },
 
     removeFolder: function (path) {

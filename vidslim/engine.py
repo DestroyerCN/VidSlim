@@ -2519,6 +2519,57 @@ class Engine:
                              or (task.info.size if task.info else 0))
         return total
 
+    def check_disk_space_queue(self) -> Dict[str, Any]:
+        """
+        队列级空间检查：**按磁盘分组**统计本次要写多少。
+
+        为什么要按磁盘而不是按路径：同一个盘上放三个路径，各自看都"够"，
+        合起来就不够了。所以先把要写的字节按盘累加，再跟该盘可用空间比。
+
+        这一版取代了原来"每个任务单独提示"的做法 —— 现在可以排队
+        一串任务并且压完自动关机，逐条提示会在无人值守时弹给空椅子看。
+        改成只在**用户在场的那一刻**检查：点开始时、往队列添加时。
+
+        返回 {"ok": True, "groups": [...]}，每组：
+          {anchor, drive, need, free, tasks:[路径...]}
+        """
+        groups: Dict[str, Dict] = {}
+        with self._lock:
+            jobs = list(self.jobs)
+
+        for job in jobs:
+            need = self.output_need(job)
+            if need <= 0:
+                continue
+            anchor = job.path if os.path.isdir(job.path) else os.path.dirname(job.path)
+            try:
+                drive = os.path.splitdrive(os.path.abspath(anchor))[0].upper()
+            except Exception:
+                drive = anchor
+            g = groups.setdefault(drive, {"anchor": anchor, "drive": drive,
+                                          "need": 0, "free": 0, "tasks": []})
+            g["need"] += need
+            g["tasks"].append(job.path)
+
+        # 可用空间取该盘当前值（同一盘重复取一次就够）
+        for g in groups.values():
+            try:
+                g["free"] = shutil.disk_usage(g["anchor"]).free
+            except OSError:
+                g["free"] = -1          # 取不到就不判断，别误报
+
+        out = []
+        for g in groups.values():
+            if g["free"] < 0:
+                continue
+            # 留 20% 余量：编码过程有临时文件，卡着算容易半路写满
+            if g["free"] < g["need"] * 1.2:
+                g["short"] = int(g["need"] * 1.2) - g["free"]
+                out.append(g)
+
+        out.sort(key=lambda x: -x.get("short", 0))
+        return {"ok": True, "groups": out}
+
     def check_disk_space(self, paths: Optional[Iterable[str]] = None) -> List[str]:
         """
         开工前检查磁盘空间，不够就说明要多少。返回警告列表。

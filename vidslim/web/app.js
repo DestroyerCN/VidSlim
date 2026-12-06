@@ -910,7 +910,13 @@ function jsConfirm(opts) {
   // 不传正文时把正文行隐藏，避免占一块空白
   bodyEl.style.display = opts.body ? '' : 'none';
   okBtn.textContent = opts.okText || t('btn.confirm') || '确定';
-  cancelBtn.textContent = opts.cancelText || t('btn.cancel') || '取消';
+  // cancelText 显式给空串 = 只告知、不需要选择，隐藏取消按钮
+  const hideCancel = opts.cancelText === '';
+  cancelBtn.textContent = hideCancel ? '' : (opts.cancelText || t('btn.cancel') || '取消');
+  cancelBtn.style.display = hideCancel ? 'none' : '';
+
+  // 只告知的框：✕ 也不该像"放弃"，统一走确定
+  if (xBtn) xBtn.style.display = hideCancel ? 'none' : '';
   mask.classList.toggle('danger', !!opts.danger);
 
   mask.classList.add('show');
