@@ -1954,8 +1954,10 @@
       return call('open_logs');
     },
 
-    folderFiles: function (path) {
-      return call('folder_files', path);
+    /* probeMedia=false 只 scandir（几毫秒），true 才跑 ffprobe。
+       展开时先要前者，后者在后台补。 */
+    folderFiles: function (path, probeMedia) {
+      return call('folder_files', path, !!probeMedia);
     },
 
     /* 勾选状态同步给后端（刷新要用） */

@@ -106,24 +106,27 @@
         ? '<span class="draft-size">' + esc(d.size_text || '') + '</span>'
         : '<span class="draft-size">—</span>';
 
-      var main = '<tr class="draft-row' + (isOpen ? ' open' : '') +
+      var main = '<div class="draft-row' + (isOpen ? ' open' : '') +
         '" data-path="' + esc(d.path) + '">' +
-        '<td><span class="path-cell">' +
+        '<div class="path-cell">' +
         '<span class="expander' + (cnt ? '' : ' disabled') + '" data-expand="' +
         esc(d.path) + '">' +
         '<svg class="i i-xs"><use href="#i-chevron-right"/></svg></span>' +
-        esc(d.path) + '</span></td>' +
-        '<td class="c-count">' + cntHtml + '</td>' +
-        '<td class="c-size">' + sizeHtml + '</td>' +
-        '<td>' + (busy ? esc(d.rule_name) : ruleSelectHtml(d.path, d.rule_id)) + '</td>' +
-        '<td class="' + stCls + '" style="text-align:center">' + esc(stText) + '</td>' +
-        '<td style="text-align:center;white-space:nowrap">' + action + '</td>' +
-        '</tr>';
+        '<span class="path-text" title="' + esc(d.path) + '">' +
+        esc(d.path) + '</span></div>' +
+        '<div class="c c-count">' + cntHtml + '</div>' +
+        '<div class="c c-size">' + sizeHtml + '</div>' +
+        '<div class="c-rule">' +
+        (busy ? esc(d.rule_name) : ruleSelectHtml(d.path, d.rule_id)) + '</div>' +
+        '<div class="c ' + stCls + '">' + esc(stText) + '</div>' +
+        '<div class="c c-act">' + action + '</div>' +
+        '</div>';
 
       if (!isOpen) return main;
 
-      // 展开区：文件名（吃掉剩余宽度）/ 类型 / 大小 / 分辨率 / 时长。
-      // 6 列和主表对齐（colgroup 控制宽度），空列只用来占位。
+      // ---- 展开的文件列表：**独立子容器，自己的列宽** ----
+      // 不跟路径行共用列宽 —— 路径行是"路径/文件数/体积/规则/状态/操作"，
+      // 文件行是"文件名/类型/大小/分辨率/时长"，关心的东西完全不同。
       var sortKey = fileSort.key;
       var sortDir = fileSort.dir;
       var files = (expanded[d.path].files || []).slice();
@@ -140,48 +143,51 @@
         return 0;
       });
 
-      // 注意列的顺序按"实际可用宽度"排：文件名列吃掉路径列 + 体积列的位置，
-      // 操作列在展开区是空的，正好拿来给文件名用。
-      // 具体做法：文件名 td 跨 2 列（路径 + 体积），后面依次是
-      // 类型 / 大小 / 分辨率 / 时长，操作列留空。
-      var rows = files.map(function (f) {
-        return '<tr class="file-row">' +
-          '<td class="f-name" title="' + esc(f.name) + '">' +
-          esc(f.name) + '</td>' +
-          '<td class="c">' + esc(f.ext || '-') + '</td>' +
-          '<td class="c num">' + esc(f.size_text || '-') + '</td>' +
-          '<td class="c num">' + esc(f.res_text || '-') + '</td>' +
-          '<td class="c num">' + esc(f.dur_text || '-') + '</td>' +
-          '<td></td>' +
-          '</tr>';
-      }).join('');
-      if (!rows) {
-        rows = '<tr class="file-row"><td colspan="6" class="dim">' +
-          esc(t('web.drafts.no_files')) + '</td></tr>';
-      }
-
-      function th(key, label, cls, span) {
+      function fth(key, label) {
         var active = (sortKey === key);
         var arrow = active ? (sortDir === 'asc' ? ' ▲' : ' ▼') : '';
-        return '<th class="file-th' + (active ? ' active' : '') +
-          (cls ? ' ' + cls : '') + '" data-sort="' + key + '"' +
-          (span ? ' colspan="' + span + '"' : '') + '>' +
-          esc(label) + arrow + '</th>';
+        return '<div class="fth' + (active ? ' active' : '') +
+          '" data-sort="' + key + '">' + esc(label) + arrow + '</div>';
       }
-      return main +
-        '<tr class="file-head">' +
-        th('name', t('web.drafts.file_name'), 'f-name') +
-        th('ext', t('web.drafts.file_type'), 'c') +
-        th('size', t('web.drafts.file_size'), 'c num') +
-        th('res', t('web.drafts.file_res'), 'c num') +
-        th('dur', t('web.drafts.file_dur'), 'c num') +
-        '<th></th></tr>' + rows;
+
+      var head = '<div class="file-head">' +
+        fth('name', t('web.drafts.file_name')) +
+        fth('ext', t('web.drafts.file_type')) +
+        fth('size', t('web.drafts.file_size')) +
+        fth('res', t('web.drafts.file_res')) +
+        fth('dur', t('web.drafts.file_dur')) +
+        '</div>';
+
+      var body;
+      if (expanded[d.path].loading) {
+        // 还没拿到数据：先占位，不挡着用户看别的
+        body = '<div class="file-row dim"><div class="f-name">' +
+          esc(t('web.drafts.loading')) + '</div>' +
+          '<div>-</div><div>-</div><div>-</div><div>-</div></div>';
+      } else if (!files.length) {
+        body = '<div class="file-row dim"><div class="f-name">' +
+          esc(t('web.drafts.no_files')) + '</div>' +
+          '<div></div><div></div><div></div><div></div></div>';
+      } else {
+        body = files.map(function (f) {
+          return '<div class="file-row">' +
+            '<div class="f-name" title="' + esc(f.name) + '">' +
+            esc(f.name) + '</div>' +
+            '<div class="c">' + esc(f.ext || '-') + '</div>' +
+            '<div class="c num">' + esc(f.size_text || '-') + '</div>' +
+            '<div class="c num">' + esc(f.res_text || '-') + '</div>' +
+            '<div class="c num">' + esc(f.dur_text || '-') + '</div>' +
+            '</div>';
+        }).join('');
+      }
+
+      return main + '<div class="file-list">' + head + body + '</div>';
     }).join('');
 
     /* 行内按钮统一在这里绑。**不能往 onclick 里拼路径** ——
        Windows 路径带反斜杠，写进 HTML 属性会被转义吃掉，
        点了就是没反应（这就是"移除无效"的真因）。 */
-    tbody.querySelectorAll('tr.draft-row').forEach(function (tr) {
+    tbody.querySelectorAll('.draft-row').forEach(function (tr) {
       var dpath = tr.dataset.path;
       tr.querySelectorAll('button[data-act]').forEach(function (btn) {
         btn.addEventListener('click', function (e) {
@@ -195,7 +201,7 @@
     });
 
     // 文件表头：点一下切换排序。同列再点反转方向
-    tbody.querySelectorAll('th.file-th[data-sort]').forEach(function (th) {
+    tbody.querySelectorAll('.fth[data-sort]').forEach(function (th) {
       th.addEventListener('click', function (e) {
         e.stopPropagation();
         var k = th.dataset.sort;
@@ -219,7 +225,7 @@
     });
 
     // 右键菜单：渲染后统一绑，不往 HTML 里拼事件（拼接引号太容易出错）
-    tbody.querySelectorAll('tr.draft-row').forEach(function (tr) {
+    tbody.querySelectorAll('.draft-row').forEach(function (tr) {
       var d = state.drafts.find(function (x) { return x.path === tr.dataset.path; });
       if (!d) return;
       tr.addEventListener('contextmenu', function (e) {
@@ -503,13 +509,33 @@
       renderDrafts();
       return;
     }
-    VSACT.folderFiles(path).then(function (r) {
+    // 第一步：只 scandir，几毫秒。立刻展开让用户看到文件名，
+    // 分辨率时长先显示 "-"。
+    expanded[path] = { open: true, files: [], loading: true };
+    renderDrafts();
+
+    VSACT.folderFiles(path, false).then(function (r) {
       if (!r || !r.ok) {
+        expanded[path] = { open: false, files: [] };
+        renderDrafts();
         notify((r && r.message) || t('tip.path_missing'), 'warn');
         return;
       }
-      expanded[path] = { open: true, files: r.files || [] };
+      expanded[path] = { open: true, files: r.files || [], loading: false };
       renderDrafts();
+
+      // 第二步：后台补分辨率与时长。探完直接替换，
+      // 期间用户已经在看文件名了，不会觉得卡。
+      var filed = r.files || [];
+      if (!filed.length) return;
+      VSACT.folderFiles(path, true).then(function (r2) {
+        if (!r2 || !r2.ok) return;
+        // 这期间用户可能已经收起或重开了，只更新还开着的
+        var cur = expanded[path];
+        if (!cur || !cur.open) return;
+        expanded[path] = { open: true, files: r2.files || [], loading: false };
+        renderDrafts();
+      });
     });
   };
 
@@ -519,7 +545,7 @@
      中间只要重渲染过一次，那个引用就脱离文档了，回调里的判断会
      直接 return，按钮就永远卡在确认态（踩过）。 */
   function resetRemoveBtn(path) {
-    var tr = document.querySelector('tr.draft-row[data-path="' +
+    var tr = document.querySelector('.draft-row[data-path="' +
       (window.CSS && CSS.escape ? CSS.escape(path) : path) + '"]');
     if (!tr) return;
     var btn = tr.querySelector('button[data-armed]');

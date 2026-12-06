@@ -620,16 +620,20 @@ class Bridge:
             return {"ok": False}
         return self.open_folder(task.path, "source")
 
-    def folder_files(self, path: str) -> Dict[str, Any]:
+    def folder_files(self, path: str, probe_media: bool = False) -> Dict[str, Any]:
         """
-        展开一条草稿路径时列出它的文件（文件名 / 类型 / 大小 / 分辨率 / 时长）。
+        展开一条草稿路径时列出它的文件。
 
         只列当前层的视频文件 —— 和真正扫描的口径一致，用户看到什么就会压什么。
 
-        文件名、类型、大小来自 scandir（不耗时间）；分辨率与时长要读
-        视频元数据，用 ffprobe 并发探测。ffprobe 只读容器里的 moov 信息，
-        不解码画面，单个约 200ms；9 个文件实测 0.6 秒。
-        探测失败的留 "-"，不当错误处理。
+        **分两步取**，避免展开要等：
+          probe_media=False（默认）：只 scandir，几毫秒出结果。
+              文件名/类型/大小 都有，分辨率和时长先给 "-"。
+          probe_media=True：再补 ffprobe 探到的分辨率与时长。
+
+        为什么拆两步：ffprobe 单个约 200ms，9 个文件并发也要 0.5 秒多。
+        用户点箭头后干等半秒就是"点了没反应"。现在先展开、先看文件名，
+        探完了前端再换掉那几个 "-"。
         """
         path = (path or "").strip()
         if not path or not os.path.isdir(path):
@@ -659,23 +663,23 @@ class Bridge:
         except OSError:
             return {"ok": False, "files": []}
 
-        # 分辨率与时长要探测视频才知道（读 MP4 的 moov 元数据，不解码整片，
-        # 单个约 200ms）。这里一律现探，不复用扫描结果 ——
-        # 草稿和任务是互斥的（进队列时 remove_draft 把草稿摘掉了），
-        # 所以草稿列表里的路径永远没扫过，不存在可复用的 MediaInfo。
-        from concurrent.futures import ThreadPoolExecutor
+        # 分辨率与时长要探测视频才知道（读容器 moov 元数据，不解码整片）。
+        # 草稿和任务是互斥的（进队列时 remove_draft 摘掉草稿），所以
+        # 草稿列表里的路径永远没扫过，没有可复用的 MediaInfo，只能现探。
+        if probe_media and files:
+            from concurrent.futures import ThreadPoolExecutor
 
-        def work(item):
-            try:
-                return probe.probe(item["_full"])
-            except Exception:
-                return None
+            def work(item):
+                try:
+                    return probe.probe(item["_full"])
+                except Exception:
+                    return None
 
-        # 8 路并发；探测失败就留着 "-"，不算错
-        with ThreadPoolExecutor(max_workers=8) as pool:
-            for item, info in zip(files, pool.map(work, files)):
-                if info is not None:
-                    self._fill_media(item, info)
+            # 8 路并发；探测失败就留着 "-"，不算错
+            with ThreadPoolExecutor(max_workers=8) as pool:
+                for item, info in zip(files, pool.map(work, files)):
+                    if info is not None:
+                        self._fill_media(item, info)
 
         for f in files:
             f.pop("_full", None)

@@ -225,25 +225,22 @@
         </div>
 
         <div class="table-wrap" id="draft-wrap">
-          <!-- 列宽由 colgroup 统一控制：展开区的文件行和主行共用同一套列，
-               所以固定列宽 + 文件名列吃掉剩余空间，不会两边各算一遍对不齐。 -->
-          <table>
-            <colgroup>
-              <col class="c-path"><col class="c-num"><col class="c-size">
-              <col class="c-rule"><col class="c-state"><col class="c-act">
-            </colgroup>
-            <thead>
-              <tr>
-                <th data-i18n="web.queue.col_path">路径</th>
-                <th style="text-align:center" data-i18n="web.drafts.col_count">文件</th>
-                <th style="text-align:center" data-i18n="web.drafts.col_size">体积</th>
-                <th data-i18n="web.nav.rules">压缩规则</th>
-                <th style="text-align:center" data-i18n="web.drafts.col_state">状态</th>
-                <th style="text-align:center" data-i18n="web.drafts.col_action">操作</th>
-              </tr>
-            </thead>
-            <tbody id="draft-tbody"><!-- 由 JS 渲染 --></tbody>
-          </table>
+          <!-- 草稿列表用 Grid 而不是 table：
+               路径行和展开的文件行是**两套独立的列宽**。
+               之前用同一张表 + colgroup，为了给文件名腾地方把「文件」「体积」
+               压窄了，主表自己先变形（用户截图指出）。
+               现在路径行一套模板、文件行另一套，互不影响。 -->
+          <div class="draft-grid" id="draft-grid">
+            <div class="dg-head">
+              <div data-i18n="web.queue.col_path">路径</div>
+              <div class="c" data-i18n="web.drafts.col_count">文件</div>
+              <div class="c" data-i18n="web.drafts.col_size">体积</div>
+              <div data-i18n="web.nav.rules">压缩规则</div>
+              <div class="c" data-i18n="web.drafts.col_state">状态</div>
+              <div class="c" data-i18n="web.drafts.col_action">操作</div>
+            </div>
+            <div id="draft-tbody"><!-- 由 JS 渲染 --></div>
+          </div>
         </div>
 
         <div class="empty" id="draft-empty">
