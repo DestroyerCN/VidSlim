@@ -801,17 +801,39 @@ tr.sub-row.collapsed{display:none}
    原来只有 td 的下边框，看着像"一条分隔线"而不是"一个个条目"。
    现在：每行底部一条线 + 悬停整行变色 + 状态色优先于悬停色 */
 /* ===== 任务队列（Grid + 拖拽） =====
-   列：勾选 34 / 抓手 26 / # 34 / 路径 剩余 / 规则 110 / 摘要 190 / 状态 84 / 操作 130 */
+   列：勾选 / # / 抓手 / 路径 / 规则 / 文件 / 跳过 / 预计节省 / 状态 / 删除
+   数字三列分开（用户要求），行内只写值、含义在表头。 */
+.queue-grid{
+  display:flex;flex-direction:column;
+  flex:1 1 auto;min-height:0;
+  margin:0 var(--gutter) var(--gutter);
+  border:1px solid var(--border-soft);
+  border-radius:var(--radius);
+  background:var(--panel);
+  /* 行变多时要能滚，且内容不许画到圆角之外 ——
+     之前没有 overflow，长列表和拖拽浮层会溢出到窗口底部（用户截图）。 */
+  overflow:hidden;
+}
+#queue-tbody{
+  flex:1 1 auto;min-height:0;
+  overflow-y:auto;overflow-x:hidden;
+}
+
 .queue-grid .qg-head,
 .queue-row{
   display:grid;
-  grid-template-columns:34px 26px 34px minmax(0,1fr) 110px 190px 84px 130px;
+  /* 最后一列给足宽度：删除按钮变「确认」时要放得下两个字，
+   英文 Sure? 更宽。列宽不够就会盖住左边「状态」列（踩过）。
+   96px 可以容下大部分语言，更长的靠 ellipsis。 */
+  grid-template-columns:34px 30px 24px minmax(0,1fr) 96px 54px 54px 92px 68px 96px;
   align-items:center;
 }
+/* 表头行高不高于内容行 */
 .queue-grid .qg-head{
-  padding:10px 12px;font-size:12px;color:var(--text-3);
+  padding:9px 12px;font-size:11.5px;color:var(--text-3);
   border-bottom:1px solid var(--border-soft);
-  background:var(--window);position:sticky;top:0;z-index:2;
+  background:var(--window);
+  flex:none;
 }
 .queue-grid .qg-head > div.c{text-align:center}
 
@@ -825,35 +847,65 @@ tr.sub-row.collapsed{display:none}
 .queue-row.running:hover,
 .queue-row.stale:hover{background:rgba(255,255,255,.06)}
 .queue-row > .c{text-align:center;min-width:0}
+.queue-row .num{font-variant-numeric:tabular-nums}
+.queue-row .num.dim{color:var(--text-3)}
 .queue-row .q-path{min-width:0;display:flex;align-items:center}
 .queue-row .q-path .path-cell{
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;
 }
 .queue-row .q-idx{color:var(--text-3)}
 .queue-row .q-ops{
-  display:flex;align-items:center;justify-content:center;gap:5px;
+  display:flex;align-items:center;justify-content:center;
+  position:relative;
 }
-.q-ops-lock{font-size:11.5px;color:var(--text-3)}
+.q-ops-lock{font-size:11px;color:var(--text-3);white-space:nowrap}
+.q-fail{color:var(--danger,#d84a4a);margin-left:3px;font-weight:600}
 
 /* 没勾选 = 等待排队：整行压暗，一眼看出它不会被跑 */
-.queue-row.unchecked{opacity:.55}
-.queue-row.unchecked:hover{opacity:.8}
-.queue-row.unchecked .q-path{text-decoration:none}
+.queue-row.unchecked{opacity:.5}
+.queue-row.unchecked:hover{opacity:.75}
 
-/* 操作表头的删除模式开关：开着时红色常亮，一眼知道现在是"能删"状态 */
-.q-ops-head{display:flex;align-items:center;justify-content:center}
-#btn-del-mode{
-  width:auto;padding:0 10px;height:24px;
+/* ---- 圆形勾选点 ----
+   不用 <input type=checkbox>：原生框做不出"实心圆点"，而开关样式
+   又像布尔开关、不像"选中"。自己画一个更贴合队列的语义。 */
+.pick{
+  width:18px;height:18px;padding:0;border:0;background:none;
+  display:inline-flex;align-items:center;justify-content:center;
+  cursor:pointer;border-radius:50%;vertical-align:middle;
+}
+.pick svg{width:16px;height:16px;display:block}
+.pick .pick-ring{
+  fill:none;stroke:rgba(255,255,255,.28);stroke-width:1.4;
+  transition:stroke .12s;
+}
+.pick .pick-dot{fill:var(--accent);opacity:0;transition:opacity .12s}
+.pick:hover .pick-ring{stroke:rgba(255,255,255,.5)}
+.pick.on .pick-ring{stroke:var(--accent)}
+.pick.on .pick-dot{opacity:1}
+/* 部分选中：点小一点、半透明，和"全选"区分开 */
+.pick.half .pick-dot{opacity:.55;transform:scale(.55);transform-origin:center}
+.pick[disabled]{opacity:.3;cursor:default}
+
+/* ---- 删除按钮：常态是垃圾桶图标，点了才变红色「确认」 ----
+   宽度靠 padding 撑，不写死 —— 各语言的"确认"长短差很多。 */
+.del-btn{
+  height:26px;min-width:26px;padding:0 5px;
+  display:inline-flex;align-items:center;justify-content:center;
   color:var(--text-3);
+  transition:color .12s,background .12s,border-color .12s;
 }
-#btn-del-mode svg{width:13px;height:13px}
-#btn-del-mode:hover{color:var(--text-2)}
-#btn-del-mode.on{
+.del-btn svg{width:13px;height:13px}
+.del-btn:hover{color:var(--danger,#d84a4a);border-color:rgba(216,74,74,.45)}
+.del-btn.armed{
   color:#fff;background:var(--danger,#d84a4a);border-color:transparent;
+  padding:0 10px;
 }
-/* 删除模式下抓手换成按钮，按钮别太宽把列撑开 */
-.q-del{padding:0 8px;font-size:11.5px;white-space:nowrap}
-#queue-grid.del-mode .queue-row{cursor:default}
+.del-btn.armed:hover{background:#c93f3f}
+.del-text{
+  font-size:11.5px;white-space:nowrap;
+  /* 长语言（Confirmed 之类）不许撑破格子，超出就省略 */
+  max-width:100%;overflow:hidden;text-overflow:ellipsis;
+}
 
 /* 拖拽抓手：默认是六点，鼠标按下变 grabbing */
 .grip{

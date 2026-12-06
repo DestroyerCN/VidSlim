@@ -60,12 +60,10 @@
      草稿区可以展开（用户要确认里面到底有什么），任务队列不展开。 */
   var expanded = {};
 
-  /* 队列的"删除模式"开关。
-     false（默认）：每行右侧是拖拽抓手，可以调顺序。
-     true        ：同一位置换成删除按钮，**此时不能拖**。
-     两者互斥 —— 一只手不该同时做两件事，而且隔着同一块区域点删除
-     和抓起来太容易误操作。 */
-  var deleteMode = false;
+  /* 已经点了垃圾桶、正等着二次确认的任务（id → 定时器）。
+     用集合而不是"删除模式开关"：用户反馈全局开关不好用，
+     但垃圾桶图标比文字简洁，所以常态是图标，点了才变「确认」。 */
+  var armedTasks = {};
 
   function renderDrafts() {
     var tbody = document.getElementById('draft-tbody');
@@ -360,7 +358,8 @@
         if (cb) {
           cb.addEventListener('click', function (e) {
             e.stopPropagation();
-            VSACT.setTaskChecked(tid, cb.checked);
+            if (cb.disabled) return;
+            VSACT.setTaskChecked(tid, !cb.classList.contains('on'));
           });
         }
 
@@ -370,46 +369,32 @@
       });
     }
 
-    // 表头全选
-    var allBox = document.getElementById('q-all');
-    if (allBox) {
+    // 表头全选：也是圆点，三态（全选 / 部分 / 全不选）
+    var allCell = document.getElementById('q-all-cell');
+    if (allCell) {
       var pending = list.filter(function (v) {
         return v.state !== 'done' && v.state !== 'running';
       });
       var on = pending.filter(function (v) { return v.checked !== false; }).length;
-      allBox.checked = pending.length > 0 && on === pending.length;
-      allBox.indeterminate = on > 0 && on < pending.length;
-      if (!allBox.dataset.bound) {
-        allBox.dataset.bound = '1';
-        allBox.addEventListener('change', function () {
-          var want = allBox.checked;
-          (state.tasks || []).forEach(function (v) {
-            if (v.state === 'done' || v.state === 'running') return;
-            if ((v.checked !== false) === want) return;
-            VSACT.setTaskChecked(v.id, want);
-          });
+      var allOn = pending.length > 0 && on === pending.length;
+      var some = on > 0 && on < pending.length;
+      allCell.innerHTML = '<button class="pick pick-all' +
+        (allOn ? ' on' : '') + (some ? ' half' : '') + '"' +
+        ' role="checkbox" aria-checked="' +
+        (allOn ? 'true' : (some ? 'mixed' : 'false')) + '">' +
+        '<svg viewBox="0 0 16 16" aria-hidden="true">' +
+        '<circle cx="8" cy="8" r="7" class="pick-ring"/>' +
+        '<circle cx="8" cy="8" r="4" class="pick-dot"/></svg></button>';
+      var allBtn = allCell.querySelector('.pick-all');
+      allBtn.addEventListener('click', function () {
+        var want = !allOn;
+        (state.tasks || []).forEach(function (v) {
+          if (v.state === 'done' || v.state === 'running') return;
+          if ((v.checked !== false) === want) return;
+          VSACT.setTaskChecked(v.id, want);
         });
-      }
+      });
     }
-
-    // 删除模式开关：开了右侧变删除按钮，关着是拖拽抓手。
-    // 状态放在闭包里，不进后端 —— 纯视觉开关，刷新页面回到拖拽态。
-    var delBtn = document.getElementById('btn-del-mode');
-    if (delBtn) {
-      delBtn.classList.toggle('on', deleteMode);
-      delBtn.title = deleteMode
-        ? t('web.queue.del_mode_off') : t('web.queue.del_mode_on');
-      if (!delBtn.dataset.bound) {
-        delBtn.dataset.bound = '1';
-        delBtn.addEventListener('click', function () {
-          deleteMode = !deleteMode;
-          renderTasks();
-        });
-      }
-    }
-    // 删除模式下整块加类：抓手不响应、光标改正常
-    var grid = document.getElementById('queue-grid');
-    if (grid) grid.classList.toggle('del-mode', deleteMode);
 
     // 右键菜单
     if (tbody) {
@@ -444,68 +429,65 @@
     var isStale = v.state === 'stale';
     // 可排序 = 待执行且没在跑。已完成、要重扫、跑中的都不参与拖拽
     var sortable = !isDone && !isRunning && !isStale;
-
-    var summary;
-    if (isDone) {
-      summary = t('web.queue.summary_done', {
-        files: v.done_count || 0,
-        saved: fmtBytes(v.saved_bytes)
-      });
-      if (v.failed_count) {
-        summary += ' · ' + t('web.queue.summary_failed', { n: v.failed_count });
-      }
-    } else {
-      summary = t('web.queue.summary', {
-        files: v.file_count || 0,
-        skip: v.skip_count || 0,
-        saved: fmtBytes(v.est_saved_bytes)
-      });
-    }
-
-    // ---- 勾选 ----
-    // 只有待执行/重扫的能勾；跑中的锁住（取消勾选会让人以为它停了）
     var checked = v.checked !== false;
-    var cb;
+
+    // ---- 勾选：圆形选择点 ----
+    // 用按钮自绘而不是 <input type=checkbox>：原生框在深色主题下没法做成
+    // 圆形实心点，而 "左右开关" 那个样式又像布尔开关、不像"选中"。
+    var dot;
     if (isDone) {
-      cb = '<span class="dim">\u2014</span>';
+      dot = '<span class="dim">\u2014</span>';
     } else {
-      cb = '<input type="checkbox" data-tcheck="' + esc(v.id) + '"' +
-        (checked ? ' checked' : '') +
-        (isRunning ? ' disabled' : '') + '>';
+      dot = '<button class="pick' + (checked ? ' on' : '') + '"' +
+        ' data-tcheck="' + esc(v.id) + '"' +
+        (isRunning ? ' disabled' : '') +
+        ' role="checkbox" aria-checked="' + (checked ? 'true' : 'false') + '">' +
+        '<svg viewBox="0 0 16 16" aria-hidden="true">' +
+        '<circle cx="8" cy="8" r="7" class="pick-ring"/>' +
+        '<circle cx="8" cy="8" r="4" class="pick-dot"/></svg></button>';
     }
 
-    // ---- 抓手 / 删除 ----
-    // 同一块位置：删除模式下是删除按钮，否则是拖拽抓手。
-    // 不可排序的行（跑中/已完成/需重扫）不给手指，避免"抓了没反应"。
-    var grip;
-    if (sortable) {
-      grip = '<span class="grip" data-grip title="' + esc(t('web.queue.drag_hint')) +
+    // ---- 抓手：放在压缩规则左边（用户要求这个位置试手感） ----
+    var grip = sortable
+      ? '<span class="grip" data-grip title="' + esc(t('web.queue.drag_hint')) +
         '"><svg viewBox="0 0 8 14" aria-hidden="true">' +
         '<circle cx="2" cy="2.5" r="1.1"/><circle cx="6" cy="2.5" r="1.1"/>' +
         '<circle cx="2" cy="7" r="1.1"/><circle cx="6" cy="7" r="1.1"/>' +
         '<circle cx="2" cy="11.5" r="1.1"/><circle cx="6" cy="11.5" r="1.1"/>' +
-        '</svg></span>';
-    } else {
-      grip = '<span class="grip disabled"></span>';
-    }
-    // 删除模式下不能拖：抓手列整个空掉，避免"看起来能抓"
-    if (deleteMode) grip = '<span></span>';
+        '</svg></span>'
+      : '<span class="grip disabled"></span>';
 
-    // ---- 操作列 ----
-    // 删除模式开着时这里是删除按钮（抓手列此时空着，不能拖）；
-    // 关着时这里放"看报告 / 重新扫描"这类只读操作。
-    var ops = '';
-    if (deleteMode && !isDone && !isRunning) {
-      ops = '<button class="btn sm danger-soft q-del" data-armed="0" ' +
-        'data-tact="remove">' + esc(t('web.queue.delete_task')) + '</button>';
-    } else if (isStale) {
-      ops = '<button class="btn sm" data-tact="rescan">' +
-        esc(t('web.queue.rescan')) + '</button>';
-    } else if (isDone) {
-      ops = '<button class="btn sm" data-tact="report">' +
-        esc(t('web.queue.view_report')) + '</button>';
-    } else if (isRunning) {
-      ops = '<span class="q-ops-lock">' + esc(t('web.queue.running_lock')) + '</span>';
+    // ---- 三个数字列（表头写含义，行内只留值） ----
+    var filesCell, skipCell, savedCell;
+    if (isDone) {
+      filesCell = v.done_count || 0;
+      skipCell = '\u2014';
+      savedCell = fmtBytes(v.saved_bytes);
+    } else {
+      filesCell = v.file_count || 0;
+      skipCell = v.skip_count || 0;
+      savedCell = fmtBytes(v.est_saved_bytes);
+    }
+    // 跳过数等于文件数时整体结果没有可压的，标灰让人一眼看出
+    var allSkipped = !isDone && v.file_count > 0 && v.skip_count >= v.file_count;
+    var failedTag = (isDone && v.failed_count)
+      ? '<span class="q-fail" title="' + esc(t('web.queue.summary_failed',
+          { n: v.failed_count })) + '">!</span>' : '';
+
+    // ---- 删除：常态是垃圾桶图标，点一下变红色「确认」 ----
+    // 5 秒后 / 点别处 → 恢复。不删就是点一次就删，太容易误触。
+    var del = '';
+    if (!isRunning) {
+      var armed = armedTasks[v.id] ? '1' : '0';
+      del = '<button class="btn del-btn' + (armed === '1' ? ' armed' : '') +
+        '" data-armed="' + armed + '" data-tact="remove" ' +
+        'title="' + esc(t('web.queue.delete_task')) + '">' +
+        (armed === '1'
+          ? '<span class="del-text">' + esc(t('web.queue.confirm_short')) + '</span>'
+          : '<svg class="i i-sm"><use href="#i-trash"/></svg>') +
+        '</button>';
+    } else {
+      del = '<span class="q-ops-lock">' + esc(t('web.queue.running_lock')) + '</span>';
     }
 
     var stText = t(st.key);
@@ -515,15 +497,25 @@
       (isRunning ? ' running' : '') + (checked ? '' : ' unchecked') +
       (sortable ? ' sortable' : '') +
       '" data-task="' + esc(v.id) + '" data-sortable="' + (sortable ? 1 : 0) + '">' +
-      '<div class="c">' + cb + '</div>' +
-      '<div class="c">' + grip + '</div>' +
+      '<div class="c">' + dot + '</div>' +
       '<div class="c q-idx">' + (isDone ? '\u2014' : (idx + 1)) + '</div>' +
-      '<div class="q-path"><span class="path-cell">' + esc(v.path) + '</span></div>' +
+      '<div class="c">' + grip + '</div>' +
+      '<div class="q-path"><span class="path-cell" title="' + esc(v.path) + '">' +
+      esc(v.path) + '</span></div>' +
       '<div class="c"><span class="rule-name-cell">' +
       esc(v.rule_name || '') + '</span></div>' +
-      '<div class="c summary-cell">' + esc(summary) + '</div>' +
+      '<div class="c num' + (allSkipped ? ' dim' : '') + '">' + filesCell +
+      failedTag + '</div>' +
+      '<div class="c num' + (allSkipped ? ' dim' : '') + '">' + skipCell + '</div>' +
+      '<div class="c num' + (allSkipped ? ' dim' : '') + '">' + savedCell + '</div>' +
       '<div class="c"><span class="' + st.cls + '">' + esc(stText) + '</span></div>' +
-      '<div class="c q-ops">' + ops + '</div>' +
+      '<div class="c q-ops">' + (isStale
+        ? '<button class="btn sm" data-tact="rescan">' +
+          esc(t('web.queue.rescan')) + '</button>'
+        : (isDone
+          ? '<button class="btn sm" data-tact="report">' +
+            esc(t('web.queue.view_report')) + '</button>'
+          : del)) + '</div>' +
       '</div>';
   }
 
@@ -731,30 +723,60 @@
   /* 队列行的移除按钮：第一次点变"确认移除"，再点才删 */
   var taskArmTimers = {};
 
+  /* 删除的二次确认：常态是垃圾桶图标，点一下变红色「确认」。
+     恢复条件：5 秒到了，或者点页面空白处、按 Esc、点了别的行的垃圾桶。
+
+     为什么不是"点一次就删"：这一列很窄、又紧挨着状态，手滑一下
+     整条任务就没了（含扫描结果），重加要重扫。多一步值得。 */
+  var DISARM_MS = 5000;
+
+  function disarm(taskId) {
+    var tm = taskArmTimers[taskId];
+    if (tm) clearTimeout(tm);
+    delete taskArmTimers[taskId];
+    if (armedTasks[taskId]) {
+      delete armedTasks[taskId];
+      renderTasks();
+    }
+  }
+
+  function disarmAll(exceptId) {
+    Object.keys(armedTasks).forEach(function (id) {
+      if (id !== exceptId) disarm(id);
+    });
+  }
+
   window.armRemoveTask = function (btn, taskId) {
-    if (btn.dataset.armed === '1') {
-      clearTimeout(taskArmTimers[taskId]);
-      delete taskArmTimers[taskId];
+    if (armedTasks[taskId]) {
+      disarm(taskId);
       removeTask(taskId);
       return;
     }
-    btn.dataset.armed = '1';
-    btn.classList.remove('danger-soft');
-    btn.classList.add('danger');
-    btn.textContent = t('web.queue.confirm_remove_btn');
-    clearTimeout(taskArmTimers[taskId]);
+    // 一次只允许一个处于"待确认"，否则满屏红色按钮分不清点哪个
+    disarmAll(taskId);
+    armedTasks[taskId] = true;
+    renderTasks();
     taskArmTimers[taskId] = setTimeout(function () {
       delete taskArmTimers[taskId];
-      // 同样按任务 id 找当前那个按钮，不抓引用
-      var tr = document.querySelector('.queue-row[data-task="' + taskId + '"]');
-      var b = tr && tr.querySelector('button[data-armed]');
-      if (!b) return;
-      b.dataset.armed = '0';
-      b.classList.remove('danger');
-      b.classList.add('danger-soft');
-      b.textContent = t('web.queue.delete_task');
-    }, 3000);
+      if (!armedTasks[taskId]) return;
+      delete armedTasks[taskId];
+      renderTasks();
+    }, DISARM_MS);
   };
+
+  /* 点空白处 / Esc 撤销待确认状态。
+     用捕获阶段：行内的按钮自己 stopPropagation，不该把别人的确认取消掉。 */
+  document.addEventListener('mousedown', function (e) {
+    if (!Object.keys(armedTasks).length) return;
+    if (e.target.closest && e.target.closest('button[data-tact="remove"]')) return;
+    disarmAll(null);
+  }, true);
+
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape' && e.key !== 'Esc') return;
+    if (!Object.keys(armedTasks).length) return;
+    disarmAll(null);
+  }, true);
 
   /* 拖拽排序提交。失败时把本地顺序回滚成后端真实顺序 */
   window.reorderTasks = function (ids) {

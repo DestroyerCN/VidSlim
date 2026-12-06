@@ -41,10 +41,7 @@
 
   function start(e, row, handle) {
     if (row.dataset.sortable !== '1') return;
-    // 删除模式下不拖：那个位置已经换成删除按钮了，抓不到抓手。
-    // 这层判断是双保险（按钮替换后本来就点不到 grip）。
-    if (document.getElementById('queue-grid') &&
-        document.getElementById('queue-grid').classList.contains('del-mode')) return;
+
     var list = sortableRows();
     if (list.length < 2) return;
 
@@ -184,7 +181,7 @@
   }
 
   function updateAutoScroll(clientY) {
-    var box = document.getElementById('wrap-queue') || document.scrollingElement;
+    var box = document.getElementById('queue-tbody') || document.scrollingElement;
     var rect = box.getBoundingClientRect();
     var dir = 0;
     if (clientY < rect.top + EDGE) dir = -1;
@@ -200,7 +197,7 @@
   function scrollStep(now) {
     rafId = 0;
     if (!drag || !drag.scrollDir) return;
-    var box = document.getElementById('wrap-queue') || document.scrollingElement;
+    var box = document.getElementById('queue-tbody') || document.scrollingElement;
     var rect = box.getBoundingClientRect();
     var dt = Math.min(now - drag.lastScroll, 50) / 1000;
     drag.lastScroll = now;
