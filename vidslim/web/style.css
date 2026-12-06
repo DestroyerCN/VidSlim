@@ -1128,60 +1128,19 @@ tr.file-head td:first-child{padding-left:38px}
 
 /* ④ 赞助：这块允许花哨一点，是全页唯一带渐变和动效的卡片 */
 
-/* 跑马灯边框。
-   要点：**旋转的是伪元素，不是容器**。
-   （曾经把 animation 直接加在 .sponsor-ring 上，整个卡片跟着转成了菱形，
-   还溢出到别的板块 —— 动效只能挂在 ::before 上。）
-   做法：::before 是一块放大到 2 倍的锥形渐变，旋转时边缘始终覆盖容器；
-   ::after 铺一块中间实心、inset 2px 的面板挡住中间，只漏出 2px 光边。 */
-.sponsor-ring{
+/* ④ 赞助卡片：静态双径向渐变。
+   不做动效 —— 导航栏那圈跑马灯已经在吸引注意力，这里再动就重复了。
+   （曾经加过一圈旋转光带，转起来挺晃眼，用户要求去掉。） */
+.sponsor-card{
   position:relative;
-  border-radius:15px;
   overflow:hidden;
-  isolation:isolate;
-}
-.sponsor-ring::before{
-  content:"";
-  position:absolute;
-  left:-50%;top:-50%;
-  width:200%;height:200%;
-  background:conic-gradient(
-    from 0deg,
-    rgba(245,166,35,.9) 0deg,
-    rgba(240,124,174,1) 60deg,
-    rgba(160,140,255,1) 120deg,
-    rgba(245,166,35,.9) 180deg,
-    rgba(240,124,174,1) 240deg,
-    rgba(160,140,255,1) 300deg,
-    rgba(245,166,35,.9) 360deg);
-  animation:sponsor-run 8s linear infinite;
-  z-index:0;
-}
-@keyframes sponsor-run{
-  to{transform:rotate(360deg)}
-}
-/* 中间面板：盖住渐变中间，只留 2px 光边 */
-.sponsor-ring::after{
-  content:"";
-  position:absolute;
-  inset:2px;
-  border-radius:13px;
-  background:var(--panel);
-  z-index:1;              /* 必须高于 ::before 的 0 */
-  pointer-events:none;
-}
-/* 卡片本体浮在遮罩之上，背景透明 */
-.sponsor-ring>.sponsor-card{
-  position:relative;
-  z-index:2;
-  background:transparent;
-  border:none;
-  border-radius:13px;
+  border-radius:14px;
   padding:22px 24px;
-  overflow:hidden;
-}
-@media (prefers-reduced-motion: reduce){
-  .sponsor-ring::before{animation-duration:24s}
+  border:1px solid rgba(245,166,35,.34);
+  background:
+    radial-gradient(120% 140% at 0% 0%,rgba(245,166,35,.17),transparent 55%),
+    radial-gradient(110% 120% at 100% 100%,rgba(238,110,160,.16),transparent 55%),
+    var(--panel);
 }
 
 /* 缓慢游走的光斑，别做成闪烁 —— 一直动会分心 */
