@@ -657,7 +657,10 @@ class Bridge:
                         "size_text": _human_size(st.st_size),
                         "ext": os.path.splitext(entry.name)[1].lstrip(".").upper(),
                         "width": 0, "height": 0, "dur_sec": 0,
-                        "res_text": "-", "dur_text": "-",
+                        # 空串 = 还没探测（前端显示"获取中"）；
+                        # "-"  = 探测过了但读不到。两者不能混，否则
+                        # 刚展开就一片横杠，看着像全都读不出来。
+                        "res_text": "", "dur_text": "",
                         "_full": entry.path,
                     })
         except OSError:
@@ -675,11 +678,18 @@ class Bridge:
                 except Exception:
                     return None
 
-            # 8 路并发；探测失败就留着 "-"，不算错
+            # 8 路并发；这一个探测阶段结束后，凡是仍为空的都标成 "-"
+            # —— 那就是真的读不出来了，不能再一直显示"获取中"。
             with ThreadPoolExecutor(max_workers=8) as pool:
                 for item, info in zip(files, pool.map(work, files)):
                     if info is not None:
                         self._fill_media(item, info)
+
+            for f in files:
+                if not f["res_text"]:
+                    f["res_text"] = "-"
+                if not f["dur_text"]:
+                    f["dur_text"] = "-"
 
         for f in files:
             f.pop("_full", None)

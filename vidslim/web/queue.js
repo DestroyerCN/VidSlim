@@ -143,10 +143,12 @@
         return 0;
       });
 
+      // 文件名列左对齐（长文件名居中反而难扫读），其余列居中
       function fth(key, label) {
         var active = (sortKey === key);
         var arrow = active ? (sortDir === 'asc' ? ' ▲' : ' ▼') : '';
-        return '<div class="fth' + (active ? ' active' : '') +
+        var cls = (key === 'name') ? 'fth' : 'fth c';
+        return '<div class="' + cls + (active ? ' active' : '') +
           '" data-sort="' + key + '">' + esc(label) + arrow + '</div>';
       }
 
@@ -169,14 +171,20 @@
           esc(t('web.drafts.no_files')) + '</div>' +
           '<div></div><div></div><div></div><div></div></div>';
       } else {
+        // 空串 = 还在探测，显示"获取中"而不是横杠 ——
+        // 一打开全是一排 "-"，用户会以为这些文件都读不出来。
+        var pending = esc(t('web.drafts.fetching'));
+        function cell(v) {
+          return v ? esc(v) : '<span class="f-pending">' + pending + '</span>';
+        }
         body = files.map(function (f) {
           return '<div class="file-row">' +
             '<div class="f-name" title="' + esc(f.name) + '">' +
             esc(f.name) + '</div>' +
             '<div class="c">' + esc(f.ext || '-') + '</div>' +
             '<div class="c num">' + esc(f.size_text || '-') + '</div>' +
-            '<div class="c num">' + esc(f.res_text || '-') + '</div>' +
-            '<div class="c num">' + esc(f.dur_text || '-') + '</div>' +
+            '<div class="c num">' + cell(f.res_text) + '</div>' +
+            '<div class="c num">' + cell(f.dur_text) + '</div>' +
             '</div>';
         }).join('');
       }
