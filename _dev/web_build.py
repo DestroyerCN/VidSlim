@@ -30,6 +30,9 @@ def main() -> int:
     script = read("app.js")
     # 草稿区 + 任务队列的渲染，依赖 app.js 里的 t() 和 RULES
     qscript = read("queue.js")
+    # 队列拖拽排序。要在 queue.js 之后：它调用 queue.js 导出的
+    # renderTasksNow / reorderTasks（运行时才用，所以顺序上先定义即可）
+    drag = read("dragsort.js")
     # 接入层要在 app.js 之后：它依赖 app.js 里的 renderTable 等函数
     glue = read("bridge.js")
     body = read("body.html")
@@ -54,6 +57,9 @@ def main() -> int:
 </script>
 <script>
 {qscript}
+</script>
+<script>
+{drag}
 </script>
 <script>
 {glue}

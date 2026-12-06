@@ -1933,6 +1933,16 @@
       return call('move_task', taskId, delta);
     },
 
+    /* 拖拽排序：一次提交整份顺序，比逐条 move 稳 */
+    reorderTasks: function (ids) {
+      return call('reorder_tasks', ids);
+    },
+
+    /* 勾选 = 是否参与排队。没勾选的不执行，也不算磁盘空间 */
+    setTaskChecked: function (taskId, checked) {
+      return call('set_task_checked', taskId, !!checked);
+    },
+
     rescanTask: function (taskId) {
       return call('rescan_task', taskId);
     },

@@ -416,9 +416,15 @@ class TaskState:
         return self.completed.get(src_path)
 
     def mark_done(self, src_path: str, action: str, out_path: str = "",
-                  src_size: int = 0, out_size: int = 0, note: str = "") -> None:
+                  src_size: int = 0, out_size: int = 0, note: str = "",
+                  rule_sig: str = "") -> None:
         """
         action: encoded / skipped / failed
+
+        rule_sig 是压这个文件时用的规则指纹（见 Rule.signature）。
+        **必须记下来**：下次换一套参数（比如降质量）跑同一路径时，
+        旧成品是用别的参数压的，不能直接当成"已完成"复用 ——
+        否则成品体积会被当成预估，跳过判断就会永远说"够瘦了"。
         """
         with self._lock:
             self.completed[src_path] = {
@@ -427,6 +433,7 @@ class TaskState:
                 "src_size": src_size,
                 "out_size": out_size,
                 "note": note,
+                "rule_sig": rule_sig,
                 "when": time.strftime("%Y-%m-%d %H:%M:%S"),
             }
             self._dirty = True

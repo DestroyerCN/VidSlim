@@ -303,20 +303,20 @@
           </button>
         </div>
 
-        <div class="table-wrap" id="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th style="width:40px;text-align:center" data-i18n="web.queue.col_order">#</th>
-                <th data-i18n="web.queue.col_path">路径</th>
-                <th style="width:110px" data-i18n="web.nav.rules">压缩规则</th>
-                <th style="width:190px" data-i18n="web.queue.col_summary">文件 / 跳过 / 预计节省</th>
-                <th style="width:84px;text-align:center" data-i18n="web.tasks.col_status">状态</th>
-                <th style="width:150px;text-align:center" data-i18n="web.drafts.col_action">操作</th>
-              </tr>
-            </thead>
-            <tbody id="queue-tbody"><!-- 由 JS 渲染 --></tbody>
-          </table>
+        <!-- 队列也用 Grid：拖拽排序需要能整行浮动、留占位，
+             表格的 tr 做这些很别扭。列：勾选 / 抓手 / # / 路径 / 规则 / 摘要 / 状态 / 操作 -->
+        <div class="queue-grid" id="queue-grid">
+          <div class="qg-head">
+            <div class="c"><input type="checkbox" id="q-all" title="全选"></div>
+            <div></div>
+            <div class="c" data-i18n="web.queue.col_order">#</div>
+            <div data-i18n="web.queue.col_path">路径</div>
+            <div class="c" data-i18n="web.nav.rules">压缩规则</div>
+            <div class="c" data-i18n="web.queue.col_summary">文件 / 跳过 / 预计节省</div>
+            <div class="c" data-i18n="web.tasks.col_status">状态</div>
+            <div class="c" data-i18n="web.drafts.col_action">操作</div>
+          </div>
+          <div id="queue-tbody"><!-- 由 JS 渲染 --></div>
         </div>
 
         <div class="empty" id="empty-state" style="display:none">

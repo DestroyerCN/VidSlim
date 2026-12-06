@@ -983,6 +983,26 @@ class Bridge:
         self._mark_dirty()
         return {"ok": True, "message": ""}
 
+    def set_task_checked(self, task_id: str, checked: bool) -> Dict[str, Any]:
+        """
+        勾选 / 取消勾选一条队列任务。
+
+        没勾选的是"等待排队"：留在列表里但不会被执行，也不计入磁盘空间
+        预估。这样用户可以先排一串、只跑选中的几条。
+        正在跑的那条不许取消勾选 —— 它已经在跑了，取消勾选会让人以为
+        它停下来了。
+        """
+        store = self.engine.job_store
+        task = store.get_task(task_id)
+        if task is None:
+            return {"ok": False}
+        if task.state == jobstore.RUNNING:
+            return {"ok": False, "message": i18n.t("tip.task_locked")}
+        task.checked = bool(checked)
+        store.save()
+        self._notify_queue_changed()
+        return {"ok": True, "checked": task.checked}
+
     def remove_task(self, task_id: str) -> Dict[str, Any]:
         if not self.engine.job_store.remove_task(task_id):
             return {"ok": False, "message": i18n.t("tip.task_locked")}
@@ -996,6 +1016,41 @@ class Bridge:
         self.engine.job_store.save()
         self._mark_dirty()
         return {"ok": True, "message": ""}
+
+    def reorder_tasks(self, ordered_ids: List[str]) -> Dict[str, Any]:
+        """
+        按给定顺序重排队列（拖拽排序用，一次提交整份顺序）。
+
+        只调整传入的那些任务之间的相对顺序：把它们的"槽位"按新顺序重填，
+        其余任务（跑中的、已完成的）留在原位置不动。
+        这么处理是因为拖拽只在待执行的几条之间发生，如果整表重排，
+        已完成的那些会被甩到后面，看起来像历史记录被搅乱了。
+        """
+        store = self.engine.job_store
+        ids = [str(x) for x in (ordered_ids or [])]
+        if not ids:
+            return {"ok": False}
+
+        with store._lock:
+            by_id = {t.id: t for t in store.tasks}
+            if any(i not in by_id for i in ids):
+                return {"ok": False}
+            # 正在跑的不许被拖动
+            if any(by_id[i].state == jobstore.RUNNING for i in ids):
+                return {"ok": False, "message": i18n.t("tip.task_locked")}
+
+            picked = [by_id[i] for i in ids]
+            # 找这些任务在原列表里占的位置，按出现顺序回填
+            slots = [k for k, t in enumerate(store.tasks) if t.id in set(ids)]
+            new_tasks = list(store.tasks)
+            for slot, task in zip(slots, picked):
+                new_tasks[slot] = task
+            store.tasks = new_tasks
+            store.save()
+
+        self._mark_dirty()
+        self._notify_queue_changed()
+        return {"ok": True}
 
     def rescan_task(self, task_id: str) -> Dict[str, Any]:
         """
@@ -1051,6 +1106,7 @@ class Bridge:
                 "rule_id": t.rule_id,
                 "rule_name": t.rule_name,
                 "state": t.state,
+                "checked": getattr(t, "checked", True),
                 "file_count": t.file_count,
                 "skip_count": t.skip_count,
                 "total_bytes": t.total_bytes,

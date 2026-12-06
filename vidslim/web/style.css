@@ -800,23 +800,91 @@ tr.sub-row.collapsed{display:none}
 /* ===== 列表条目感 =====
    原来只有 td 的下边框，看着像"一条分隔线"而不是"一个个条目"。
    现在：每行底部一条线 + 悬停整行变色 + 状态色优先于悬停色 */
-tbody tr.queue-row{
-  transition:background .12s;
+/* ===== 任务队列（Grid + 拖拽） =====
+   列：勾选 34 / 抓手 26 / # 34 / 路径 剩余 / 规则 110 / 摘要 190 / 状态 84 / 操作 130 */
+.queue-grid .qg-head,
+.queue-row{
+  display:grid;
+  grid-template-columns:34px 26px 34px minmax(0,1fr) 110px 190px 84px 130px;
+  align-items:center;
 }
-tbody tr.queue-row > td{
+.queue-grid .qg-head{
+  padding:10px 12px;font-size:12px;color:var(--text-3);
   border-bottom:1px solid var(--border-soft);
+  background:var(--window);position:sticky;top:0;z-index:2;
 }
-tbody tr.queue-row:hover > td{
-  background:rgba(255,255,255,.035);
+.queue-grid .qg-head > div.c{text-align:center}
+
+.queue-row{
+  padding:11px 12px;font-size:13px;color:var(--text-2);
+  border-bottom:1px solid var(--border-soft);
+  transition:background .12s;
+  position:relative;
 }
-/* 有状态色的行，悬停时在自身底色上再提亮一点 */
-tbody tr.queue-row.running:hover > td,
-tbody tr.queue-row.stale:hover > td{
-  background:rgba(255,255,255,.06);
+.queue-row:hover{background:rgba(255,255,255,.035)}
+.queue-row.running:hover,
+.queue-row.stale:hover{background:rgba(255,255,255,.06)}
+.queue-row > .c{text-align:center;min-width:0}
+.queue-row .q-path{min-width:0;display:flex;align-items:center}
+.queue-row .q-path .path-cell{
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;
 }
-/* 最后一行**也保留**底部分隔线：容器有圆角边框，
-   最后那条线和容器底边距开，整行才像一个"条目"，而不是悬空的一行 */
-tbody tr.queue-row:last-child > td{border-bottom:1px solid var(--border-soft)}
+.queue-row .q-idx{color:var(--text-3)}
+.queue-row .q-ops{
+  display:flex;align-items:center;justify-content:center;gap:5px;
+}
+.q-ops-lock{font-size:11.5px;color:var(--text-3)}
+
+/* 没勾选 = 等待排队：整行压暗，一眼看出它不会被跑 */
+.queue-row.unchecked{opacity:.55}
+.queue-row.unchecked:hover{opacity:.8}
+.queue-row.unchecked .q-path{text-decoration:none}
+
+/* 拖拽抓手：默认是六点，鼠标按下变 grabbing */
+.grip{
+  display:inline-flex;align-items:center;justify-content:center;
+  width:22px;height:24px;border-radius:4px;
+  color:var(--text-3);cursor:grab;
+  transition:color .12s,background .12s;
+  touch-action:none;
+}
+.grip svg{width:8px;height:14px;fill:currentColor;pointer-events:none}
+.grip:hover{color:var(--text-2);background:rgba(255,255,255,.06)}
+.grip:active{cursor:grabbing}
+.grip.disabled{opacity:.2;cursor:default;pointer-events:none}
+
+/* 拖起后：浮层 + 阴影 + 轻微放大。
+   参考文档用的是浅色主题的纯白 + #f2f3f5，这里是深色主题，
+   改成比底色亮一档的实色，阴影加深，看起来才"浮"得起来。 */
+.queue-row.dragging{
+  position:fixed;
+  z-index:800;
+  margin:0;
+  border-radius:8px;
+  background:var(--card-2);
+  border:1px solid var(--border);
+  box-shadow:0 8px 24px rgba(0,0,0,.55);
+  pointer-events:none;
+  user-select:none;
+  cursor:grabbing;
+  will-change:transform;
+}
+.queue-row.dragging.lifted{
+  transition:box-shadow .12s, border-color .12s, transform .12s;
+}
+
+/* 占位块：和被拖行同高，保证列表不塌陷。
+   深色主题下用半透明白，比实色灰更自然。 */
+.drag-placeholder{
+  border:1px dashed rgba(255,255,255,.16);
+  border-radius:8px;
+  background:rgba(255,255,255,.04);
+  transition:height .16s cubic-bezier(.2,.8,.2,1);
+}
+
+/* 拖拽期间：禁用其他行的 hover，避免满屏闪 */
+.queue-dragging .queue-row:hover{background:transparent}
+.queue-dragging{cursor:grabbing}
 
 /* 草稿区状态 */
 .draft-state{font-size:12.5px;color:var(--text-3)}

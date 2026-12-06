@@ -1390,6 +1390,12 @@ class Engine:
         # 注意不能反过来"记录说失败就当作没记录去探测"：失败时复制进去的是
         # 原文件，它本身是完整的，一探测就会被当成成品复用 —— 失败品永远
         # 等不到重压。所以只要有记录，就以记录为准。
+        # 当前规则的指纹：旧成品如果不是用这套参数压的，不能直接复用。
+        # 踩过的坑：用户对压过一次的路径换更低质量，结果全被跳过 ——
+        # 因为这里直接拿旧成品的体积当预估，旧成品是高画质压的大体积，
+        # 一比较多半"省不下"，于是降质量也白降。
+        cur_sig = job.rule.signature(self.encoder) if job.rule else ""
+
         need_verify: List[Tuple[str, str]] = []
         for src, out_path in pairs:
             record = self.state.get(src)
@@ -1399,6 +1405,12 @@ class Engine:
                     continue        # 上次没压成，这次重来
                 if not self.state.is_done(src):
                     continue        # 产物被搬走了，重做
+                # 参数换了：旧成品作废，走正常流程重新采样与判断。
+                # 空的 rule_sig 是加这个字段之前留下的老记录，同样按"不确定"
+                # 处理 —— 宁可多采一次样，也不要给出错误的"跳过"结论。
+                old_sig = record.get("rule_sig") or ""
+                if cur_sig and old_sig != cur_sig:
+                    continue
                 reused[src] = {
                     "out_path": out_path,
                     "out_size": int(record.get("out_size") or 0) or _file_size(out_path),
@@ -1969,6 +1981,9 @@ class Engine:
 
             # 写完成记录（成功/跳过/失败都记，失败的不算完成）
             if task.status in (Status.DONE, Status.SKIPPED):
+                # 记下压这个文件用的规则指纹：下次换参数时靠它判断
+                # 旧成品还算不算数（见 _collect_reusable_outputs）
+                _r = getattr(task.plan, "rule", None) if task.plan else None
                 self.state.mark_done(
                     task.src_path,
                     action="encoded" if task.status == Status.DONE else "skipped",
@@ -1976,6 +1991,7 @@ class Engine:
                     src_size=task.src_size,
                     out_size=task.out_size,
                     note=task.note,
+                    rule_sig=_r.signature(self.encoder) if _r is not None else "",
                 )
             elif task.status == Status.FAILED:
                 self.state.mark_done(
@@ -2537,7 +2553,14 @@ class Engine:
         with self._lock:
             jobs = list(self.jobs)
 
+        # 只算勾选的路径。没勾选的是"等待排队"，用户可能只是想先排着，
+        # 把它算进空间需求会让提示凭空变严重。
+        store = self.job_store
         for job in jobs:
+            task = store.task_of_path(job.path) if store else None
+            if task is not None and not getattr(task, "checked", True):
+                continue
+
             need = self.output_need(job)
             if need <= 0:
                 continue

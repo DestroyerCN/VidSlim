@@ -336,25 +336,58 @@
 
     // 行内按钮：和草稿区一样统一绑事件
     if (tbody) {
-      tbody.querySelectorAll('tr[data-task]').forEach(function (tr) {
+      tbody.querySelectorAll('.queue-row').forEach(function (tr) {
         var tid = tr.dataset.task;
         tr.querySelectorAll('button[data-tact]').forEach(function (btn) {
           btn.addEventListener('click', function (e) {
             e.stopPropagation();
             var act = btn.dataset.tact;
-            if (act === 'up') window.moveTask(tid, -1);
-            else if (act === 'down') window.moveTask(tid, 1);
-            else if (act === 'remove') window.armRemoveTask(btn, tid);
+            if (act === 'remove') window.armRemoveTask(btn, tid);
             else if (act === 'rescan') window.rescanTask(tid);
             else if (act === 'report') window.openTaskReport(tid);
           });
         });
+
+        // 勾选：只切换"参与排队"，不改变顺序
+        var cb = tr.querySelector('[data-tcheck]');
+        if (cb) {
+          cb.addEventListener('click', function (e) {
+            e.stopPropagation();
+            VSACT.setTaskChecked(tid, cb.checked);
+          });
+        }
+
+        // 拖拽抓手
+        var grip = tr.querySelector('[data-grip]');
+        if (grip && window.QueueDrag) window.QueueDrag.bind(grip, tr);
       });
+    }
+
+    // 表头全选
+    var allBox = document.getElementById('q-all');
+    if (allBox) {
+      var pending = list.filter(function (v) {
+        return v.state !== 'done' && v.state !== 'running';
+      });
+      var on = pending.filter(function (v) { return v.checked !== false; }).length;
+      allBox.checked = pending.length > 0 && on === pending.length;
+      allBox.indeterminate = on > 0 && on < pending.length;
+      if (!allBox.dataset.bound) {
+        allBox.dataset.bound = '1';
+        allBox.addEventListener('change', function () {
+          var want = allBox.checked;
+          (state.tasks || []).forEach(function (v) {
+            if (v.state === 'done' || v.state === 'running') return;
+            if ((v.checked !== false) === want) return;
+            VSACT.setTaskChecked(v.id, want);
+          });
+        });
+      }
     }
 
     // 右键菜单
     if (tbody) {
-      tbody.querySelectorAll('tr[data-task]').forEach(function (tr) {
+      tbody.querySelectorAll('.queue-row').forEach(function (tr) {
         var v = state.tasks.find(function (x) { return x.id === tr.dataset.task; });
         if (!v) return;
         tr.addEventListener('contextmenu', function (e) {
@@ -383,8 +416,9 @@
     var isRunning = v.state === 'running';
     var isDone = v.state === 'done';
     var isStale = v.state === 'stale';
+    // 可排序 = 待执行且没在跑。已完成、要重扫、跑中的都不参与拖拽
+    var sortable = !isDone && !isRunning && !isStale;
 
-    // 摘要：待执行看预估，已完成看实际
     var summary;
     if (isDone) {
       summary = t('web.queue.summary_done', {
@@ -402,42 +436,64 @@
       });
     }
 
+    // ---- 勾选 ----
+    // 只有待执行/重扫的能勾；跑中的锁住（取消勾选会让人以为它停了）
+    var checked = v.checked !== false;
+    var cb;
+    if (isDone) {
+      cb = '<span class="dim">\u2014</span>';
+    } else {
+      cb = '<input type="checkbox" data-tcheck="' + esc(v.id) + '"' +
+        (checked ? ' checked' : '') +
+        (isRunning ? ' disabled' : '') + '>';
+    }
+
+    // ---- 抓手 ----
+    // 默认是拖拽抓手；点了「删除任务」才换成移除按钮（用户要求）。
+    // 不可排序的行不给抓手，避免"抓了没反应"。
+    var grip = sortable
+      ? '<span class="grip" data-grip title="' + esc(t('web.queue.drag_hint')) +
+        '"><svg viewBox="0 0 8 14" aria-hidden="true">' +
+        '<circle cx="2" cy="2.5" r="1.1"/><circle cx="6" cy="2.5" r="1.1"/>' +
+        '<circle cx="2" cy="7" r="1.1"/><circle cx="6" cy="7" r="1.1"/>' +
+        '<circle cx="2" cy="11.5" r="1.1"/><circle cx="6" cy="11.5" r="1.1"/>' +
+        '</svg></span>'
+      : '<span class="grip disabled"></span>';
+
+    // ---- 操作 ----
     var ops = '';
     if (isStale) {
       ops = '<button class="btn sm" data-tact="rescan">' +
         esc(t('web.queue.rescan')) + '</button>';
     } else if (isDone) {
-      // 报告挂在任务上：同一条路径跑过两次就有两份报告
       ops = '<button class="btn sm" data-tact="report">' +
         esc(t('web.queue.view_report')) + '</button>';
+    } else if (isRunning) {
+      // 跑中的不许移除，也不许拖动
+      ops = '<span class="q-ops-lock">' + esc(t('web.queue.running_lock')) + '</span>';
     } else {
-      // 锁定的那条：不能调顺序、不能移除
-      var lockAttr = isRunning ? ' disabled' : '';
-      ops = '<button class="btn sm icon-only" title="' + esc(t('web.queue.move_up')) +
-        '" data-tact="up"' +
-        (isRunning || idx === 0 ? ' disabled' : '') + '>\u25B2</button>' +
-        '<button class="btn sm icon-only" title="' + esc(t('web.queue.move_down')) +
-        '" data-tact="down"' +
-        (isRunning || idx === total - 1 ? ' disabled' : '') + '>\u25BC</button>' +
-        '<button class="btn sm danger-soft" data-armed="0" data-tact="remove"' +
-        lockAttr + '>' + esc(t('web.drafts.remove')) + '</button>';
+      // 默认只给一个「删除任务」；点了才变成「确认移除」
+      ops = '<button class="btn sm danger-soft" data-armed="0" data-tact="remove">' +
+        esc(t('web.queue.delete_task')) + '</button>';
     }
 
-    // 状态：复核失败要额外说明为什么
     var stText = t(st.key);
     if (isStale) stText = t('web.queue.state_stale');
 
-    return '<tr class="queue-row' + (isStale ? ' stale' : '') +
-      (isRunning ? ' running' : '') + '" data-task="' + esc(v.id) + '">' +
-      '<td style="text-align:center;color:var(--text-3)">' +
-      (isDone ? '\u2014' : (idx + 1)) + '</td>' +
-      '<td><span class="path-cell">' + esc(v.path) + '</span></td>' +
-      '<td><span class="rule-name-cell">' + esc(v.rule_name || '') + '</span></td>' +
-      '<td class="summary-cell">' + esc(summary) + '</td>' +
-      '<td style="text-align:center"><span class="' + st.cls + '">' +
-      esc(stText) + '</span></td>' +
-      '<td style="text-align:center;white-space:nowrap">' + ops + '</td>' +
-      '</tr>';
+    return '<div class="queue-row' + (isStale ? ' stale' : '') +
+      (isRunning ? ' running' : '') + (checked ? '' : ' unchecked') +
+      (sortable ? ' sortable' : '') +
+      '" data-task="' + esc(v.id) + '" data-sortable="' + (sortable ? 1 : 0) + '">' +
+      '<div class="c">' + cb + '</div>' +
+      '<div class="c">' + grip + '</div>' +
+      '<div class="c q-idx">' + (isDone ? '\u2014' : (idx + 1)) + '</div>' +
+      '<div class="q-path"><span class="path-cell">' + esc(v.path) + '</span></div>' +
+      '<div class="c"><span class="rule-name-cell">' +
+      esc(v.rule_name || '') + '</span></div>' +
+      '<div class="c summary-cell">' + esc(summary) + '</div>' +
+      '<div class="c"><span class="' + st.cls + '">' + esc(stText) + '</span></div>' +
+      '<div class="c q-ops">' + ops + '</div>' +
+      '</div>';
   }
 
   // ---------------------------------------------------------------- 对外
@@ -472,8 +528,10 @@
       lastDraftSig = ds;
       renderDrafts();
     }
+    // checked 必须算进签名：改了勾选但签名没变的话，界面就不会重绘，
+    // 看起来像"点了没反应"（踩过）
     var ts = sigOf(state.tasks, ['id', 'state', 'done_count', 'failed_count',
-                                 'saved_bytes', 'file_count']);
+                                 'saved_bytes', 'file_count', 'checked']);
     if (ts !== lastTaskSig) {
       lastTaskSig = ts;
       renderTasks();
@@ -657,20 +715,31 @@
     taskArmTimers[taskId] = setTimeout(function () {
       delete taskArmTimers[taskId];
       // 同样按任务 id 找当前那个按钮，不抓引用
-      var tr = document.querySelector('tr[data-task="' + taskId + '"]');
+      var tr = document.querySelector('.queue-row[data-task="' + taskId + '"]');
       var b = tr && tr.querySelector('button[data-armed]');
       if (!b) return;
       b.dataset.armed = '0';
       b.classList.remove('danger');
       b.classList.add('danger-soft');
-      b.textContent = t('web.drafts.remove');
+      b.textContent = t('web.queue.delete_task');
     }, 3000);
   };
 
-  window.moveTask = function (taskId, delta) {
-    VSACT.moveTask(taskId, delta).then(function (r) {
-      if (!r || !r.ok) notify((r && r.message) || t('tip.task_locked'), 'warn');
+  /* 拖拽排序提交。失败时把本地顺序回滚成后端真实顺序 */
+  window.reorderTasks = function (ids) {
+    VSACT.reorderTasks(ids).then(function (r) {
+      if (!r || !r.ok) {
+        notify((r && r.message) || t('tip.task_locked'), 'warn');
+      }
+      // 不管成败都重绘一次：成功用来对齐后端，失败用来回滚
+      // （后端的真值下一次快照就会推上来，这里先让界面回到数据状态）
+      renderTasks();
     });
+  };
+
+  /* 拖拽结束后请求重绘（位置没变时用，避免界面和后端不一致） */
+  window.renderTasksNow = function () {
+    renderTasks();
   };
 
   /* 打开某条任务的报告。报告按**任务**取，不是按路径：

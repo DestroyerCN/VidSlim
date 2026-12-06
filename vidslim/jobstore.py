@@ -63,6 +63,9 @@ class QueueTask:
     rule_name: str = ""            # 创建时的名字快照，规则被删也显示得出来
     state: str = PENDING
     created: str = ""
+    # 是否参与排队。False = "等待排队"：留在列表里但不会被执行，
+    # 也不计入磁盘空间预估（用户可能只是先排着、想等清出空间再选）。
+    checked: bool = True
     # 扫描结果摘要（界面任务行直接显示，不用展开）
     file_count: int = 0
     skip_count: int = 0
@@ -260,17 +263,20 @@ class JobStore:
             return True
 
     def next_pending_task(self) -> Optional[QueueTask]:
-        """队首那条待执行的任务。"""
+        """队首那条待执行的任务。没勾选的（等待排队）不算。"""
         with self._lock:
-            return next((t for t in self.tasks if t.state == PENDING), None)
+            return next((t for t in self.tasks
+                         if t.state == PENDING and getattr(t, "checked", True)),
+                        None)
 
     def running_task(self) -> Optional[QueueTask]:
         with self._lock:
             return next((t for t in self.tasks if t.state == RUNNING), None)
 
-    def pending_tasks(self) -> List[QueueTask]:
+    def pending_tasks(self, checked_only: bool = False) -> List[QueueTask]:
         with self._lock:
-            return [t for t in self.tasks if t.state == PENDING]
+            return [t for t in self.tasks if t.state == PENDING
+                    and (not checked_only or getattr(t, "checked", True))]
 
     def done_tasks(self) -> List[QueueTask]:
         with self._lock:

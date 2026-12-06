@@ -126,10 +126,15 @@ try:
     print("=" * 70)
 
     eng2 = make_engine(tmp, "b")
+    # 记下规则指纹 —— 换参数的成品不能复用（见 2026-12-06 的修复）。
+    # 不传签名等于"不知道当时用的什么参数"，会被判为不确定、要求重做。
+    _sig2 = eng2.rules.active().signature(eng2.encoder)
     eng2.state.mark_done(a_src, action="encoded", out_path=a_out,
-                         src_size=src_bytes, out_size=os.path.getsize(a_out))
+                         src_size=src_bytes, out_size=os.path.getsize(a_out),
+                         rule_sig=_sig2)
     eng2.state.mark_done(b_src, action="encoded", out_path=b_out,
-                         src_size=src_bytes, out_size=os.path.getsize(b_out))
+                         src_size=src_bytes, out_size=os.path.getsize(b_out),
+                         rule_sig=_sig2)
     job2 = eng2.add_folder(src_dir)
     t0 = time.time()
     eng2.scan_job(job2)
@@ -212,6 +217,53 @@ try:
 
     check("有 vsOutput 的路径不被标橙", not job.has_subdirs,
           f"subdirs={job.subdir_names}")
+
+    print()
+    print("=" * 70)
+    print("G. 换了规则参数 → 旧成品不能复用（2026-12-06 修复）")
+    print("=" * 70)
+
+    # 场景：路径压过一次（用旧规则），这次换了一套参数再来。
+    # 修复前会直接拿旧成品体积当预估，于是"降质量"也全被跳过。
+    eng6 = make_engine(tmp, "f")
+    src6 = os.path.join(tmp, "g")
+    out6_dir = os.path.join(src6, config.OUTPUT_DIR_NAME)
+    os.makedirs(out6_dir, exist_ok=True)
+    src6_file = os.path.join(src6, "第01集.mp4")
+    shutil.copy(a_src, src6_file)
+    out6_file = os.path.join(out6_dir, "第01集.mp4")
+    shutil.copy(a_out, out6_file)
+
+    # 旧规则的签名（用一个和当前不同的）
+    old_rule = eng6.rules.active()
+    old_sig = old_rule.signature(eng6.encoder) + "-old"
+    eng6.state.mark_done(src6_file, action="encoded", out_path=out6_file,
+                         src_size=os.path.getsize(src6_file),
+                         out_size=os.path.getsize(out6_file),
+                         rule_sig=old_sig)
+    job6 = eng6.add_folder(src6)
+    eng6.scan_job(job6)
+    check("参数变了 → 不复用旧成品", job6.reused_count == 0,
+          f"reused={job6.reused_count}")
+
+    # 同参数再来一次应该照旧复用
+    eng7 = make_engine(tmp, "g")
+    src7 = os.path.join(tmp, "h")
+    out7_dir = os.path.join(src7, config.OUTPUT_DIR_NAME)
+    os.makedirs(out7_dir, exist_ok=True)
+    src7_file = os.path.join(src7, "第01集.mp4")
+    shutil.copy(a_src, src7_file)
+    out7_file = os.path.join(out7_dir, "第01集.mp4")
+    shutil.copy(a_out, out7_file)
+    same_sig = eng7.rules.active().signature(eng7.encoder)
+    eng7.state.mark_done(src7_file, action="encoded", out_path=out7_file,
+                         src_size=os.path.getsize(src7_file),
+                         out_size=os.path.getsize(out7_file),
+                         rule_sig=same_sig)
+    job7 = eng7.add_folder(src7)
+    eng7.scan_job(job7)
+    check("参数没变 → 照旧复用", job7.reused_count == 1,
+          f"reused={job7.reused_count}")
 
 finally:
     shutil.rmtree(tmp, ignore_errors=True)
