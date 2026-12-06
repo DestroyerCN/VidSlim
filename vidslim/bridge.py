@@ -1004,9 +1004,21 @@ class Bridge:
         return {"ok": True, "checked": task.checked}
 
     def remove_task(self, task_id: str) -> Dict[str, Any]:
-        if not self.engine.job_store.remove_task(task_id):
+        """
+        从队列里删掉一条任务。
+
+        同时要把它在引擎里的 job 也摘掉 —— 上方的统计条（合计路径/文件/
+        时长/预计耗时）是按 engine.jobs 算的，只删队列条目的话任务没了、
+        数字还在，看着像没删干净。
+        """
+        store = self.engine.job_store
+        task = store.get_task(task_id)
+        if task is None or not store.remove_task(task_id):
             return {"ok": False, "message": i18n.t("tip.task_locked")}
-        self.engine.job_store.save()
+        # 用现成的 remove_folder：它会把 job 从 self.jobs 摘掉并持久化，
+        # 统计条下次快照就跟着变了。采样缓存保留，重新加回来免重采。
+        self.engine.remove_folder(task.path)
+        store.save()
         self._mark_dirty()
         return {"ok": True, "message": ""}
 

@@ -11,7 +11,64 @@ Each entry records what changed, why, and what it affects.
 
 ---
 
-## 2026-12-06 队列列结构改版（22:20）
+## 2026-12-06 队列对齐与滚动条占位（22:40）
+
+### ① 抓手位置
+
+从"路径左边"移到**路径和压缩规则之间**。列宽顺序改成
+`勾选 34 / # 30 / 路径 剩余 / 抓手 28 / 规则 96 / 文件 54 / 跳过 54 / 节省 92 / 状态 68 / 删除 96`。
+
+### ② 表头没对齐（差 10px）
+
+量出来的数据：
+```
+表头: 路径@467 压缩规则@703 文件@778 ……
+行:   路径@462 默认规则@693 0@768 ……   ← 每列偏 10px
+```
+
+根因是**表头在滚动容器外面**，`#queue-tbody` 里 `scrollbar-gutter:stable`
+占了位置，行比表头窄 10px。
+
+试过两条路都不行：
+- JS 量 `offsetWidth - clientWidth` → 用了 gutter 之后**恒为 0**
+- JS 量「表头宽 − 行宽」补 padding → 没生效（时机/取值不稳）
+
+**最终方案**：整个 `.queue-grid` 一个滚动容器，表头 `position:sticky`。
+表头和行天然同宽，一行 JS 都不用。实测各列中心 x 完全一致。
+
+### ③ 删除按钮悬停变红
+
+原来只变了图标颜色（`color`），现在整个按钮渐变到红底，
+过渡 `.16s ease`（`color / background-color / border-color`）。
+
+### ④ 空队列不显示表头
+
+`renderTasks` 里找的还是旧 id `table-wrap`（早就改成 `queue-grid` 了），
+`wrap` 恒为 null，所以从来没隐藏过。改对之后实测空队列时
+表头高 0、整块 `display:none`。
+
+### ⑤ 删了任务，时长和耗时还在
+
+`remove_task` 只删队列条目，**没删 `engine.jobs` 里的 job** ——
+上方统计条是按 `engine.jobs` 算的，所以数字留着。
+
+改成删队列的同时调 `engine.remove_folder(path)`（它负责摘 job + 持久化；
+采样缓存保留，加回来免重采）。实测删一条后「合计 3 路径」→「2 路径」。
+
+### ⑥ 滚动条出现时界面跳一下
+
+给会竖向滚动的容器统一加 `scrollbar-gutter:stable`：
+
+| 容器 | 结果 |
+|---|---|
+| 添加路径 `.table-wrap` | stable |
+| 报告 `.report-list` | stable |
+| 规则 `.rule-list` | stable |
+| 设置 `.settings-content` | stable |
+
+队列那边因为改成整块滚动、表头 sticky，本来就不会跳，不需要 gutter。
+
+（22:20）
 
 用户试过之后提了六条，前一条是回退上一轮的删除模式开关。
 

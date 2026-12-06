@@ -315,7 +315,8 @@
   function renderTasks() {
     var tbody = document.getElementById('queue-tbody');
     var empty = document.getElementById('empty-state');
-    var wrap = document.getElementById('table-wrap');
+    // 容器已从 table-wrap 改成 queue-grid：没任务时整块（含表头）都要藏起来
+    var wrap = document.getElementById('queue-grid');
     if (!tbody) return;
 
     var list = currentList();
@@ -499,9 +500,9 @@
       '" data-task="' + esc(v.id) + '" data-sortable="' + (sortable ? 1 : 0) + '">' +
       '<div class="c">' + dot + '</div>' +
       '<div class="c q-idx">' + (isDone ? '\u2014' : (idx + 1)) + '</div>' +
-      '<div class="c">' + grip + '</div>' +
       '<div class="q-path"><span class="path-cell" title="' + esc(v.path) + '">' +
       esc(v.path) + '</span></div>' +
+      '<div class="c">' + grip + '</div>' +
       '<div class="c"><span class="rule-name-cell">' +
       esc(v.rule_name || '') + '</span></div>' +
       '<div class="c num' + (allSkipped ? ' dim' : '') + '">' + filesCell +

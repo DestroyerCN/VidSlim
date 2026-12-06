@@ -156,6 +156,20 @@ body{
 /* ============ 表格 ============ */
 /* 左右下三边距一律 22px：下边原来 12px，视觉上贴得太紧，
    和大左距不对称。改成一个变量方便以后统一调 */
+/* 所有会竖向滚动的列表容器：**始终给滚动条留出位置**。
+   否则内容少时没有滚动条、一多就挤出来一条，整个表格往左跳 8px ——
+   点开一条路径就能看到界面抖一下（用户反馈过）。
+   scrollbar-gutter: stable 让位置一直占着，滚动条出现/消失都不影响布局。 */
+/* 会滚动的容器都预留滚动条位置。
+   注意队列那边已经改成整块滚动（表头和行同容器），不需要这一条 ——
+   它已经天然不跳。这里列的是其余几个。 */
+.table-wrap, .report-list, .rule-list, .rule-content, .settings-content{
+  scrollbar-gutter:stable;
+}
+/* 滚动条实际宽度。Chromium 下稳定占位后一般就是 0 或固定值，
+   这里按 computed 宽度动态写：JS 在渲染后量一次填进 --sbw。
+   没量到就按 0 算（没占位，也不会错位）。 */
+.queue-grid{--sbw:0px}
 .table-wrap{flex:1 1 auto;min-height:0;margin:0 var(--gutter) var(--gutter);border:1px solid var(--border-soft);border-radius:var(--radius);overflow:auto;background:var(--panel)}
 table{width:100%;border-collapse:collapse;font-size:13px}
 /* 队列表格用固定布局：列宽严格按 th 上的 width 分配，
@@ -810,13 +824,16 @@ tr.sub-row.collapsed{display:none}
   border:1px solid var(--border-soft);
   border-radius:var(--radius);
   background:var(--panel);
-  /* 行变多时要能滚，且内容不许画到圆角之外 ——
-     之前没有 overflow，长列表和拖拽浮层会溢出到窗口底部（用户截图）。 */
-  overflow:hidden;
-}
-#queue-tbody{
-  flex:1 1 auto;min-height:0;
+  /* 自己滚：表头和行在同一容器里，列宽天然对齐。
+     overflow:hidden 换成 auto 之后依然不会画到圆角外面。 */
   overflow-y:auto;overflow-x:hidden;
+}
+/* 让**整块一起滚**，表头用 sticky 固定在顶部。
+   之前是表头在外面、#queue-tbody 自己滚，两者宽度差一个滚动条，
+   表头每列都偏 10px（用户截图指出）。同一个滚动容器里就天然对齐，
+   也不用 JS 去量滚动条宽度。 */
+#queue-tbody{
+  flex:none;
 }
 
 .queue-grid .qg-head,
@@ -825,15 +842,18 @@ tr.sub-row.collapsed{display:none}
   /* 最后一列给足宽度：删除按钮变「确认」时要放得下两个字，
    英文 Sure? 更宽。列宽不够就会盖住左边「状态」列（踩过）。
    96px 可以容下大部分语言，更长的靠 ellipsis。 */
-  grid-template-columns:34px 30px 24px minmax(0,1fr) 96px 54px 54px 92px 68px 96px;
+  grid-template-columns:34px 30px minmax(0,1fr) 28px 96px 54px 54px 92px 68px 96px;
   align-items:center;
 }
 /* 表头行高不高于内容行 */
+/* 表头不滚动，但下面的列表有滚动条占位。
+   右侧补同样宽度，否则表头每一列都会比行偏出半个滚动条（实测差 10px）。 */
 .queue-grid .qg-head{
   padding:9px 12px;font-size:11.5px;color:var(--text-3);
   border-bottom:1px solid var(--border-soft);
   background:var(--window);
   flex:none;
+  position:sticky;top:0;z-index:3;
 }
 .queue-grid .qg-head > div.c{text-align:center}
 
@@ -895,7 +915,16 @@ tr.sub-row.collapsed{display:none}
   transition:color .12s,background .12s,border-color .12s;
 }
 .del-btn svg{width:13px;height:13px}
-.del-btn:hover{color:var(--danger,#d84a4a);border-color:rgba(216,74,74,.45)}
+/* 悬停：整个按钮渐变到红色（不只是图标变色）。
+   过渡时长稍长一点，让它"润"过去而不是闪一下。 */
+.del-btn{
+  transition:color .16s ease,background-color .16s ease,border-color .16s ease;
+}
+.del-btn:hover{
+  color:#fff;
+  background:var(--danger,#d84a4a);
+  border-color:transparent;
+}
 .del-btn.armed{
   color:#fff;background:var(--danger,#d84a4a);border-color:transparent;
   padding:0 10px;
