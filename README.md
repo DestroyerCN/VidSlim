@@ -114,6 +114,53 @@ _dev\venv313\Scripts\python _dev\build.py
 | `crash` | 崩溃归档（最慢） | ~42 s |
 | `shutdown` | 自动关机状态机（关机函数已打桩，不会真关机） | ~3 s |
 
+### 常用操作 | Common commands
+
+| 想干什么 | 命令 |
+|---|---|
+| What you want | Command |
+|---|---|
+| 跑源码 | `_dev\venv313\Scripts\python VidSlim.py` |
+| Run from source | `_dev\venv313\Scripts\python VidSlim.py` |
+| 改完界面看效果 | `python _dev\web_build.py`，然后跑源码 |
+| Preview UI changes | `python _dev\web_build.py`, then run from source |
+| 跑测试（自动选组） | `python _dev\t.py` |
+| Run tests (auto group) | `python _dev\t.py` |
+| 打 exe | `python _dev\build.py` |
+| Build executable | `python _dev\build.py` |
+
+### 四个容易踩的点 | Four things that bite
+
+**1. 改了前端必须跑 `web_build.py`**
+界面是拼出来的：`body.html` + `style.css` + `app.js` + `bridge.js` 合成
+`vidslim\web\index.html`。后者不进 git，改完不组装等于没改。
+打包时读的是已有 `index.html`，只跑 `web_build` 不重新打包，exe 里还是旧界面。
+
+**1. Frontend changes require `web_build.py`**
+The UI is assembled from `body.html`, `style.css`, `app.js` and `bridge.js` into
+`vidslim\web\index.html`, which is not tracked. Editing sources without rebuilding
+changes nothing — and `build.py` packages whatever `index.html` already exists.
+
+**2. `_dev/venv313` 这个路径不能改**
+`build.py` 和 `t.py` 都按这个路径找解释器。
+
+**2. The `_dev/venv313` path is fixed**
+Both `build.py` and `t.py` look for the interpreter there.
+
+**3. 不要删 `.gitignore` 里那几项**
+`testvideo/`、`_internal/`、`bin/`、`runtime.json` 等都是本机的东西。
+其中那几个 `.json` 存着真实素材路径，提交上去等于泄露目录结构。
+
+**3. Do not remove entries from `.gitignore`**
+`testvideo/`, `_internal/`, `bin/` and the `.json` files are machine-local.
+The JSON files record real source paths — committing them leaks the folder layout.
+
+**4. 打 exe 前先 `web_build.py`**
+`build.py` 只打包已有的 `index.html`，不会替你组装。
+
+**4. Run `web_build.py` before `build.py`**
+`build.py` only packages the existing `index.html`; it does not assemble one.
+
 ### 目录结构 | Project structure
 
 ```
@@ -153,12 +200,14 @@ Vidslim/
 │   ├── verify_*.py             # 端到端验证 | End-to-end verification
 │   ├── vidslim.ico             # 程序图标 | Application icon
 │   └── venv313/                # 虚拟环境，不进 git | Virtualenv, not tracked
-├── docs/                       # 开发文档存档 | Development documents
-│   ├── 开发记录.md              # 历史记录（已拆入 CHANGELOG） | Historical log
+├── docs/                       # 方案稿存档 | Design records
+│   ├── INDEX.md                # 本目录索引与状态说明 | Index and status notes
+│   ├── 开发记录.md              # 历史记录（已归档，不再更新） | Archived log
 │   ├── 规则配置方案.md           # 压缩规则设计稿 | Compression profile design
 │   ├── 运行配置方案.md           # 应用配置设计稿 | Application settings design
 │   ├── 前端改造-方案对齐.md      # 界面改版需求来源 | UI redesign requirements
-│   └── 失败处理方案.md           # 失败分类设计 | Failure handling design
+│   ├── 文件分类方案.md           # 早期目录清理依据 | Early cleanup rationale
+│   └── 失败处理方案.md           # 失败分类设计（已过时） | Failure design (outdated)
 ├── bin/                        # ffmpeg / ffprobe，自行下载 | Download separately
 ├── CHANGELOG.md                # 更新日志 | Changelog
 ├── USER_GUIDE.md               # 使用说明 | User guide

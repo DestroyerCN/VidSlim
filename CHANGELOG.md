@@ -30,7 +30,7 @@ Each entry records what changed, why, and what it affects.
 三个文件名全大写，一行中文一行英文对照。
 
 **其他改动**：
-- `docs/README.md` —— 目录索引，标明每份方案稿的状态（已实施 / 已过时 / 现行）
+- `docs/INDEX.md` —— 目录索引，标明每份方案稿的状态（已实施 / 已过时 / 现行）
 - `docs/开发记录.md` —— 加归档说明，不再维护
 - `使用说明.txt` 删除，`make_clean_zip.py` 的打包清单改指向 `USER_GUIDE.md`
 - `.gitignore` 保留对旧 txt 的排除规则，并在注释里说明原因
@@ -41,6 +41,12 @@ Each entry records what changed, why, and what it affects.
 
 **顺带修正的过时内容**：README 里的目录结构、编码参数、测试耗时都按当前实际重写，
 不再沿用开发记录里 tkinter 时代的描述。
+
+**12:30 二次整理**（用户反馈"为啥有俩 README"）：
+- `docs/README.md` → `docs/INDEX.md`，避开与根目录 README 同名
+- `docs/开发环境搭建.md` 删除，独有两节（常用操作表、四个容易踩的点）搬进 README
+- README 目录树补上 `INDEX.md` 和 `文件分类方案.md`（原先漏列）
+- CHANGELOG 里提到的历史文件名不改 —— 那是当时的事实记录
 
 ：依赖清单 + 素材生成 + 去硬编码（11:35）
 
