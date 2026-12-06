@@ -428,34 +428,6 @@ tr.sub-row.collapsed{display:none}
 }
 .form-row .label>.info-dot{flex:none}
 
-/* 规则页的 ⓘ 气泡：不写在 DOM 里（会撑破 label 宽度），
-   由 JS 在悬停时创建并挂到 body 下用 fixed 定位。
-   .info-pop 原有的 absolute 定位在这里被覆盖。 */
-/* 规则页的 ⓘ 气泡：**完全脱离布局**。
-   挂在 body 下、absolute + 页面坐标，不属于任何 label / form-row，
-   所以它的宽度不会参与父级计算（之前写进 DOM 时 224px 会把 170px 的
-   label 判成"放不下"，测试报过 10 处）。 */
-.info-pop-floating{
-  position:absolute;
-  right:auto;bottom:auto;
-  z-index:9999;
-  display:none;
-  opacity:0;
-  transition:opacity .12s;
-  /* 浮层要"浮"起来：深底 + 明显阴影 + 亮一点的边框，
-     否则贴在控件上会像多出来的一行字（用户这么反馈过）。 */
-  /* 半透明 + 毛玻璃：气泡必然要和下面的行重叠（行距 40px、气泡 50px），
-     实心底色会让人以为是多出来的一行字；半透明显然是"浮在上面"。 */
-  background:rgba(48,52,62,.97);
-  backdrop-filter:blur(6px);
-  border:1px solid rgba(120,130,150,.55);
-  color:var(--text);
-  line-height:1.5;
-  border-radius:8px;
-  box-shadow:0 12px 30px rgba(0,0,0,.6), 0 2px 6px rgba(0,0,0,.4);
-  pointer-events:none;
-}
-
 .form-row .hint{font-size:11.5px;color:var(--text-3);margin-top:4px;grid-column:2}
 .form-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px 22px}
 .select{position:relative}
@@ -1007,6 +979,38 @@ tr.file-head td:first-child{padding-left:38px}
 .info-dot:hover .info-pop,
 .info-dot:focus-within .info-pop,
 .info-dot:focus .info-pop{opacity:1;visibility:visible;transform:translateY(0)}
+
+/* 规则页的 ⓘ 气泡：**完全脱离布局**。
+   挂在 body 下、absolute + 页面坐标，不属于任何 label / form-row，
+   所以它的宽度不会参与父级计算（之前写进 DOM 时 224px 会把 170px 的
+   label 判成"放不下"，测试报过 10 处）。
+
+   ⚠️ 这段必须放在 .info-pop 之后！同优先级下谁在后面谁生效，
+   放前面的话 .info-pop 的 bottom:calc(100% + 9px) 会盖回来，
+   于是 top 和 bottom 同时存在、元素被拉伸成一行高，文字就溢出到框外
+   （踩过：气泡只包住第一行）。 */
+.info-pop.info-pop-floating{
+  position:absolute;
+  right:auto;
+  bottom:auto;
+  height:auto;
+  width:224px;
+  z-index:9999;
+  display:none;
+  opacity:0;
+  transition:opacity .12s;
+  background:rgba(48,52,62,.97);
+  backdrop-filter:blur(6px);
+  border:1px solid rgba(120,130,150,.55);
+  color:var(--text);
+  font-size:11.5px;
+  line-height:1.55;
+  border-radius:8px;
+  box-shadow:0 12px 30px rgba(0,0,0,.6), 0 2px 6px rgba(0,0,0,.4);
+  pointer-events:none;
+  transform:none;
+  visibility:visible;
+}
 
 /* ============ 通用确认弹窗 ============ */
 .vs-modal-mask{
