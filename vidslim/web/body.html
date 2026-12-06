@@ -712,7 +712,7 @@
       </section>
 
       <!-- ============ 关于 ============
-           四个板块：软件介绍、使用说明、问题上报、赞助。
+           四个板块：软件介绍、使用说明、问题反馈、赞助。
            布局沿用设置页：左侧快速跳转 + 右侧分组卡片。 -->
       <section class="view" id="view-about">
         <div class="view-head">
@@ -722,7 +722,7 @@
           <div class="settings-nav" id="about-nav">
             <div class="n-item active" data-sec="abt-intro" onclick="scrollToSec('abt-intro')"><svg class="i i-sm"><use href="#i-info"/></svg><span data-i18n="web.about.intro">软件介绍</span></div>
             <div class="n-item" data-sec="abt-guide" onclick="scrollToSec('abt-guide')"><svg class="i i-sm"><use href="#i-report"/></svg><span data-i18n="web.about.guide">使用说明</span></div>
-            <div class="n-item" data-sec="abt-feedback" onclick="scrollToSec('abt-feedback')"><svg class="i i-sm"><use href="#i-bug"/></svg><span data-i18n="web.about.feedback">问题上报</span></div>
+            <div class="n-item" data-sec="abt-feedback" onclick="scrollToSec('abt-feedback')"><svg class="i i-sm"><use href="#i-bug"/></svg><span data-i18n="web.about.feedback">问题反馈</span></div>
             <div class="n-item" data-sec="abt-sponsor" onclick="scrollToSec('abt-sponsor')"><svg class="i i-sm"><use href="#i-heart"/></svg><span data-i18n="web.about.sponsor">赞助</span></div>
           </div>
 
@@ -765,15 +765,15 @@
               </div>
             </section>
 
-            <!-- ③ 问题上报
+            <!-- ③ 问题反馈
                  三步走：写描述 → 生成反馈包 → 发邮件。
                  邮件主题按固定格式生成，收件端才能靠规则自动归类。 -->
-            <!-- ③ 问题上报
+            <!-- ③ 问题反馈
                  一块搞定：填内容 → 点复制 → 粘到自己的邮箱。
                  不做 mailto（用户没配客户端就没反应），不生成反馈包
                  （多一个文件多一道手续），只给一段能直接粘贴的文字。 -->
             <section class="set-sec" id="abt-feedback">
-              <div class="sec-title"><svg class="i"><use href="#i-bug"/></svg><span data-i18n="web.about.feedback">问题上报</span></div>
+              <div class="sec-title"><svg class="i"><use href="#i-bug"/></svg><span data-i18n="web.about.feedback">问题反馈</span><span class="sec-title-note" data-i18n="web.about.slow_reply">处理不一定及时，请见谅。</span></div>
 
               <div class="group-card">
                 <!-- 先亮邮箱：用户要发到哪，得一眼看见 -->
@@ -840,7 +840,6 @@
                   </button>
                   <span class="about-row-text" data-i18n="web.about.issue_hint">习惯用 Issue 的话走这条，邮件那条留作备用。</span>
                 </div>
-                <p class="about-para about-slow" data-i18n="web.about.slow_reply">处理不一定及时，请见谅。</p>
               </div>
             </section>
 
@@ -848,8 +847,11 @@
             <!-- ④ 赞助 -->
             <section class="set-sec" id="abt-sponsor">
               <div class="sec-title"><svg class="i"><use href="#i-heart"/></svg><span data-i18n="web.about.sponsor">赞助</span></div>
-              <div class="sponsor-card">
-                <div class="sponsor-glow"></div>
+              <!-- 跑马灯边框：外层转一圈光带，内层实心盖住中间只留边。
+                   具体原理见 style.css 的 .sponsor-ring -->
+              <div class="sponsor-ring">
+                <div class="sponsor-card">
+                  <div class="sponsor-glow"></div>
                 <div class="sponsor-head">
                   <div class="sponsor-title" data-i18n="web.about.sponsor_title">顺手请作者喝杯水</div>
                   <div class="sponsor-sub" data-i18n="web.about.sponsor_sub">觉得好用的话可以意思一下，不赞助也照样是完整功能。</div>
@@ -865,6 +867,7 @@
                       <svg class="i i-xs"><use href="#i-info"/></svg>
                       <span data-i18n="web.about.sponsor_free">再次说明：赞助完全自愿，不影响任何功能。</span>
                     </div>
+                  </div>
                   </div>
                 </div>
               </div>

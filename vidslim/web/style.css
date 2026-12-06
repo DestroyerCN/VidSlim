@@ -349,6 +349,10 @@ tr.sub-row.collapsed{display:none}
   display:flex;align-items:center;gap:8px;padding-bottom:8px;border-bottom:1px solid var(--border-soft)}
 .set-sec>.sec-title .badge-mini{font-size:10.5px;font-weight:500;color:var(--text-3);
   border:1px solid var(--border);border-radius:9px;padding:1px 7px}
+/* 标题旁的补充说明：弱化但不缩到看不见 —— 它是一句承诺，不是脚注 */
+.set-sec>.sec-title .sec-title-note{
+  margin-left:auto;font-size:11.5px;font-weight:400;
+  color:var(--text-3);letter-spacing:.2px}
 
 /* ============ 分组卡片 / 表单 ============ */
 .group-card{background:var(--panel);border:1px solid var(--border-soft);border-radius:var(--radius);padding:16px 18px;margin-bottom:16px}
@@ -1071,11 +1075,54 @@ tr.file-head td:first-child{padding-left:38px}
   max-height:170px;overflow:auto;
 }
 
-/* ④ 赞助：这块允许花哨一点，是全页唯一带渐变和微动效的卡片 */
+/* ④ 赞助：这块允许花哨一点，是全页唯一带渐变和动效的卡片 */
+
+/* 跑马灯边框。
+   做法：外层是一圈 conic-gradient（背景 5 圈/秒转），
+   内层铺一层实心背景盖住中间，只从边缘漏出来 1px ——
+   于是看起来就是一道光沿着边框跑。
+   不用 border-image 是因为它不支持动画。 */
+.sponsor-ring{
+  position:relative;
+  padding:1.8px;                 /* 就是光带的宽度 */
+  border-radius:15px;
+  overflow:hidden;
+  isolation:isolate;
+}
+.sponsor-ring::before{
+  content:"";
+  position:absolute;
+  /* 放大到能盖住旋转时的四个角，否则转起来会露出空档 */
+  width:200%;height:200%;
+  left:-50%;top:-50%;
+  /* 光带占的角度决定它看起来有多长：
+     从 0 度渐入，到 150 度最亮，再渐出到 210 度。
+     剩下 150 度是暗的 —— 留白才看得出"在跑"。 */
+  background:conic-gradient(
+    from 0deg,
+    transparent 0deg,
+    rgba(245,166,35,.35) 45deg,
+    rgba(255,190,80,1) 90deg,
+    rgba(240,124,174,1) 130deg,
+    rgba(160,140,255,1) 165deg,
+    rgba(143,123,240,.3) 195deg,
+    transparent 230deg,
+    transparent 360deg);
+  animation:sponsor-run 5s linear infinite;
+  z-index:-1;
+}
+@keyframes sponsor-run{
+  to{transform:rotate(360deg)}
+}
+/* 用户在系统里关掉动效时不要转 */
+@media (prefers-reduced-motion: reduce){
+  .sponsor-ring::before{animation:none}
+}
+
 .sponsor-card{
   position:relative;overflow:hidden;
-  border-radius:14px;padding:22px 24px;
-  border:1px solid rgba(245,166,35,.34);
+  border-radius:13.2px;padding:22px 24px;
+  border:none;
   background:
     radial-gradient(120% 140% at 0% 0%,rgba(245,166,35,.17),transparent 55%),
     radial-gradient(110% 120% at 100% 100%,rgba(238,110,160,.16),transparent 55%),
