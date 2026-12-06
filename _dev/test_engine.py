@@ -11,9 +11,10 @@ sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 from vidslim import cache, config, engine, probe  # noqa: E402
 
-FIX = r"./_dev\fixtures"
-TMP_CACHE = r"./_dev\_eng_cache.json"
-TMP_STATE = r"./_dev\_eng_state.json"
+DEV = os.path.dirname(os.path.abspath(__file__))
+FIX = os.path.join(DEV, "fixtures")
+TMP_CACHE = os.path.join(DEV, "_eng_cache.json")
+TMP_STATE = os.path.join(DEV, "_eng_state.json")
 
 
 def gb(n):

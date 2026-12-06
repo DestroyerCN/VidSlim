@@ -1,0 +1,17 @@
+# VidSlim 依赖
+#
+# 只列**运行时和打包**需要的。测试脚本用的都是标准库，不用装别的。
+#
+# 安装（项目根目录下）：
+#     python -m venv _dev/venv313
+#     _dev\venv313\Scripts\pip install -r requirements.txt
+#
+# 版本按 2026-12-06 本机实测锁定的，都是当时的最新稳定版。
+# 升级前先跑一遍 _dev/t.py all，这套组合是验证过的。
+
+pywebview==6.2.1       # 界面外壳。Windows 上走 WebView2（系统自带 Edge 内核）
+pillow==12.3.0         # 托盘图标绘制、截图比对
+pystray==0.19.5        # 系统托盘
+
+# 打包用（只在本机打 exe 时需要，跑源码不用）
+pyinstaller==6.22.3

@@ -9,8 +9,9 @@ sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 from vidslim import config, encoder, probe, rules, verify  # noqa: E402
 
-FIX = r"./_dev\fixtures"
-OUT = r"./_dev\_out"
+DEV = os.path.dirname(os.path.abspath(__file__))
+FIX = os.path.join(DEV, "fixtures")
+OUT = os.path.join(DEV, "_out")
 os.makedirs(OUT, exist_ok=True)
 
 
