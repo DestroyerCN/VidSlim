@@ -140,8 +140,8 @@ class Bridge:
         self._stop = threading.Event()
         self._pusher: Optional[threading.Thread] = None
 
-        # 界面上"勾选了哪些路径"由前端维护，但刷新要用它，所以镜像一份
-        self._checked: set = set()
+        # 勾选状态不再单独维护一份：统一存在 QueueTask.checked 里，
+        # 前端、统计条、刷新都读同一个字段（以前两套并存出过不一致）。
 
         # 底行硬件占用。空闲时一次都不采 —— 每采一次要起 nvidia-smi 和
         # 读进程表，空闲时白烧 CPU，而界面那时候本来就显示 "-"。
@@ -291,10 +291,19 @@ class Bridge:
         done = raw.get("done") or 0
         progress = raw.get("progress") or 0
 
+        # 统计条上的"合计 N 路径"只数勾选的 —— 没勾选的是等待排队，
+        # 不参与执行，数进去和下面的"可压缩/预计耗时"对不上。
+        store = self.engine.job_store
+        checked_paths = {
+            t.path for t in store.tasks if getattr(t, "checked", True)
+        }
+        counted_jobs = [j for j in jobs if j.get("path") in checked_paths]
+
         return {
             "jobs": jobs,
             "totals": {
-                "paths": len(jobs),
+                "paths": len(counted_jobs),
+                "paths_all": len(jobs),
                 "files": totals.get("files", 0),
                 "encode": totals.get("encode", 0),
                 "skip": totals.get("skip", 0),
@@ -347,7 +356,10 @@ class Bridge:
         return {
             "id": job.path,
             "path": job.path,
-            "checked": job.path in self._checked,
+            # 勾选状态只有一个来源：队列任务的 checked。
+            # 以前这里用 _checked 集合（前端另同步一份），两套并存时
+            # 出现过"界面勾了、统计没算"的不一致。
+            "checked": self._is_checked(job.path),
             "expanded": False,                      # 展开状态归前端管
             "files_count": job.total_files,
             "encode": job.encode_count,
@@ -379,9 +391,25 @@ class Bridge:
     # 界面可调用的操作
     # ------------------------------------------------------------------
 
+    def _is_checked(self, path: str) -> bool:
+        """这条路径在队列里是否被勾选（没进队列就算勾选，兼容老界面）。"""
+        store = self.engine.job_store
+        task = next((t for t in store.tasks if t.path == path), None)
+        return True if task is None else getattr(task, "checked", True)
+
     def set_checked(self, paths: List[str]) -> None:
-        """前端同步勾选状态，刷新时要用。"""
-        self._checked = set(paths or [])
+        """批量设置勾选：写进队列任务，和行内勾选走同一个字段。"""
+        wanted = set(paths or [])
+        store = self.engine.job_store
+        changed = False
+        for t in store.tasks:
+            want = t.path in wanted
+            if getattr(t, "checked", True) != want:
+                t.checked = want
+                changed = True
+        if changed:
+            store.save()
+            self._mark_dirty()
 
     def pick_folder(self) -> Dict[str, Any]:
         """
@@ -830,7 +858,7 @@ class Bridge:
         if task is not None and task.state != jobstore.RUNNING:
             self.engine.job_store.remove_task(task.id)
         self.engine.job_store.save()
-        self._checked.discard(path)
+
         self._mark_dirty()
         return {"ok": True}
 
@@ -841,7 +869,8 @@ class Bridge:
         没勾选时返回 needs_choice，让前端提示"请先勾选要刷新的路径"，
         不要静默什么都不做 —— 用户会以为按钮坏了。
         """
-        paths = [p for p in self._checked if self.engine.has_folder(p)]
+        paths = [t.path for t in self.engine.job_store.tasks
+                 if getattr(t, "checked", True) and self.engine.has_folder(t.path)]
         if not paths:
             return {"ok": False, "message": i18n.t("tip.refresh_hint")}
 
@@ -1135,13 +1164,17 @@ class Bridge:
         pend = [t for t in store.tasks if t.state == jobstore.PENDING]
         run = [t for t in store.tasks if t.state == jobstore.RUNNING]
         done = [t for t in store.tasks if t.state == jobstore.DONE]
-        waiting = pend + run
+        # 统计条只算勾选的：没勾选的是"等待排队"，不执行也不占空间，
+        # 数进去会和用户看到的"待执行 N"对不上（用户反馈过）。
+        # 正在跑的那条无论勾没勾都要算 —— 它确实在跑。
+        waiting = [t for t in pend + run if getattr(t, "checked", True)]
         return {
             "drafts": [draft_view(d) for d in store.drafts],
             "tasks": [task_view(t) for t in store.tasks],
             "stats": store.stats(),
             "totals": {
                 "paths": len(waiting),
+                "paths_all": len(pend) + len(run),
                 "files": sum(t.file_count for t in waiting),
                 "skip": sum(t.skip_count for t in waiting),
                 "size": _human_size(sum(t.total_bytes for t in waiting)),

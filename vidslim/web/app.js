@@ -129,24 +129,10 @@ function pickRule(pid, rid, e){
     renderTable();
   });
 }
-function togglePathCheck(id, checked){
-  const p = DATA.find(x=>x.id===id);
-  if(p) p.checked = checked;
-  document.getElementById('cb-all').checked = DATA.every(x=>x.checked);
-  syncChecked();
-}
-function toggleAll(el){
-  DATA.forEach(p=>p.checked = el.checked);
-  renderTable();
-  syncChecked();
-}
-
-/* 勾选状态同步给后端 —— 「刷新」只刷勾选的路径，后端要知道勾了哪些 */
-function syncChecked(){
-  if(typeof VSACT !== 'undefined' && typeof window.pywebview !== 'undefined'){
-    VSACT.syncChecked();
-  }
-}
+/* 草稿区的勾选已经取消（勾选现在只存在于任务队列的每条任务上）。
+   togglePathCheck / toggleAll / syncChecked 三个函数随之删除 ——
+   它们会把 window.DATA 里已经不存在的 checked 字段当作勾选列表发给后端，
+   结果是一次空数组，等于**每次刷新都把所有任务取消勾选**（踩过）。 */
 function togglePath(id){
   const p = DATA.find(x=>x.id===id);
   if(p){ p.expanded = !p.expanded; renderTable(); }

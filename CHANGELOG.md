@@ -11,7 +11,48 @@ Each entry records what changed, why, and what it affects.
 
 ---
 
-## 2026-12-06 队列对齐与滚动条占位（22:40）
+## 2026-12-06 gutter 补色 + 队列也留位 + 统计按勾选（22:55）
+
+### ① 预留区补色
+
+`scrollbar-gutter` 留出来的那条，画的是**容器自己的底色**。容器透明时
+露出来的是更下一层的窗口色，和列表的 `var(--panel)` 一深一浅，看着像
+右边缺了一块。
+
+- `.table-wrap / .report-list / .rule-list` → `var(--panel)`
+- `.settings-content / .rule-content` → `var(--window)`（整页滚动，用窗口色）
+- 队列表头额外用 `box-shadow: 12px 0 0 var(--window)` 向右补一块同色
+
+### ② 队列也要留位
+
+上一轮的判断是错的：当时觉得"整块滚动 + 表头 sticky 就不会跳"，
+但 `overflow-y:auto` 没预留位置时，**滚动条一出现，表头和所有行
+会一起往左缩 10px**。补上 `scrollbar-gutter:stable` 就好了。
+
+### ③ 统计条按勾选计算
+
+两处口径都要改：
+
+| 位置 | 原来 | 现在 |
+|---|---|---|
+| `engine.snapshot().totals` | 累加所有 job | 只累加勾选的 path |
+| `bridge.queue().totals` | `pend + run` 全算 | 只算 `checked` |
+
+`paths_all` 同时给出，方便以后做"N / M"的展示。
+
+**这里挖出一个真 bug**：`bridge.__init__` 里有个 `_checked` 集合，
+前端另外维护一份勾选、通过 `set_checked` 同步。它和新的 `QueueTask.checked`
+是**两套并行状态**。而且 `bridge.js` 初始化时调 `set_checked([])`，
+`app.js` 的 `syncChecked()` 又把 `window.DATA` 里已经不存在的 `checked`
+字段当列表发过去 —— 等于**每次刷新都把全部任务取消勾选**。
+
+修法：删掉 `_checked` 这套，全部读 `QueueTask.checked`；
+顺便删了已经没人调用的 `togglePathCheck` / `toggleAll` / `syncChecked`
+（草稿区的勾选早就取消了，是死代码）。
+
+实测：全选「合计 4 路径」→ 取消两条「合计 2 路径」，前后端一致。
+
+（22:40）
 
 ### ① 抓手位置
 

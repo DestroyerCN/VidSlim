@@ -160,6 +160,17 @@ body{
    否则内容少时没有滚动条、一多就挤出来一条，整个表格往左跳 8px ——
    点开一条路径就能看到界面抖一下（用户反馈过）。
    scrollbar-gutter: stable 让位置一直占着，滚动条出现/消失都不影响布局。 */
+/* gutter 留出来的那条区域画的是**容器自己的底色**。
+   如果容器透明，露出来的就是更下一层的窗口底色，和列表的
+   var(--panel) 一深一浅，看着像右侧缺了一块（用户截图）。
+   所以这些容器都必须有不透明底色。 */
+.table-wrap, .report-list, .rule-list, .rule-content, .settings-content{
+  background:var(--panel);
+}
+/* 规则页和设置页本来就有描边容器，内容区用同一层底即可；
+   但 settings-content 是整页滚动，底色用窗口色更自然 */
+.settings-content, .rule-content{background:var(--window)}
+
 /* 会滚动的容器都预留滚动条位置。
    注意队列那边已经改成整块滚动（表头和行同容器），不需要这一条 ——
    它已经天然不跳。这里列的是其余几个。 */
@@ -825,8 +836,10 @@ tr.sub-row.collapsed{display:none}
   border-radius:var(--radius);
   background:var(--panel);
   /* 自己滚：表头和行在同一容器里，列宽天然对齐。
-     overflow:hidden 换成 auto 之后依然不会画到圆角外面。 */
+     同样要预留滚动条位置，否则行一多、滚动条一出来，
+     表头和所有行会一起往左缩 10px（用户截图指出）。 */
   overflow-y:auto;overflow-x:hidden;
+  scrollbar-gutter:stable;
 }
 /* 让**整块一起滚**，表头用 sticky 固定在顶部。
    之前是表头在外面、#queue-tbody 自己滚，两者宽度差一个滚动条，
@@ -848,12 +861,16 @@ tr.sub-row.collapsed{display:none}
 /* 表头行高不高于内容行 */
 /* 表头不滚动，但下面的列表有滚动条占位。
    右侧补同样宽度，否则表头每一列都会比行偏出半个滚动条（实测差 10px）。 */
+/* 表头的底色要盖住右侧那条滚动条预留区 —— 否则表头是 var(--window)，
+   旁边露出的是 var(--panel)，两块颜色一深一浅，看着像断了一截。
+   用 border-box 的伪元素向右延伸一整条。 */
 .queue-grid .qg-head{
   padding:9px 12px;font-size:11.5px;color:var(--text-3);
   border-bottom:1px solid var(--border-soft);
   background:var(--window);
   flex:none;
   position:sticky;top:0;z-index:3;
+  box-shadow:12px 0 0 var(--window);   /* 向右补一块同色，盖住 gutter */
 }
 .queue-grid .qg-head > div.c{text-align:center}
 

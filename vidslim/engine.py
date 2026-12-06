@@ -2630,14 +2630,31 @@ class Engine:
             running = self._running
             paused = self._pause_evt.is_set()
 
+            # 统计条只算**勾选的**路径。没勾选的是"等待排队"，
+            # 它不参与执行，把它算进合计会让"预计耗时"凭空变长。
+            # 用 path 去队列里查勾选状态（engine 不持有任务对象本身）。
+            checked_paths = None
+            try:
+                checked_paths = {
+                    t.path for t in self.job_store.tasks
+                    if getattr(t, "checked", True)
+                }
+            except Exception:
+                checked_paths = None      # 拿不到就按全选处理，别让统计消失
+
+            def _counted(job) -> bool:
+                return checked_paths is None or job.path in checked_paths
+
+            counted = [j for j in jobs if _counted(j)]
+
             totals = {
-                "files": sum(j.total_files for j in jobs),
-                "encode": sum(j.encode_count for j in jobs),
-                "skip": sum(j.skip_count for j in jobs),
-                "duration": sum(j.total_duration for j in jobs),
-                "size": sum(j.total_size for j in jobs),
-                "estimated": sum(self.output_need(j) for j in jobs),
-                "estimated_seconds": sum(j.estimated_seconds for j in jobs),
+                "files": sum(j.total_files for j in counted),
+                "encode": sum(j.encode_count for j in counted),
+                "skip": sum(j.skip_count for j in counted),
+                "duration": sum(j.total_duration for j in counted),
+                "size": sum(j.total_size for j in counted),
+                "estimated": sum(self.output_need(j) for j in counted),
+                "estimated_seconds": sum(j.estimated_seconds for j in counted),
             }
 
             all_tasks = [t for j in jobs for t in j.tasks]

@@ -1970,12 +1970,6 @@
       return call('folder_files', path, !!probeMedia);
     },
 
-    /* 勾选状态同步给后端（刷新要用） */
-    syncChecked: function () {
-      const paths = (window.DATA || []).filter(p => p.checked).map(p => p.path);
-      return call('set_checked', paths);
-    },
-
     openReport: function (path, taskId) {
       return call('report_rows', path, taskId || '');
     },
@@ -2028,7 +2022,9 @@
         if (typeof applySettingsToUi === 'function') applySettingsToUi(cfg);
       });
     });
-    call('set_checked', []);
+    // 这里原来调 set_checked([]) 把勾选清空。那是旧方案（前端单独维护
+    // 一份内存集合）的遗留 —— 现在勾选存在队列任务上，初始化时清掉
+    // 等于"一启动就全部取消勾选"，会被算成 0 条待执行（踩过）。
     refreshRules();
   }
 
