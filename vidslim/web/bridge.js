@@ -1388,18 +1388,90 @@
     var list = document.getElementById('subpick-list');
     if (!list || !SUBPICK.data) return;
     var dirs = SUBPICK.data.dirs || [];
+    // 列表中只有"含视频的目录"，中间的父目录（如 2023、2024）可能不在里面。
+    // 为了让层级和归属看得清楚，这里把路径上缺的父目录补成"分组行"，
+    // 分组行不可勾选、只用来撑层级。
+    var present = {};
+    dirs.forEach(function (d) { present[d.rel === '.' ? '' : d.rel] = d; });
+
+    var nodes = [];
+    var seenGroup = {};
+
+    dirs.forEach(function (d) {
+      var segs = d.rel === '.' ? [] : d.rel.split(/[\\/]/);
+      // 补上缺失的祖先
+      for (var i = 1; i < segs.length; i++) {
+        var key = segs.slice(0, i).join('/');
+        if (!present[key] && !seenGroup[key]) {
+          seenGroup[key] = true;
+          nodes.push({
+            group: true, segs: segs.slice(0, i), depth: i,
+            parent: segs.slice(0, i - 1).join('/'),
+            name: segs[i - 1], isLast: true
+          });
+        }
+      }
+      nodes.push({
+        group: false, d: d, segs: segs, depth: segs.length,
+        parent: segs.slice(0, -1).join('/'),
+        name: segs.length ? segs[segs.length - 1] : d.name,
+        isLast: true
+      });
+    });
+
+    // 同一个父下最后一个 = isLast（分组行也算，用于决定竖线画到哪）
+    var lastOf = {};
+    nodes.forEach(function (n) { lastOf[n.parent] = n; });
+    nodes.forEach(function (n) { n.isLast = (lastOf[n.parent] === n); });
+
+    // 逐层判断祖先是不是最后一个，拼出 │ 与空白的组合
+    var byKey = {};
+    nodes.forEach(function (n) { byKey[n.segs.join('/')] = n; });
+
+    function prefixOf(n) {
+      if (!n.depth) return '';
+      var out = '';
+      for (var i = 0; i < n.depth - 1; i++) {
+        var ancestorKey = n.segs.slice(0, i + 1).join('/');
+        var anc = byKey[ancestorKey];
+        // 祖先还有兄弟在后面，就继续画竖线；否则留空
+        out += (anc && !anc.isLast) ? '│  ' : '   ';
+      }
+      out += n.isLast ? '└─ ' : '├─ ';
+      return out;
+    }
+
     var html = [];
-    dirs.forEach(function (d, i) {
-      var depth = (d.rel === '.' ? 0 : d.rel.split(/[\\/]/).length - 1);
+    nodes.forEach(function (n, i) {
+      var pre = prefixOf(n);
+      var preHtml = pre ? '<span class="subpick-tree">' + pre + '</span>' : '';
+
+      // 分组行：路径上缺的父目录本身没有视频。
+      // 显示出来是为了让人看清层级，勾选框画出来但禁用 ——
+      // 不加它就不会有视频可压，留着可勾反而会让人以为能加。
+      if (n.group) {
+        html.push(
+          '<div class="subpick-item subpick-group">' +
+          '<input type="checkbox" disabled>' +
+          preHtml +
+          '<span class="subpick-name" title="' + t('subpick.no_video_here') + '">' +
+          escHtml(n.name) + '</span>' +
+          '<span class="subpick-meta">' + t('subpick.no_video') + '</span>' +
+          '</div>');
+        return;
+      }
+
+      var d = n.d;
       var checked = SUBPICK.chosen[d.path] ? ' checked' : '';
       var cur = d.current
         ? '<span class="subpick-cur">' + t('subpick.current') + '</span>' : '';
       html.push(
         '<label class="subpick-item' + (d.current ? ' is-current' : '') + '"' +
-        ' style="--d:' + depth + '" data-path="' + escAttr(d.path) + '">' +
+        ' data-path="' + escAttr(d.path) + '">' +
         '<input type="checkbox" data-i="' + i + '"' + checked + '>' +
+        preHtml +
         '<span class="subpick-name" title="' + escAttr(d.path) + '">' +
-        escHtml(d.rel === '.' ? d.name : d.rel) + '</span>' +
+        escHtml(d.name) + '</span>' +
         cur +
         '<span class="subpick-meta">' + d.count + ' ' + t('subpick.files') +
         ' · ' + fmtSize(d.size) + '</span>' +
@@ -1490,9 +1562,6 @@
     });
   }
 
-  /* 测试与调试用：允许外部直接拉起子目录窗 */
-  window.__openSubPick = openSubPick;
-
   window.VSACT = {
     /* 添加文件夹：系统选择框支持多选，逐个交给后端。
 
@@ -1518,8 +1587,18 @@
             return call('probe_subdirs', p).then(function (probe) {
               if (probe && probe.needs_pick) {
                 // 一个父目录需要挑子目录时，串行等用户选完继续下一个，
-                // 免得同时弹出两个窗互相盖住
-                return openSubPick(probe);
+                // 免得同时弹出两个窗互相盖住。
+                // 注意：openSubPick 只负责"拿到用户勾了哪些"，
+                // 真正落库要在这里接着调 add_folders —— 漏了这一步，
+                // 按钮点下去只会关窗，路径一条都进不来（踩过）。
+                return openSubPick(probe).then(function (chosen) {
+                  if (!chosen || !chosen.length) return null;   // 用户取消
+                  return call('add_folders', chosen).then(function (r) {
+                    if (!r) return;
+                    ok += (r.added || 0);
+                    if (r.skipped) msgs.push(t('web.drafts.skipped_n', { n: r.skipped }));
+                  });
+                });
               }
               return addOne(p).then(function (r) {
                 if (r && r.ok) ok += 1;

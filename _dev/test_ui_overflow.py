@@ -249,14 +249,29 @@ def main():
                              + d.get("totalCut", 0) + d.get("totalTight", 0))
                 # 选子目录弹窗也要查：四语言下标题/元信息可能放不下
                 if view == "drafts":
-                    js("""window.__openSubPick({
-                        root:'C:/Users/demo/Videos/片库',
-                        dirs:[
-                          {path:'C:/a',name:'片库',rel:'.',count:3,size:1234567890,current:true},
-                          {path:'C:/b',name:'2024',rel:'2024',count:12,size:98765432100},
-                          {path:'C:/c',name:'第一季',rel:'2024/第一季',count:24,size:123456789012},
-                          {path:'C:/d',name:'Second Season',rel:'2024/Second Season',count:8,size:5555555555}
-                        ]})""")
+                    # 弹窗内容由后端给，这里直接塞一份样例进 DOM 检查排版
+                    js("""(function(){
+                        var box = document.getElementById('subpick-list');
+                        if(!box) return;
+                        var rows = [
+                          ['├─ ', '2023', '本层无视频', true],
+                          ['│  ├─ ', '第一季', '12 个视频 · 8.2 GB', false],
+                          ['│  └─ ', '第二季', '24 个视频 · 15.7 GB', false],
+                          ['└─ ', '其他', '本层无视频', true],
+                          ['   └─ ', 'Some Very Long Folder Name Here', '8 个视频 · 5.1 GB', false]
+                        ];
+                        var h = rows.map(function(r){
+                          return '<div class="subpick-item' + (r[3] ? ' subpick-group' : '') + '">' +
+                            '<input type="checkbox" disabled>' +
+                            '<span class="subpick-tree">' + r[0] + '</span>' +
+                            '<span class="subpick-name">' + r[1] + '</span>' +
+                            '<span class="subpick-meta">' + r[2] + '</span></div>';
+                        }).join('');
+                        box.innerHTML = h;
+                        document.getElementById('subpick-root').textContent =
+                          'C:/Users/demo/Videos/2024 Season Collection';
+                        document.getElementById('subpick-modal').classList.add('show');
+                    })()""")
                     time.sleep(0.6)
                     raw2 = js(SCAN_JS)
                     try:

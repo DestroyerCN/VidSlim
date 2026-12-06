@@ -197,8 +197,8 @@
           <div class="ver" id="side-version">Beta 0.4.0</div>
         </div>
       </div>
-      <div class="nav-item" data-view="drafts" onclick="switchView('drafts')"><svg class="i"><use href="#i-folder"/></svg><span data-i18n="web.nav.drafts">添加路径</span></div>
-      <div class="nav-item active" data-view="tasks" onclick="switchView('tasks')"><svg class="i"><use href="#i-tasks"/></svg><span data-i18n="web.nav.queue">任务队列</span></div>
+      <div class="nav-item active" data-view="drafts" onclick="switchView('drafts')"><svg class="i"><use href="#i-folder"/></svg><span data-i18n="web.nav.drafts">添加路径</span></div>
+      <div class="nav-item" data-view="tasks" onclick="switchView('tasks')"><svg class="i"><use href="#i-tasks"/></svg><span data-i18n="web.nav.queue">任务队列</span></div>
       <div class="nav-item" data-view="rules" onclick="switchView('rules')"><svg class="i"><use href="#i-rules"/></svg><span data-i18n="web.nav.rules">压缩规则</span></div>
       <div class="nav-item" data-view="report" onclick="switchView('report')"><svg class="i"><use href="#i-report"/></svg><span data-i18n="web.nav.report">处理报告</span><span class="count err" id="nav-fail" style="display:none">0</span></div>
       <div class="side-sep"></div>
@@ -217,7 +217,7 @@
       <!-- ===== 视图：添加路径（草稿区）=====
            这里挑路径、选规则，点「加入压缩任务」才扫描并进队列。
            草稿可以随便改、随便删，不影响已经在跑或排队的任务。 -->
-      <section class="view" id="view-drafts">
+      <section class="view active" id="view-drafts">
         <div class="view-head">
           <div><h2 data-i18n="web.nav.drafts">添加路径</h2><div class="sub" data-i18n="web.drafts.hint">选择文件夹和压缩规则，加入任务队列后才会开始扫描</div></div>
           <div class="spacer"></div>
@@ -254,7 +254,7 @@
         </div>
       </section>
 
-      <section class="view active" id="view-tasks">
+      <section class="view" id="view-tasks">
         <div class="view-head">
           <div><h2 data-i18n="web.nav.queue">任务队列</h2><div class="sub" data-i18n="web.queue.hint">已扫描完成的任务，可调整顺序；开始后当前任务会锁定</div></div>
           <div class="spacer"></div>

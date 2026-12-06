@@ -1003,7 +1003,26 @@ tr.file-head td:first-child{padding-left:38px}
 .subpick-item input{width:14px;height:14px;accent-color:var(--accent);cursor:pointer;flex:none}
 .subpick-name{flex:1;min-width:0;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* 层级缩进：相对路径有几段就缩进多少，一眼看出父子关系 */
-.subpick-item .subpick-name{text-indent:calc(var(--d,0) * 14px)}
+/* 树线：由 JS 生成前缀字符（│ ├ └ ─），不用 CSS 画。
+   原因：CSS 用 background 拼竖线在 WebView2 里对齐很难做准，
+   字符前缀天然对齐，和资源管理器一个样。 */
+.subpick-tree{
+  flex:none;
+  font-family:ui-monospace,Consolas,monospace;
+  font-size:12px;
+  color:var(--border);
+  white-space:pre;
+  line-height:1;
+  user-select:none;
+}
+/* 父目录自己没有视频：整行灰掉，勾选框禁用。
+   保留显示是为了让人看清层级，不是漏了。 */
+.subpick-group{cursor:default;opacity:.62}
+.subpick-group:hover{background:transparent}
+.subpick-group input{cursor:not-allowed}
+.subpick-group .subpick-name{color:var(--text-2)}
+.subpick-group .subpick-meta{font-style:italic}
+
 .subpick-item.is-current .subpick-name{color:var(--accent);font-weight:600}
 .subpick-cur{
   flex:none;font-size:10.5px;color:var(--accent);
