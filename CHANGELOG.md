@@ -11,6 +11,40 @@ Each entry records what changed, why, and what it affects.
 
 ---
 
+## 2026-12-06 修气泡包不住文字（17:15）
+
+用户截图：气泡背景只有一行高，文字换行了却溢出到框外。
+
+**根因是 CSS 规则顺序，不是尺寸**：
+
+`.info-pop-floating` 写在了 `.info-pop` **前面**，两者优先级相同，
+后出现的 `.info-pop` 赢 —— 它的 `bottom:calc(100% + 9px)` 覆盖了
+floating 里的 `bottom:auto`。于是元素同时有 JS 写的 `top` 和 CSS 的
+`bottom`，absolute 定位下两边都锚定就把高度拉成了固定值：
+
+- `offsetHeight` = **20px**（一行）
+- `scrollHeight` = **45px**（实际内容两行）
+- 文字从框里漏出来
+
+**修法三条一起上**：
+1. 把这段规则**移到 `.info-pop` 之后**
+2. 选择器改成 `.info-pop.info-pop-floating`（双类名），进一步确保覆盖
+3. 显式补 `height:auto`、`transform:none`、`visibility:visible`
+
+**验证**（量 offsetHeight vs scrollHeight，10 条提示全查）：
+
+| | 修复前 | 修复后 |
+|---|---|---|
+| 高度 | 20px | **56px** |
+| 内容高 | 45px | 54px |
+| 结论 | 溢出 | 全部 `clientH == scrollH` |
+
+**教训**：覆盖同名组件的规则必须写在原规则**之后**，或者提高选择器优先级。
+只写 `bottom:auto` 不够 —— 同优先级下先出现的那条会被后出现的覆盖，
+而且这种问题在 CSS 里不会报错，只能靠量 `offsetHeight` 和 `scrollHeight` 发现。
+
+---
+
 ## 2026-12-06 气泡贴回 ⓘ + 提示改写为"说明影响" + 修正节省比例（17:05）
 
 **① 气泡贴回 ⓘ 旁边**
