@@ -233,7 +233,7 @@ def main():
         for lang in ("zh-CN", "zh-TW", "en", "ja"):
             js("window.loadStrings('%s')" % lang)
             time.sleep(1.6)
-            for view in ("rules", "settings", "tasks", "report", "drafts"):
+            for view in ("rules", "settings", "tasks", "report", "drafts", "about"):
                 js("switchView('%s')" % view)
                 time.sleep(0.9)
                 if view == "rules":
@@ -284,7 +284,7 @@ def main():
         for f in FAILS:
             print("  " + f)
         return 1
-    print("通过：四种语言 × 五个页面均无溢出 / 重叠 / 截断 / 放不下")
+    print("通过：四种语言 × 六个页面均无溢出 / 重叠 / 截断 / 放不下")
     return 0
 
 

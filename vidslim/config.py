@@ -266,6 +266,15 @@ SKIP_ACTION = "skip"
 OUTPUT_DIR_NAME = "vsOutput"
 FAILED_DIR_NAME = "失败"
 
+# ---- 反馈渠道 --------------------------------------------------------------
+# 邮箱地址：关于页会把它显示出来，并生成 mailto 链接。
+# **收件端靠邮件主题自动归档**，主题格式见 bridge.js 的 currentSubject()：
+#     【vidslim】【BUG】短标题
+#     【vidslim】【建议】短标题
+# 改邮箱时记得同步 USER_GUIDE.md。
+CONTACT_MAIL = "vidslim@foxmail.com"
+ISSUE_URL = "https://github.com/DestroyerCN/Vidslim/issues"
+
 # 被处理的视频扩展名（只处理这些后缀）
 VIDEO_EXTS = {
     ".mp4", ".mkv", ".avi", ".ts", ".wmv", ".mov", ".flv", ".m4v",

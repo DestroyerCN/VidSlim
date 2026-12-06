@@ -1015,31 +1015,51 @@
       if (side) side.textContent = label;
       const main = document.getElementById('about-version');
       if (main) main.textContent = label;
+      // 邮箱与 Issue 地址也从后端来，HTML 里不写死
+      const to = document.getElementById('about-mail-to');
+      if (to && info.mail) to.textContent = info.mail;
+      const subj = document.getElementById('about-body-mail');
+      if (subj && info.mail) subj.textContent = info.mail;
     });
 
     // ② 打开使用说明
     const guide = document.getElementById('about-guide-row');
     if (guide && !guide.dataset.bound) {
       guide.dataset.bound = '1';
-      const open = () => {
+      guide.addEventListener('click', () => {
         call('open_user_guide').then(r => {
           if (r && !r.ok) toast(r.message || t('web.about.guide_missing'));
         });
-      };
-      guide.addEventListener('click', open);
-      guide.addEventListener('keydown', e => {
-        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); }
       });
     }
 
-    // ③ 生成反馈包
+    // ③ 类型切换 + 标题 → 主题实时预览
+    const seg = document.getElementById('about-type');
+    if (seg && !seg.dataset.bound) {
+      seg.dataset.bound = '1';
+      seg.addEventListener('click', e => {
+        const b = e.target.closest('button[data-type]');
+        if (!b) return;
+        seg.querySelectorAll('button').forEach(x => x.classList.toggle('active', x === b));
+        refreshSubject();
+      });
+    }
+    const titleInput = document.getElementById('about-title');
+    if (titleInput && !titleInput.dataset.bound) {
+      titleInput.dataset.bound = '1';
+      titleInput.addEventListener('input', refreshSubject);
+      titleInput.addEventListener('keydown', e => {
+        if (e.key === 'Enter') e.preventDefault();
+      });
+    }
+
+    // ④ 生成反馈包
     const pack = document.getElementById('about-pack');
     if (pack && !pack.dataset.bound) {
       pack.dataset.bound = '1';
       pack.addEventListener('click', () => {
-        const note = (document.getElementById('about-note') || {}).value || '';
         pack.disabled = true;
-        call('build_feedback_package', note).then(r => {
+        call('build_feedback_package', composeBody()).then(r => {
           pack.disabled = false;
           const box = document.getElementById('about-pack-result');
           if (!box) return;
@@ -1056,13 +1076,12 @@
       });
     }
 
-    // ④ 复制摘要
+    // ⑤ 复制摘要
     const copyBtn = document.getElementById('about-copy');
     if (copyBtn && !copyBtn.dataset.bound) {
       copyBtn.dataset.bound = '1';
       copyBtn.addEventListener('click', () => {
-        const note = (document.getElementById('about-note') || {}).value || '';
-        call('copy_feedback_text', note).then(r => {
+        call('copy_feedback_text', composeBody()).then(r => {
           if (!r || !r.ok) { toast(t('web.about.copy_fail')); return; }
           copyText(r.text).then(ok2 => {
             toast(ok2 ? t('web.about.copy_ok') : t('web.about.copy_fail'));
@@ -1071,12 +1090,85 @@
       });
     }
 
-    // ⑤ 打开日志目录
+    // ⑥ 打开日志目录
     const logs = document.getElementById('about-logs');
     if (logs && !logs.dataset.bound) {
       logs.dataset.bound = '1';
       logs.addEventListener('click', () => call('open_logs'));
     }
+
+    // ⑦ 打开发邮件：mailto 优先，系统没配邮件客户端时用户可改用复制主题
+    const mailBtn = document.getElementById('about-mail-open');
+    if (mailBtn && !mailBtn.dataset.bound) {
+      mailBtn.dataset.bound = '1';
+      mailBtn.addEventListener('click', () => {
+        const to = (document.getElementById('about-mail-to') || {}).textContent || '';
+        const subject = currentSubject();
+        const body = composeBody();
+        // mailto 的长度有上限（不同客户端 2000~32000 不等），
+        // 正文只带必要信息，日志一律走附件
+        const href = 'mailto:' + encodeURIComponent(to.trim())
+          + '?subject=' + encodeURIComponent(subject)
+          + '&body=' + encodeURIComponent(body);
+        window.location.href = href;
+      });
+    }
+
+    // ⑧ 只复制主题：mailto 打不开时的兜底，用户自己粘到网页邮箱
+    const copySubj = document.getElementById('about-copy-subject');
+    if (copySubj && !copySubj.dataset.bound) {
+      copySubj.dataset.bound = '1';
+      copySubj.addEventListener('click', () => {
+        copyText(currentSubject()).then(ok2 => {
+          toast(ok2 ? t('web.about.copy_subject_ok') : t('web.about.copy_fail'));
+        });
+      });
+    }
+
+    // ⑨ GitHub Issues
+    const issueBtn = document.getElementById('about-issue-open');
+    if (issueBtn && !issueBtn.dataset.bound) {
+      issueBtn.dataset.bound = '1';
+      issueBtn.addEventListener('click', () => call('open_issue_page'));
+    }
+
+    refreshSubject();
+  }
+
+  /* 当前选中的反馈类型：BUG 或 建议 */
+  function currentType() {
+    const seg = document.getElementById('about-type');
+    const b = seg && seg.querySelector('button.active');
+    return (b && b.dataset.type) || 'BUG';
+  }
+
+  /* 邮件主题：固定格式，收件端的归档规则依赖它，不能随手改。
+     形如 【vidslim】【BUG】压缩到一半退出 */
+  function currentSubject() {
+    const title = ((document.getElementById('about-title') || {}).value || '').trim();
+    const head = '【vidslim】【' + currentType() + '】';
+    return head + (title ? ' ' + title : ' ');
+  }
+
+  /* 把主题实时写到预览框里，用户能看见自己将要发的是什么 */
+  function refreshSubject() {
+    const el = document.getElementById('about-mail-subject');
+    if (el) el.textContent = currentSubject().trimEnd();
+  }
+
+  /* 邮件正文：类型 + 标题 + 补充说明。日志走附件，不塞进正文。 */
+  function composeBody() {
+    const title = ((document.getElementById('about-title') || {}).value || '').trim();
+    const note = ((document.getElementById('about-note') || {}).value || '').trim();
+    const lines = [];
+    lines.push('类型：' + currentType());
+    lines.push('标题：' + (title || '（未填写）'));
+    lines.push('');
+    lines.push('说明：');
+    lines.push(note || '（未填写）');
+    lines.push('');
+    lines.push('日志见附件反馈包。');
+    return lines.join('\n');
   }
 
   /* 写剪贴板。

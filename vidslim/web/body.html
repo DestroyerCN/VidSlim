@@ -111,6 +111,14 @@
     </symbol>
     <!-- 信息 -->
     <!-- 关于页用的一组（2026-12-06） -->
+    <symbol id="i-mail" viewBox="0 0 24 24">
+      <rect x="3" y="5.5" width="18" height="13" rx="2"/>
+      <path d="M3.5 7l8.5 6 8.5-6"/>
+    </symbol>
+    <symbol id="i-link" viewBox="0 0 24 24">
+      <path d="M10 13.5a3.5 3.5 0 0 0 5 0l3-3a3.5 3.5 0 0 0-5-5l-1.5 1.5"/>
+      <path d="M14 10.5a3.5 3.5 0 0 0-5 0l-3 3a3.5 3.5 0 0 0 5 5l1.5-1.5"/>
+    </symbol>
     <symbol id="i-bug" viewBox="0 0 24 24">
       <path d="M8 11a4 4 0 0 1 8 0v3a4 4 0 0 1-8 0Z"/>
       <path d="M9.5 7.5 8 5.5M14.5 7.5 16 5.5M6 11H3.5M20.5 11H18M6.5 15H4M20 15h-2.5M6.5 18.5H4.5M19.5 18.5h-2"/>
@@ -745,46 +753,115 @@
             <section class="set-sec" id="abt-guide">
               <div class="sec-title"><svg class="i"><use href="#i-report"/></svg><span data-i18n="web.about.guide">使用说明</span></div>
               <div class="group-card">
-                <div class="about-link-row" id="about-guide-row" role="button" tabindex="0">
-                  <svg class="i i-sm"><use href="#i-doc"/></svg>
-                  <span class="about-link-text" data-i18n="web.about.guide_open">打开使用说明</span>
-                  <svg class="i i-xs about-link-arrow"><use href="#i-arrow-right"/></svg>
+                <!-- 一行：左边按钮，右边说明。说明文字用正文同款字号字色，
+                     不做成 hint 的小灰字 —— 那句话是操作前提，不是备注。 -->
+                <div class="about-row">
+                  <button class="btn about-row-btn" id="about-guide-row" type="button">
+                    <svg class="i i-xs"><use href="#i-doc"/></svg>
+                    <span data-i18n="web.about.guide_open">打开使用说明</span>
+                  </button>
+                  <span class="about-row-text" data-i18n="web.about.guide_hint">说明文件在程序目录下，用系统默认程序打开。</span>
                 </div>
-                <div class="hint" data-i18n="web.about.guide_hint">说明文件在程序目录下，用系统默认程序打开。</div>
               </div>
             </section>
 
-            <!-- ③ 问题上报 -->
+            <!-- ③ 问题上报
+                 三步走：写描述 → 生成反馈包 → 发邮件。
+                 邮件主题按固定格式生成，收件端才能靠规则自动归类。 -->
             <section class="set-sec" id="abt-feedback">
               <div class="sec-title"><svg class="i"><use href="#i-bug"/></svg><span data-i18n="web.about.feedback">问题上报</span></div>
+
+              <!-- 第一步：描述 -->
               <div class="group-card">
-                <p class="about-para" data-i18n="web.about.feedback_desc">遇到问题时，把日志打包发给开发者能更快定位。填写下面的描述可以省略，但写了会更容易判断。</p>
-                <div class="about-note-wrap">
-                  <textarea id="about-note" class="about-note" rows="3"
-                            data-i18n-placeholder="web.about.note_ph"
-                            placeholder="简单描述一下遇到的问题，例如：压缩到一半停了 / 某些文件一直失败"></textarea>
+                <h3 data-i18n="web.about.step1">一、描述问题</h3>
+                <div class="about-fb-type">
+                  <span class="about-fb-type-label" data-i18n="web.about.type_label">类型</span>
+                  <div class="seg seg-sm" id="about-type">
+                    <button type="button" class="active" data-type="BUG" data-i18n="web.about.type_bug">BUG</button>
+                    <button type="button" data-type="建议" data-i18n="web.about.type_sug">建议</button>
+                  </div>
                 </div>
-                <div class="about-actions">
-                  <button class="btn primary" id="about-pack" type="button">
+                <input type="text" id="about-title" class="about-input"
+                       data-i18n-placeholder="web.about.title_ph"
+                       placeholder="一句话标题，例如：压缩到一半程序退出">
+                <textarea id="about-note" class="about-note" rows="3"
+                          data-i18n-placeholder="web.about.note_ph"
+                          placeholder="补充说明：什么操作、什么现象、可以复现吗"></textarea>
+              </div>
+
+              <!-- 第二步：带走日志 -->
+              <div class="group-card">
+                <h3 data-i18n="web.about.step2">二、带上日志</h3>
+                <div class="about-row">
+                  <button class="btn primary about-row-btn" id="about-pack" type="button">
                     <svg class="i i-xs"><use href="#i-download"/></svg>
                     <span data-i18n="web.about.pack">生成反馈包</span>
                   </button>
-                  <button class="btn" id="about-copy" type="button">
+                  <span class="about-row-text" data-i18n="web.about.pack_hint">生成到桌面，命名带日期；发送之后可以自行删除。</span>
+                </div>
+                <div class="about-row">
+                  <button class="btn about-row-btn" id="about-copy" type="button">
                     <svg class="i i-xs"><use href="#i-copy"/></svg>
                     <span data-i18n="web.about.copy">复制问题摘要</span>
                   </button>
-                  <button class="btn" id="about-logs" type="button">
+                  <span class="about-row-text" data-i18n="web.about.copy_hint">只复制文字，不传文件也行。</span>
+                </div>
+                <div class="about-row">
+                  <button class="btn about-row-btn" id="about-logs" type="button">
                     <svg class="i i-xs"><use href="#i-folder"/></svg>
                     <span data-i18n="web.about.open_logs">打开日志目录</span>
                   </button>
+                  <span class="about-row-text" data-i18n="web.about.logs_hint">手动挑几个日志附件时用。</span>
+                </div>
+                <!-- 清理过日志的人生成出来的包是空的，必须提前说 -->
+                <div class="about-warn">
+                  <svg class="i i-xs"><use href="#i-info"/></svg>
+                  <span data-i18n="web.about.clean_warn">如果在「应用设置 › 数据清理」里清过运行日志或崩溃归档，反馈包会缺少关键信息。建议复现一次问题后再生成。</span>
                 </div>
                 <div class="about-result" id="about-pack-result" hidden></div>
-                <div class="hint about-feedback-hint" data-i18n="web.about.feedback_hint">反馈包会生成在桌面，命名带日期。发给开发者后可以自行删除。</div>
               </div>
+
+              <!-- 第三步：发邮件 -->
               <div class="group-card">
-                <h3 data-i18n="web.about.contact">联系方式</h3>
-                <div class="about-kv"><span data-i18n="web.about.contact_issue">问题列表</span><a class="about-mail" id="about-issue-link" href="#">GitHub Issues</a></div>
-                <div class="about-kv"><span data-i18n="web.about.contact_mail">电子邮箱</span><a class="about-mail" id="about-mail" href="#">—</a></div>
+                <h3 data-i18n="web.about.step3">三、发送</h3>
+                <div class="about-row">
+                  <button class="btn primary about-row-btn" id="about-mail-open" type="button">
+                    <svg class="i i-xs"><use href="#i-mail"/></svg>
+                    <span data-i18n="web.about.mail_open">打开邮件</span>
+                  </button>
+                  <span class="about-row-text" data-i18n="web.about.mail_hint">主题已按固定格式填好，附件请把反馈包拖进去。</span>
+                </div>
+
+                <!-- 邮件格式：必须让用户看得见，否则手动发的人不会按格式写 -->
+                <div class="about-mail-box">
+                  <div class="about-mail-line">
+                    <span class="about-mail-k" data-i18n="web.about.mail_to">收件人</span>
+                    <span class="about-mail-v" id="about-mail-to">vidslim@foxmail.com</span>
+                  </div>
+                  <div class="about-mail-line">
+                    <span class="about-mail-k" data-i18n="web.about.mail_subject">主题</span>
+                    <span class="about-mail-v about-mail-subject" id="about-mail-subject">【vidslim】【BUG】</span>
+                  </div>
+                  <div class="about-mail-line">
+                    <span class="about-mail-k" data-i18n="web.about.mail_body">正文</span>
+                    <span class="about-mail-v about-mail-body">—</span>
+                  </div>
+                  <button class="btn about-copy-subject" id="about-copy-subject" type="button">
+                    <svg class="i i-xs"><use href="#i-copy"/></svg>
+                    <span data-i18n="web.about.copy_subject">复制主题</span>
+                  </button>
+                </div>
+                <p class="about-para about-mail-note" data-i18n="web.about.mail_note">主题必须保持【vidslim】【BUG】或【vidslim】【建议】开头，否则邮箱里的规则认不出来，反馈会被漏看。</p>
+
+                <div class="about-row about-row-gap">
+                  <button class="btn about-row-btn" id="about-issue-open" type="button">
+                    <svg class="i i-xs"><use href="#i-link"/></svg>
+                    <span data-i18n="web.about.issue_open">去 GitHub 提 Issue</span>
+                  </button>
+                  <span class="about-row-text" data-i18n="web.about.issue_hint">习惯用 Issue 的话走这条，邮件那条留作备用。</span>
+                </div>
+                <!-- 这句和第二板块的说明重复了，这里只留"处理不一定及时" -->
+                <p class="about-para about-slow" data-i18n="web.about.slow_reply">处理不一定及时，请见谅。</p>
               </div>
             </section>
 

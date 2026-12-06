@@ -994,61 +994,84 @@ tr.file-head td:first-child{padding-left:38px}
 }
 .about-free .i{color:#34c77b;flex:none;margin-top:2px}
 
-/* ② 使用说明：整行可点 */
-.about-link-row{
-  display:flex;align-items:center;gap:10px;
-  padding:12px 14px;border-radius:10px;
-  background:var(--card-2);border:1px solid var(--border-soft);
-  cursor:pointer;transition:background .14s,border-color .14s;
-  font-size:13px;color:var(--text);
+/* ② 使用说明 / 问题上报 共用：一行，左按钮右说明。
+   说明文字用**正文同款**字号与字色 —— 它是操作前提，不是小字备注。 */
+.about-row{
+  display:flex;align-items:center;gap:14px;
+  padding:6px 0;
 }
-.about-link-row:hover{background:var(--panel-2,#2b2f38);border-color:var(--accent)}
-.about-link-row:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.about-link-row .i{color:var(--accent);flex:none}
-.about-link-text{flex:1}
-.about-link-arrow{color:var(--text-3);transition:transform .14s,color .14s}
-.about-link-row:hover .about-link-arrow{transform:translateX(3px);color:var(--accent)}
+.about-row-gap{margin-top:10px}
+.about-row-btn{
+  flex:none;min-width:132px;height:32px;
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;
+}
+.about-row-text{
+  flex:1;min-width:0;font-size:13px;line-height:1.6;color:var(--text-2);
+}
 
-/* ③ 问题上报 */
-.about-note-wrap{margin:2px 0 12px}
+/* ③ 问题上报：类型选择 + 输入框 */
+.about-fb-type{display:flex;align-items:center;gap:12px;margin-bottom:12px}
+.about-fb-type-label{font-size:13px;color:var(--text-2);flex:none}
+.seg-sm button{height:26px;padding:0 14px;font-size:12px}
+
+.about-input{
+  width:100%;box-sizing:border-box;
+  background:var(--card-2);color:var(--text);
+  border:1px solid var(--border);border-radius:9px;
+  padding:9px 12px;font-size:13px;height:36px;
+  font-family:inherit;outline:none;transition:border-color .14s;
+  margin-bottom:10px;
+}
+.about-input:focus{border-color:var(--accent)}
+.about-input::placeholder,.about-note::placeholder{color:var(--text-3)}
+
+/* 补充说明输入框。textarea 默认有自己的白底和边框，
+   必须显式覆盖，否则在深色界面上会出现一块白色。 */
 .about-note{
   width:100%;box-sizing:border-box;resize:vertical;
   background:var(--card-2);color:var(--text);
   border:1px solid var(--border);border-radius:9px;
-  padding:10px 12px;font-size:13px;line-height:1.6;
+  padding:9px 12px;font-size:13px;line-height:1.6;
   font-family:inherit;outline:none;transition:border-color .14s;
   min-height:72px;
 }
 .about-note:focus{border-color:var(--accent)}
-.about-note::placeholder{color:var(--text-3)}
 
-.about-actions{display:flex;gap:9px;flex-wrap:wrap;align-items:center}
-.about-actions .btn{display:inline-flex;align-items:center;gap:6px;height:32px}
-
-/* 生成结果提示 */
-.about-result{
-  margin-top:12px;padding:10px 13px;border-radius:9px;
-  font-size:12.5px;line-height:1.6;
-  background:rgba(47,124,246,.1);border:1px solid rgba(47,124,246,.3);
-  color:var(--text);
-  animation:abt-in .2s ease-out;
+/* 清理过日志的警告：暖色，但不用红色 —— 这不是错误，是提醒 */
+.about-warn{
+  display:flex;align-items:flex-start;gap:8px;
+  margin-top:12px;padding:9px 12px;border-radius:9px;
+  background:rgba(245,166,35,.09);
+  border:1px solid rgba(245,166,35,.26);
+  font-size:12.5px;line-height:1.65;color:var(--text-2);
 }
-.about-result.err{background:rgba(239,91,91,.1);border-color:rgba(239,91,91,.35)}
-@keyframes abt-in{from{opacity:0;transform:translateY(-3px)}to{opacity:1;transform:none}}
-.about-result code{
-  font-family:ui-monospace,Consolas,monospace;font-size:11.5px;
-  background:rgba(0,0,0,.28);padding:1px 5px;border-radius:4px;
+.about-warn .i{color:var(--warn);flex:none;margin-top:3px}
+
+/* 邮件格式框：把主题原样摊开给用户看，方便抄也方便核对 */
+.about-mail-box{
+  margin-top:12px;padding:11px 14px;border-radius:10px;
+  background:var(--card-2);border:1px solid var(--border-soft);
+  position:relative;
+}
+.about-mail-line{display:flex;align-items:baseline;gap:10px;padding:3px 0;font-size:12.5px}
+.about-mail-k{flex:none;width:52px;color:var(--text-3)}
+.about-mail-v{
+  flex:1;min-width:0;color:var(--text-2);
+  font-family:ui-monospace,Consolas,monospace;font-size:12px;
   word-break:break-all;
 }
-.about-feedback-hint{margin-top:10px}
-
-.about-kv{display:flex;align-items:center;gap:12px;padding:7px 0;font-size:13px}
-.about-kv>span:first-child{width:88px;flex:none;color:var(--text-2)}
-.about-mail{
-  color:var(--accent);text-decoration:none;font-size:12.5px;
-  border-bottom:1px solid transparent;transition:border-color .14s;
+.about-mail-subject{color:var(--accent);font-weight:600}
+.about-mail-body{color:var(--text-3)}
+.about-copy-subject{
+  position:absolute;top:9px;right:10px;
+  height:24px;padding:0 9px;font-size:11.5px;
+  display:inline-flex;align-items:center;gap:5px;
 }
-.about-mail:hover{border-bottom-color:var(--accent)}
+.about-mail-note{margin-top:10px;margin-bottom:0;font-size:12.5px}
+.about-slow{
+  margin-top:14px;margin-bottom:0;
+  font-size:12.5px;color:var(--text-3);
+}
 
 /* ④ 赞助：这块允许花哨一点，是全页唯一带渐变和微动效的卡片 */
 .sponsor-card{

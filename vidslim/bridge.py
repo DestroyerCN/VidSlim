@@ -478,6 +478,9 @@ class Bridge:
         info: Dict[str, Any] = {
             "version": __version__,
             "version_label": __version_label__,
+            # 渠道信息也由后端给，HTML 里不写死 —— 换邮箱只改 config.py
+            "mail": config.CONTACT_MAIL,
+            "issue_url": config.ISSUE_URL,
         }
         try:
             env = diagnostics.environment_summary()
@@ -508,6 +511,21 @@ class Bridge:
                     except Exception:
                         pass
         return {"ok": False, "message": "找不到使用说明文件"}
+
+    def open_issue_page(self) -> Dict[str, Any]:
+        """在浏览器里打开 Issue 页面。
+
+        用系统默认浏览器，不走 pywebview 的窗口 —— 那是程序自己的界面，
+        跳过去会把用户当前的操作界面顶掉。
+        """
+        import webbrowser
+        try:
+            webbrowser.open(config.ISSUE_URL)
+            return {"ok": True}
+        except Exception:
+            logger.warn("open_issue_page failed: "
+                        + traceback.format_exc(limit=2))
+            return {"ok": False}
 
     def build_feedback_package(self, note: str = "") -> Dict[str, Any]:
         """把日志打成 zip 放桌面，并打开所在文件夹。
