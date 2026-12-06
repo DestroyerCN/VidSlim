@@ -1441,7 +1441,30 @@
      弹窗数据来自 probe_subdirs：
        dirs: [{path, name, rel, count, size, current}]
      勾选后每个被勾的目录各加一条路径。 */
-  var SUBPICK = { data: null, chosen: {} , resolve: null };
+  var SUBPICK = { data: null, chosen: {}, expanded: {}, resolve: null };
+
+  /* 把多个根目录的探测结果合成一份，供弹窗一次显示。
+     结果里 roots = [{root, dirs:[...]}]，顺序跟用户选的顺序一致。
+
+     为什么要合并：一次选 3 个带子目录的文件夹时，以前是依次弹 3 个窗，
+     用户不知道还有几个在后面。合并后一次看完，还能跨根全选。 */
+  function mergeProbes(items) {
+    var roots = items.map(function (x) {
+      return {
+        root: x.probe.root,
+        dirs: (x.probe.dirs || []).map(function (d) {
+          return Object.assign({}, d, { _root: x.probe.root });
+        })
+      };
+    });
+    return {
+      multi: roots.length > 1,
+      roots: roots,
+      // 兼容单根的老结构
+      root: roots.length === 1 ? roots[0].root : '',
+      dirs: roots.length === 1 ? roots[0].dirs : []
+    };
+  }
 
   function fmtSize(bytes) {
     var b = Number(bytes) || 0;
@@ -1454,11 +1477,32 @@
   function openSubPick(data) {
     SUBPICK.data = data;
     SUBPICK.chosen = {};
-    // 默认全勾：用户点"添加文件夹"的本意通常是"这个目录我都要"
-    (data.dirs || []).forEach(function (d) { SUBPICK.chosen[d.path] = true; });
+    SUBPICK.expanded = {};
+
+    var roots = data.roots || [{ root: data.root, dirs: data.dirs || [] }];
+
+    // 默认只展开第一个根，其余折叠 —— 三个片库同时铺开太长，看不出重点；
+    // 展开第一个能让人立刻明白"这里面有东西可以选"。
+    roots.forEach(function (r, i) {
+      SUBPICK.expanded[r.root] = (i === 0);
+    });
+
+    // 默认全勾（含折叠起来的组）：用户点"添加文件夹"的本意通常是"都要"，
+    // 折叠只是视觉收起，不代表不选。
+    roots.forEach(function (r) {
+      (r.dirs || []).forEach(function (d) { SUBPICK.chosen[d.path] = true; });
+    });
 
     var rootEl = document.getElementById('subpick-root');
-    if (rootEl) rootEl.textContent = data.root || '';
+    if (rootEl) {
+      if (roots.length > 1) {
+        rootEl.textContent = data.multi
+          ? t('subpick.roots_n', { n: roots.length })
+          : roots[0].root;
+      } else {
+        rootEl.textContent = roots[0].root || '';
+      }
+    }
 
     renderSubPick();
     var mask = document.getElementById('subpick-modal');
@@ -1469,13 +1513,32 @@
     });
   }
 
-  function renderSubPick() {
-    var list = document.getElementById('subpick-list');
-    if (!list || !SUBPICK.data) return;
-    var dirs = SUBPICK.data.dirs || [];
-    // 列表中只有"含视频的目录"，中间的父目录（如 2023、2024）可能不在里面。
-    // 为了让层级和归属看得清楚，这里把路径上缺的父目录补成"分组行"，
-    // 分组行不可勾选、只用来撑层级。
+  /* 渲染一层目录（一个根目录下的）。返回 HTML 片段。
+     单根时不出分组标题，直接铺列表；多根时每个根带一个可折叠的标题行。 */
+  function renderOneRoot(r, idx, multi) {
+    var dirs = r.dirs || [];
+    var expanded = !!SUBPICK.expanded[r.root];
+    var checkedCount = dirs.filter(function (d) { return SUBPICK.chosen[d.path]; }).length;
+
+    var html = [];
+
+    if (multi) {
+      // 根目录标题：点击折叠/展开。父目录视觉上要跟"可勾选的子项"明显不同，
+      // 所以标题用底色块 + 箭头，条目行是普通行。
+      html.push(
+        '<div class="subpick-rootrow' + (expanded ? ' open' : '') + '"' +
+        ' data-root="' + escAttr(r.root) + '">' +
+        '<span class="subpick-caret">' + (expanded ? '▾' : '▸') + '</span>' +
+        '<span class="subpick-rootname" title="' + escAttr(r.root) + '">' +
+        escHtml(r.root) + '</span>' +
+        '<span class="subpick-rootmeta">' +
+        t('subpick.root_summary', { n: checkedCount, total: dirs.length }) +
+        '</span></div>');
+
+      if (!expanded) return html.join('');
+    }
+
+    // 一个根下：补上路径上缺的父目录作为分组行，撑出层级
     var present = {};
     dirs.forEach(function (d) { present[d.rel === '.' ? '' : d.rel] = d; });
 
@@ -1484,7 +1547,6 @@
 
     dirs.forEach(function (d) {
       var segs = d.rel === '.' ? [] : d.rel.split(/[\\/]/);
-      // 补上缺失的祖先
       for (var i = 1; i < segs.length; i++) {
         var key = segs.slice(0, i).join('/');
         if (!present[key] && !seenGroup[key]) {
@@ -1504,12 +1566,10 @@
       });
     });
 
-    // 同一个父下最后一个 = isLast（分组行也算，用于决定竖线画到哪）
     var lastOf = {};
     nodes.forEach(function (n) { lastOf[n.parent] = n; });
     nodes.forEach(function (n) { n.isLast = (lastOf[n.parent] === n); });
 
-    // 逐层判断祖先是不是最后一个，拼出 │ 与空白的组合
     var byKey = {};
     nodes.forEach(function (n) { byKey[n.segs.join('/')] = n; });
 
@@ -1519,21 +1579,17 @@
       for (var i = 0; i < n.depth - 1; i++) {
         var ancestorKey = n.segs.slice(0, i + 1).join('/');
         var anc = byKey[ancestorKey];
-        // 祖先还有兄弟在后面，就继续画竖线；否则留空
         out += (anc && !anc.isLast) ? '│  ' : '   ';
       }
       out += n.isLast ? '└─ ' : '├─ ';
       return out;
     }
 
-    var html = [];
     nodes.forEach(function (n, i) {
       var pre = prefixOf(n);
       var preHtml = pre ? '<span class="subpick-tree">' + pre + '</span>' : '';
 
-      // 分组行：路径上缺的父目录本身没有视频。
-      // 显示出来是为了让人看清层级，勾选框画出来但禁用 ——
-      // 不加它就不会有视频可压，留着可勾反而会让人以为能加。
+      // 父目录自己没有视频：显示但禁用勾选，用不同样式区分
       if (n.group) {
         html.push(
           '<div class="subpick-item subpick-group">' +
@@ -1553,7 +1609,7 @@
       html.push(
         '<label class="subpick-item' + (d.current ? ' is-current' : '') + '"' +
         ' data-path="' + escAttr(d.path) + '">' +
-        '<input type="checkbox" data-i="' + i + '"' + checked + '>' +
+        '<input type="checkbox"' + checked + '>' +
         preHtml +
         '<span class="subpick-name" title="' + escAttr(d.path) + '">' +
         escHtml(d.name) + '</span>' +
@@ -1562,21 +1618,78 @@
         ' · ' + fmtSize(d.size) + '</span>' +
         '</label>');
     });
+
+    return html.join('');
+  }
+
+  function renderSubPick() {
+    var list = document.getElementById('subpick-list');
+    if (!list || !SUBPICK.data) return;
+
+    var roots = SUBPICK.data.roots ||
+      [{ root: SUBPICK.data.root, dirs: SUBPICK.data.dirs || [] }];
+    var multi = roots.length > 1;
+
+    var html = [];
+    roots.forEach(function (r, idx) {
+      html.push(renderOneRoot(r, idx, multi));
+    });
     list.innerHTML = html.join('');
 
-    // 事件委托：几百个条目逐个绑监听太慢
+    // 勾选：事件委托，几百条逐个绑监听太慢
     list.onchange = function (e) {
       var cb = e.target.closest('input[type=checkbox]');
-      if (!cb) return;
+      if (!cb || cb.disabled) return;
       var item = cb.closest('.subpick-item');
-      if (item) SUBPICK.chosen[item.dataset.path] = cb.checked;
+      if (item && item.dataset.path) {
+        SUBPICK.chosen[item.dataset.path] = cb.checked;
+      }
       updateSubPickCount();
+      // 多根时根标题上的计数也要跟着变
+      if (SUBPICK.data.roots && SUBPICK.data.roots.length > 1) {
+        var rootEl = document.querySelector('.subpick-rootrow');
+        refreshRootCounts();
+      }
     };
+
+    // 点击根标题：折叠 / 展开
+    list.onclick = function (e) {
+      var row = e.target.closest('.subpick-rootrow');
+      if (!row) return;
+      var rk = row.dataset.root;
+      SUBPICK.expanded[rk] = !SUBPICK.expanded[rk];
+      renderSubPick();
+    };
+
     updateSubPickCount();
   }
 
+  /* 折叠时也要能看到每组选了几个，所以单独刷一次标题上的计数 */
+  function refreshRootCounts() {
+    var rows = document.querySelectorAll('.subpick-rootrow');
+    var roots = SUBPICK.data.roots || [];
+    rows.forEach(function (row) {
+      var r = roots.filter(function (x) { return x.root === row.dataset.root; })[0];
+      if (!r) return;
+      var n = (r.dirs || []).filter(function (d) { return SUBPICK.chosen[d.path]; }).length;
+      var meta = row.querySelector('.subpick-rootmeta');
+      if (meta) meta.textContent =
+        t('subpick.root_summary', { n: n, total: (r.dirs || []).length });
+    });
+  }
+
+  /* 取全部根下的所有目录（多根时跨根统计） */
+  function allDirs() {
+    var d = SUBPICK.data;
+    if (!d) return [];
+    if (d.roots) {
+      return d.roots.reduce(function (acc, r) { return acc.concat(r.dirs || []); }, []);
+    }
+    return d.dirs || [];
+  }
+
   function updateSubPickCount() {
-    var dirs = (SUBPICK.data && SUBPICK.data.dirs) || [];
+    var dirs = allDirs();
     var n = dirs.filter(function (d) { return SUBPICK.chosen[d.path]; }).length;
     var cnt = document.getElementById('subpick-count');
     if (cnt) cnt.textContent = t('subpick.chosen', { n: n, total: dirs.length });
@@ -1620,24 +1733,23 @@
       if (e.target === modal) closeSubPick(null);
     });
 
+    // 全选 / 反选 / 确定都跨根：多根时用户要能一次性全勾或全不勾
     var all = document.getElementById('subpick-all');
     if (all) all.addEventListener('change', function () {
-      var dirs = (SUBPICK.data && SUBPICK.data.dirs) || [];
-      dirs.forEach(function (d) { SUBPICK.chosen[d.path] = all.checked; });
+      allDirs().forEach(function (d) { SUBPICK.chosen[d.path] = all.checked; });
       renderSubPick();
     });
 
     var inv = document.getElementById('subpick-invert');
     if (inv) inv.addEventListener('click', function () {
-      var dirs = (SUBPICK.data && SUBPICK.data.dirs) || [];
-      dirs.forEach(function (d) { SUBPICK.chosen[d.path] = !SUBPICK.chosen[d.path]; });
+      allDirs().forEach(function (d) { SUBPICK.chosen[d.path] = !SUBPICK.chosen[d.path]; });
       renderSubPick();
     });
 
     var ok = document.getElementById('subpick-ok');
     if (ok) ok.addEventListener('click', function () {
-      var dirs = (SUBPICK.data && SUBPICK.data.dirs) || [];
-      var paths = dirs.filter(function (d) { return SUBPICK.chosen[d.path]; })
+      var paths = allDirs()
+        .filter(function (d) { return SUBPICK.chosen[d.path]; })
         .map(function (d) { return d.path; });
       closeSubPick(paths);
     });
@@ -1665,36 +1777,56 @@
         if (!paths.length) return;
 
         var ok = 0, msgs = [];
-        // 串行加：add_folder 会写盘并推快照，并发会抢同一份 job_store
+
+        // 第一步：把所有路径都探一遍。
+        // 以前是"探一个弹一个"，选了 3 个带子目录的文件夹就得连续关 3 个窗，
+        // 用户不知道后面还有几个。现在先探完，需要挑的**合并成一份**一次弹。
+        var probes = [];
         var chain = Promise.resolve();
         paths.forEach(function (p) {
           chain = chain.then(function () {
             return call('probe_subdirs', p).then(function (probe) {
-              if (probe && probe.needs_pick) {
-                // 一个父目录需要挑子目录时，串行等用户选完继续下一个，
-                // 免得同时弹出两个窗互相盖住。
-                // 注意：openSubPick 只负责"拿到用户勾了哪些"，
-                // 真正落库要在这里接着调 add_folders —— 漏了这一步，
-                // 按钮点下去只会关窗，路径一条都进不来（踩过）。
-                return openSubPick(probe).then(function (chosen) {
-                  if (!chosen || !chosen.length) return null;   // 用户取消
-                  return call('add_folders', chosen).then(function (r) {
-                    if (!r) return;
-                    ok += (r.added || 0);
-                    if (r.skipped) msgs.push(t('web.drafts.skipped_n', { n: r.skipped }));
-                  });
-                });
-              }
-              return addOne(p).then(function (r) {
+              probes.push({ path: p, probe: probe || {} });
+            });
+          });
+        });
+
+        return chain.then(function () {
+          var needPick = probes.filter(function (x) {
+            return x.probe && x.probe.needs_pick;
+          });
+          var plain = probes.filter(function (x) {
+            return !(x.probe && x.probe.needs_pick);
+          });
+
+          // 不需要挑的直接加
+          var c2 = Promise.resolve();
+          plain.forEach(function (x) {
+            c2 = c2.then(function () {
+              return addOne(x.path).then(function (r) {
                 if (r && r.ok) ok += 1;
                 else if (r && r.message) msgs.push(r.message);
               });
             });
           });
-        });
-        return chain.then(function () {
+
+          return c2.then(function () {
+            if (!needPick.length) return null;
+
+            // 需要挑的合并成一个弹窗（多根目录时按根分组、可折叠）
+            var merged = mergeProbes(needPick);
+            return openSubPick(merged).then(function (chosen) {
+              if (!chosen || !chosen.length) return null;
+              return call('add_folders', chosen).then(function (r) {
+                if (!r) return;
+                ok += (r.added || 0);
+                if (r.skipped) msgs.push(t('web.drafts.skipped_n', { n: r.skipped }));
+              });
+            });
+          });
+        }).then(function () {
           if (msgs.length === 1) toast(msgs[0]);
-          else if (msgs.length > 1) toast(msgs[0] + ' 等 ' + msgs.length + ' 项未能添加');
+          else if (msgs.length > 1) toast(msgs[0] + ' 等 ' + msgs.length + ' 项无法添加');
           if (ok > 1) toast(t('web.drafts.added_many', { n: ok }));
         });
       });
