@@ -696,6 +696,33 @@
         </span>
       </div>
     </footer>
+
+    <!-- 自动关机倒计时：居中浮窗，不是底栏的小胶囊。
+         底栏位置不好点，而且倒计时这件事需要"看得住"，
+         居中加遮罩才符合"马上要发生一件大事"的分量。
+         结构沿用 .vs-modal，配色和间距与其它弹窗一致。 -->
+    <div class="vs-modal-mask" id="sd-mask">
+      <div class="vs-modal sd-modal" role="alertdialog" aria-modal="true">
+        <div class="vs-modal-head">
+          <svg class="i i-sm sd-ico"><use href="#i-power"/></svg>
+          <div class="vs-modal-title" data-i18n="bottom.shutdown_titling">即将自动关机</div>
+        </div>
+        <div class="vs-modal-body">
+          <p data-i18n="bottom.shutdown_lead">全部任务已完成。如不需要关机，请点击下方按钮取消。</p>
+          <div class="sd-clock">
+            <span class="sd-num" id="sd-num">25</span>
+            <span class="sd-unit" data-i18n="bottom.shutdown_second">秒</span>
+          </div>
+        </div>
+        <div class="vs-modal-foot">
+          <span class="spacer"></span>
+          <button class="btn sd-stay" id="sd-cancel" type="button"
+                  data-i18n="bottom.shutdown_cancel">取消关机</button>
+          <button class="btn primary" id="sd-ok" type="button"
+                  data-i18n="bottom.shutdown_confirm">立即关机</button>
+        </div>
+      </div>
+    </div>
 </div>
 
 <!-- 右键菜单 -->

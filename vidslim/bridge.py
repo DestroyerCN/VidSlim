@@ -131,8 +131,10 @@ class Bridge:
     # 用户把值改回去之后应该熄灭 —— 光比较"上一次的值"做不到这一点。
     _saved_snapshot: Dict[str, str] = {}
 
-    def __init__(self, engine: engine_mod.Engine) -> None:
+    def __init__(self, engine: engine_mod.Engine,
+                 autoshutdown: Any = None) -> None:
         self.engine = engine
+        self._autoshutdown = autoshutdown
         self._window = None
         self._dirty = threading.Event()
         self._stop = threading.Event()
@@ -240,9 +242,35 @@ class Bridge:
     def push_now(self) -> None:
         """立刻推一份快照。"""
         try:
-            self._eval_js(f"window.VS && VS.onSnapshot({self._json(self.snapshot())})")
+            snap = self.snapshot()
+            self._eval_js(f"window.VS && VS.onSnapshot({self._json(snap)})")
+            self._check_autoshutdown(snap)
         except Exception:
             logger.warn("push snapshot failed: " + traceback.format_exc(limit=2))
+
+    def _check_autoshutdown(self, snap: Dict[str, Any]) -> None:
+        """每次推送后问一句"这批跑完了没"。
+
+        判定逻辑在 autoshutdown.maybe_schedule 里，这里只负责把它关心的
+        字段转过去。`cancelled` 用它自己的口径（上一帧在跑、这一帧不跑、
+        没被取消、文件数齐了），所以暂停不会被误判成完成。
+        """
+        owner = self._autoshutdown
+        if owner is None:
+            return
+        prog = snap.get("progress") or {}
+        try:
+            owner.maybe_schedule({
+                "running": snap.get("running"),
+                "total": prog.get("total") or 0,
+                "done": prog.get("done") or 0,
+                "failed": prog.get("failed") or 0,
+                "cancelled": False,
+                "elapsed": 0.0,
+            })
+        except Exception:
+            logger.warn("autoshutdown check failed: "
+                        + traceback.format_exc(limit=2))
 
     @staticmethod
     def _json(obj: Any) -> str:
@@ -1218,6 +1246,34 @@ class Bridge:
         ok = self.engine.set_auto_shutdown(bool(on))
         self._mark_dirty()
         return {"ok": bool(ok), "message": "" if ok else "设置未能保存"}
+
+    def shutdown_now(self) -> Dict[str, Any]:
+        """用户点了倒计时浮窗上的「立即关机」。
+
+        **只在倒计时进行中接受**：不接受"随时点一下就关机"这种调用，
+        否则任何脚本误调都能把机器关掉。浮窗只有在倒计时期间才存在，
+        所以这个限制不会影响正常使用。
+        """
+        owner = self._autoshutdown
+        if owner is None or not owner.counting:
+            logger.warn("shutdown_now rejected: not counting")
+            return {"ok": False}
+        # 起线程：关机流程会销毁窗口，在当前调用栈里做会把
+        # pywebview 的 js-bridge 回调卡住，返回值送不回去
+        threading.Thread(target=owner.shutdown_now, args=("user",),
+                         name="vidslim-shutdown", daemon=True).start()
+        return {"ok": True}
+
+    def cancel_autoshutdown(self) -> Dict[str, Any]:
+        """倒计时中点了「取消关机」。
+
+        **不改开关**：用户可能只是这一次不想关，下次还想用这个功能。
+        开关在开始倒计时那一刻已经自动复位了（见 autoshutdown 的说明）。
+        """
+        if self._autoshutdown is None:
+            return {"ok": False}
+        self._autoshutdown.cancel("user")
+        return {"ok": True}
 
     # ---- 报告 --------------------------------------------------------
 

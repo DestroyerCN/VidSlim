@@ -44,6 +44,9 @@ QUEUE = ["test_queue_flow.py", "test_queue_run.py", "test_job_rule.py",
          "test_scan_cancel.py"]
 # 进程/崩溃：最慢，只在动 logger / 启动流程时跑
 CRASH = ["test_crash_log.py"]
+# 自动关机：状态机 + 浮窗。**这个测试开头就把 shutdown_system 打了桩**，
+# 跑多少次都不会真关机（2026-12-06 的教训，见 test_autoshutdown.py 文件头）
+SHUTDOWN = ["test_autoshutdown.py"]
 
 GROUPS = {
     "fe": UI,
@@ -52,7 +55,8 @@ GROUPS = {
     "engine": ENGINE,
     "queue": QUEUE,
     "crash": CRASH,
-    "all": UI + I18N + DATA + ENGINE + QUEUE + CRASH,
+    "shutdown": SHUTDOWN,
+    "all": UI + I18N + DATA + ENGINE + QUEUE + CRASH + SHUTDOWN,
 }
 
 # ---- 按文件路径推断该测哪组 --------------------------------------------
@@ -70,7 +74,8 @@ RULES = [
     ("vidslim/encoder.py",      ["engine"]),
     ("vidslim/bridge.py",       ["be", "queue"]),
     ("vidslim/logger.py",       ["crash"]),
-    ("vidslim/web_app.py",      ["fe"]),
+    ("vidslim/web_app.py",      ["fe", "shutdown"]),
+    ("vidslim/autoshutdown.py", ["shutdown"]),
     ("vidslim/datafiles.py",    ["be"]),
 ]
 

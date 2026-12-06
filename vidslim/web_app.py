@@ -22,8 +22,10 @@ import threading
 import time
 import traceback
 
+import json
 from . import bridge as bridge_mod
 from . import config
+from . import autoshutdown as autoshutdown_mod
 from . import engine as engine_mod
 from . import logger
 from . import i18n
@@ -126,7 +128,13 @@ class WebApp:
                 logger.event("migrate folders to drafts", count=moved)
         except Exception:
             logger.warn("migrate_old_folders failed")
-        self.bridge = bridge_mod.Bridge(self.engine)
+        # 「全部任务完成后自动关机」。状态机在 autoshutdown.py，
+        # 那边只认几个回调（show_status_line / show_autoshutdown_countdown /
+        # _shutdown_quietly），本类实现它们即可，不需要界面本身知道细节。
+        # **必须在 bridge 之前建**：bridge 每次推快照后要问它一句"跑完了没"。
+        self._auto_off = autoshutdown_mod.AutoShutdown(self)
+        self._shutdown_quietly_flag = False
+        self.bridge = bridge_mod.Bridge(self.engine, self._auto_off)
         self.window = None
         self._tray = None
         # True 时 _on_closing 直接放行（程序化退出用）
@@ -373,6 +381,46 @@ class WebApp:
                 self._tray.stop()
         except Exception:
             pass
+        try:
+            self._force_destroy = True
+            if self.window:
+                self.window.destroy()
+        except Exception:
+            pass
+
+    # ---- 自动关机回调（autoshutdown.AutoShutdown 调这些）----
+    #
+    # 都是"把一句话/一个数字送到界面上"，不做任何判断 ——
+    # 什么时候该倒计时、什么时候关机，全在 autoshutdown.py 里。
+
+    def show_status_line(self, text: str) -> None:
+        """在界面底部说一句话（倒计时开始 / 已取消 / 正在关机）。"""
+        self._send_js("autoshutdownText", text)
+
+    def show_autoshutdown_countdown(self, seconds: int) -> None:
+        """把剩余秒数推给界面，界面自己更新倒计时条。"""
+        self._send_js("autoshutdownLeft", seconds)
+
+    def _send_js(self, fn: str, arg) -> None:
+        """调界面上的 window.VS.<fn>(arg)。窗口没了就静默跳过。"""
+        if not self.window:
+            return
+        try:
+            payload = json.dumps(arg, ensure_ascii=False)
+            self.window.evaluate_js(
+                f"window.VS && VS.{fn} && VS.{fn}({payload})")
+        except Exception:
+            pass
+
+    def _shutdown_quietly(self) -> None:
+        """退出窗口，不等任何确认。自动关机倒计时到点时调这个。
+
+        真正的收尾（停推送线程、释放单实例守卫、写退出日志）在 main() 的
+        finally 里，销毁窗口后 webview.start() 返回就会走到那里。
+        这里**不要**重复做那些 —— 两处都做会让守卫提前 close，
+        新进程抢占时判定出错（老版本踩过，详见开发记录的重启双窗口条目）。
+        """
+        self._shutdown_quietly_flag = True
         try:
             self._force_destroy = True
             if self.window:

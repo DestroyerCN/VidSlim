@@ -827,6 +827,41 @@ tr.file-head td:first-child{padding-left:38px}
 }
 
 /* ============ 完成后关机：开关 + 说明气泡 ============ */
+/* ============ 自动关机倒计时浮窗 ============
+   复用 .vs-modal 的骨架（遮罩、圆角、阴影、按钮间距），
+   只补三样：图标底色、大号秒数、次要操作按钮的观感。
+   遮罩比普通弹窗淡一点：这期间用户可能还想看看进度，
+   全黑遮住会让人以为界面卡死了。 */
+#sd-mask{background:rgba(0,0,0,.38)}
+.sd-modal{width:400px}
+/* 图标加一圈暖色底，和"要关机"这件事的分量对上，又不至于刺眼 */
+.sd-ico{
+  width:26px;height:26px;padding:5px;border-radius:8px;flex:none;
+  color:var(--warn);background:rgba(245,166,35,.14);
+}
+.sd-clock{
+  display:flex;align-items:baseline;justify-content:center;gap:6px;
+  margin:14px 0 4px;
+}
+/* 秒数用等宽数字，倒计时跳动时宽度不抖 */
+.sd-num{
+  font-size:40px;font-weight:600;line-height:1;color:var(--text);
+  font-variant-numeric:tabular-nums;
+  min-width:2ch;text-align:right;
+}
+.sd-unit{font-size:13px;color:var(--text-2)}
+/* 「先不关」是主要出口，用浅色实底；「立即关机」是右上角的次要选择，
+   用低调的描边按钮 —— 危险动作不该是视觉焦点 */
+.btn.sd-stay{
+  background:#e8eaee;border-color:#e8eaee;color:#1a1c21;font-weight:600;
+}
+.btn.sd-stay:hover{background:#f4f5f7;border-color:#f4f5f7}
+#sd-ok{
+  background:transparent;border-color:transparent;color:var(--text-3);
+  padding:0 10px;
+}
+#sd-ok:hover{color:var(--text-2);background:var(--card-2)}
+
 .shutdown-ctl{position:relative;display:flex;align-items:center;gap:5px}
 
 /* 开关：轨道 34×18，滑块 14。开是品牌蓝，关是灰 */

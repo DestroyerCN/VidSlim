@@ -185,6 +185,26 @@
       if (!data) return;
       lastSnap = data;
       applySnapshot(data);
+    },
+
+    /* 自动关机倒计时浮窗。
+       后端倒计时开始时调 autoshutdownText(有值) 把浮窗叫出来，
+       之后每 0.25 秒推剩余秒数；到点或取消时推 0 让它消失。 */
+    autoshutdownText: function (text) {
+      const mask = document.getElementById('sd-mask');
+      if (!mask) return;
+      if (!text) { mask.classList.remove('show'); return; }
+      // 文字部分由 i18n 静态文本承担，这里只负责"出现"
+      mask.classList.add('show');
+    },
+
+    autoshutdownLeft: function (seconds) {
+      const mask = document.getElementById('sd-mask');
+      const num = document.getElementById('sd-num');
+      if (!mask || !num) return;
+      if (!seconds || seconds <= 0) { mask.classList.remove('show'); return; }
+      num.textContent = seconds;
+      mask.classList.add('show');
     }
   };
 
@@ -984,6 +1004,26 @@
      勾了「不再提示」就不再弹。取消则开关退回关闭态。 */
   function bindShutdown() {
     bindShutdownConfirmSwitch();
+    // 浮窗两个按钮：取消（只取消这次，不动开关）与立即关机
+    const stay = document.getElementById('sd-cancel');
+    if (stay && !stay.dataset.bound) {
+      stay.dataset.bound = '1';
+      stay.addEventListener('click', () => {
+        call('cancel_autoshutdown').then(() => {
+          const mask = document.getElementById('sd-mask');
+          if (mask) mask.classList.remove('show');
+        });
+      });
+    }
+    const go = document.getElementById('sd-ok');
+    if (go && !go.dataset.bound) {
+      go.dataset.bound = '1';
+      go.addEventListener('click', () => {
+        // 立刻执行，不等倒计时走完。后端到点后本来也会关，
+        // 这里只是把等待时间缩到零。
+        call('shutdown_now');
+      });
+    }
     const chk = document.getElementById('opt-shutdown');
     if (!chk || chk.dataset.bound) return;
     chk.dataset.bound = '1';

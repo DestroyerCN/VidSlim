@@ -14,14 +14,24 @@
 
 下次启动时若发现"上次是自动关机收尾的"，弹一次报告（只出现一次）。
 
-用法（主窗口侧）：
+用法（界面侧）：
     self._auto_off = AutoShutdown(self)
     ...
-    self._auto_off.maybe_schedule(snapshot)   # 每次 tick 调，内部自己判重
+    self._auto_off.maybe_schedule(snapshot)   # 每次刷新调，内部自己判重
+
+界面侧需要提供的成员（都是可选的，缺了就用保守默认值）：
+    engine.run.auto_shutdown      开关状态（读写都走引擎配置）
+    engine.set_auto_shutdown(x)   关闭开关
+    _shutdown_quietly()           走一遍正常退出流程（不弹窗）
+    show_autoshutdown_hint(text)  把倒计时文字显示到界面上
+
+早先这些直接绑 tkinter（`root.after` / `_set_status` / `lbl_progress`），
+2026-12-05 换成 WebView2 界面后改成上面这套回调，两套界面都能用。
 """
 
 import os
 import subprocess
+import threading
 import time
 from typing import Any, Dict, Optional
 
@@ -157,17 +167,13 @@ class AutoShutdown:
             return
         self._counting = False
         self._deadline = 0.0
-        token, self._after_id = self._after_id, None
-        if token:
-            try:
-                self._app.root.after_cancel(token)
-            except Exception:
-                pass
+        # 定时器线程自己会看到 _counting 变 False 然后退出，不用显式取消
+        self._after_id = None
         try:
             logger.event("auto shutdown cancelled", by=why)
         except Exception:
             pass
-        self._app._set_status(i18n.t("autoshutdown.cancelled"))
+        self._notify(i18n.t("autoshutdown.cancelled"))
         self._refresh_hint()
 
     def maybe_schedule(self, snapshot: Dict[str, Any]) -> None:
@@ -201,6 +207,21 @@ class AutoShutdown:
         left = max(0, int(round(self._deadline - time.monotonic())))
         return i18n.t("autoshutdown.counting", n=left)
 
+    def shutdown_now(self, why: str = "user") -> None:
+        """用户点了「立即关机」：不等倒计时，马上走关机流程。
+
+        走到这里说明浮窗已经弹出来过、用户看清楚了，
+        所以不再二次确认 —— 那个浮窗本身就是确认。
+        """
+        was_counting = self._counting
+        self._counting = False
+        self._after_id = None
+        try:
+            logger.event("auto shutdown now", by=why, from_countdown=was_counting)
+        except Exception:
+            pass
+        self._do_shutdown()
+
     # ---- 内部 ----
 
     def _begin_countdown(self, snapshot: Dict[str, Any]) -> None:
@@ -222,21 +243,52 @@ class AutoShutdown:
         except Exception:
             pass
 
-        self._app._set_status(i18n.t("autoshutdown.started",
-                                     n=COUNTDOWN_SECONDS))
-        self._tick()
+        self._notify(i18n.t("autoshutdown.started", n=COUNTDOWN_SECONDS))
+        # **必须起线程**：_tick 是个 while 循环，同步调会把调用方
+        # （bridge 的推送循环）卡住 25 秒，期间界面完全不刷新。
+        threading.Thread(target=self._tick, name="vidslim-countdown",
+                         daemon=True).start()
 
     def _tick(self) -> None:
-        if not self._counting:
-            return
-        left = self._deadline - time.monotonic()
-        self._refresh_hint()
-        if left > 0:
-            self._after_id = self._app.root.after(250, self._tick)
-            return
-        self._counting = False
+        """倒计时循环，跑在独立线程里。
+
+        用线程而不是 `root.after`：WebView2 界面没有 tkinter 事件循环。
+        每轮都重新读 `_counting`，`cancel()` 把它置 False 后下一轮自然退出。
+        """
+        while self._counting:
+            left = self._deadline - time.monotonic()
+            if left <= 0:
+                self._counting = False
+                self._after_id = None
+                self._do_shutdown()
+                return
+            self._refresh_hint()
+            # 把剩余时间一并推给界面（界面自己更新倒计时文字）
+            self._push_state(left)
+            time.sleep(0.25)
         self._after_id = None
-        self._do_shutdown()
+
+    # ---- 界面回调（都做成可选，缺了就静默跳过）----
+
+    def _notify(self, text: str) -> None:
+        """在界面状态栏说一句话。"""
+        hook = getattr(self._app, "show_status_line", None)
+        if hook is None:
+            return
+        try:
+            hook(text)
+        except Exception:
+            pass
+
+    def _push_state(self, seconds_left: float) -> None:
+        """把倒计时剩余秒数推给界面。"""
+        hook = getattr(self._app, "show_autoshutdown_countdown", None)
+        if hook is None:
+            return
+        try:
+            hook(int(max(0, round(seconds_left))))
+        except Exception:
+            pass
 
     def _refresh_hint(self) -> None:
         """倒计时提示交给界面自己画。
@@ -269,17 +321,19 @@ class AutoShutdown:
         except Exception:
             pass
 
-        try:
-            self._app._set_status(i18n.t("autoshutdown.going"))
-            self._app.root.update_idletasks()
-        except Exception:
-            pass
+        self._notify(i18n.t("autoshutdown.going"))
+        self._push_state(0)
 
         # 复用统一退出流程（会 cancel 引擎、清临时文件、存进度）
-        try:
-            self._app._shutdown()
-        except Exception:
-            pass
+        for name in ("_shutdown_quietly", "_shutdown"):
+            fn = getattr(self._app, name, None)
+            if fn is None:
+                continue
+            try:
+                fn()
+                break
+            except Exception:
+                pass
 
         # 退出流程走完再请系统关机；进程可能马上就会消失
         shutdown_system()
