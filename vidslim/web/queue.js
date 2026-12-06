@@ -121,22 +121,61 @@
         '</tr>';
 
       if (!isOpen) return main;
-      // 展开区：文件名 / 大小 / 修改时间
-      var rows = (expanded[d.path].files || []).map(function (f) {
-        return '<tr class="file-row"><td>' + esc(f.name) + '</td>' +
-          '<td style="text-align:center">' + esc(f.size_text) + '</td>' +
-          '<td>' + esc(f.mtime) + '</td>' +
-          '<td></td><td></td><td></td></tr>';
+
+      // 展开区：文件名（吃掉剩余宽度）/ 类型 / 大小 / 分辨率 / 时长。
+      // 6 列和主表对齐（colgroup 控制宽度），空列只用来占位。
+      var sortKey = fileSort.key;
+      var sortDir = fileSort.dir;
+      var files = (expanded[d.path].files || []).slice();
+      files.sort(function (a, b) {
+        var va, vb;
+        if (sortKey === 'name') { va = a.name.toLowerCase(); vb = b.name.toLowerCase(); }
+        else if (sortKey === 'ext') { va = a.ext || ''; vb = b.ext || ''; }
+        else if (sortKey === 'size') { va = a.size || 0; vb = b.size || 0; }
+        else if (sortKey === 'res') { va = (a.width * a.height) || 0; vb = (b.width * b.height) || 0; }
+        else if (sortKey === 'dur') { va = a.dur_sec || 0; vb = b.dur_sec || 0; }
+        else { va = 0; vb = 0; }
+        if (va < vb) return sortDir === 'asc' ? -1 : 1;
+        if (va > vb) return sortDir === 'asc' ? 1 : -1;
+        return 0;
+      });
+
+      // 注意列的顺序按"实际可用宽度"排：文件名列吃掉路径列 + 体积列的位置，
+      // 操作列在展开区是空的，正好拿来给文件名用。
+      // 具体做法：文件名 td 跨 2 列（路径 + 体积），后面依次是
+      // 类型 / 大小 / 分辨率 / 时长，操作列留空。
+      var rows = files.map(function (f) {
+        return '<tr class="file-row">' +
+          '<td class="f-name" title="' + esc(f.name) + '">' +
+          esc(f.name) + '</td>' +
+          '<td class="c">' + esc(f.ext || '-') + '</td>' +
+          '<td class="c num">' + esc(f.size_text || '-') + '</td>' +
+          '<td class="c num">' + esc(f.res_text || '-') + '</td>' +
+          '<td class="c num">' + esc(f.dur_text || '-') + '</td>' +
+          '<td></td>' +
+          '</tr>';
       }).join('');
       if (!rows) {
         rows = '<tr class="file-row"><td colspan="6" class="dim">' +
           esc(t('web.drafts.no_files')) + '</td></tr>';
       }
-      return main + '<tr class="file-head"><td>' +
-        esc(t('web.drafts.file_name')) + '</td>' +
-        '<td style="text-align:right">' + esc(t('web.drafts.file_size')) + '</td>' +
-        '<td>' + esc(t('web.drafts.file_mtime')) + '</td>' +
-        '<td></td><td></td></tr>' + rows;
+
+      function th(key, label, cls, span) {
+        var active = (sortKey === key);
+        var arrow = active ? (sortDir === 'asc' ? ' ▲' : ' ▼') : '';
+        return '<th class="file-th' + (active ? ' active' : '') +
+          (cls ? ' ' + cls : '') + '" data-sort="' + key + '"' +
+          (span ? ' colspan="' + span + '"' : '') + '>' +
+          esc(label) + arrow + '</th>';
+      }
+      return main +
+        '<tr class="file-head">' +
+        th('name', t('web.drafts.file_name'), 'f-name') +
+        th('ext', t('web.drafts.file_type'), 'c') +
+        th('size', t('web.drafts.file_size'), 'c num') +
+        th('res', t('web.drafts.file_res'), 'c num') +
+        th('dur', t('web.drafts.file_dur'), 'c num') +
+        '<th></th></tr>' + rows;
     }).join('');
 
     /* 行内按钮统一在这里绑。**不能往 onclick 里拼路径** ——
@@ -152,6 +191,22 @@
           else if (act === 'remove') window.armRemove(btn, dpath);
           else if (act === 'cancel') window.cancelDraft(dpath);
         });
+      });
+    });
+
+    // 文件表头：点一下切换排序。同列再点反转方向
+    tbody.querySelectorAll('th.file-th[data-sort]').forEach(function (th) {
+      th.addEventListener('click', function (e) {
+        e.stopPropagation();
+        var k = th.dataset.sort;
+        if (fileSort.key === k) {
+          fileSort.dir = (fileSort.dir === 'asc') ? 'desc' : 'asc';
+        } else {
+          fileSort.key = k;
+          // 数值列默认降序（最占地方的在前），文本列默认升序
+          fileSort.dir = (k === 'size' || k === 'res' || k === 'dur') ? 'desc' : 'asc';
+        }
+        renderDrafts();
       });
     });
 
@@ -431,6 +486,11 @@
 
   /* 展开 / 收起一条路径下的文件列表。
      第一次展开才去后端取，之后用缓存（路径没变就不重复读目录）。 */
+  /* 文件列表的排序状态。默认按大小降序 —— 用户最关心"哪个文件最占地方"。
+     点表头切换：同列再点反方向，换列用该列默认方向（大小/分辨率/时长降序，
+     名字/类型升序）。 */
+  var fileSort = { key: 'size', dir: 'desc' };
+
   window.toggleDraftExpand = function (path) {
     var cur = expanded[path] || { open: false, files: null };
     if (cur.open) {

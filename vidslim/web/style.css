@@ -856,9 +856,24 @@ tbody tr.draft-row:last-child > td{border-bottom:1px solid var(--border-soft)}
 .draft-count.dim{color:var(--text-3)}
 .draft-size{color:var(--text-3);font-size:12px;margin-left:6px;font-variant-numeric:tabular-nums}
 
+/* 列宽：固定列给像素，路径/文件名列吃掉剩余空间。
+   这样展开区的文件行和主行共用一套列，文件名列自动变长。 */
+/* 列宽（表格总宽约 896px）：
+     路径(文件名) 自动吃剩余 ≈ 360 | 文件 64 | 体积 92 |
+     规则 120 | 状态 76 | 操作 184
+   操作列收窄是因为展开区的文件行不需要按钮，
+   把它让出来的空间给文件名 —— 文件名才是用户真正要看的。 */
+#draft-wrap col.c-path{width:auto}
+#draft-wrap col.c-num{width:56px}
+#draft-wrap col.c-size{width:88px}
+#draft-wrap col.c-rule{width:112px}
+#draft-wrap col.c-state{width:72px}
+#draft-wrap col.c-act{width:168px}
+
 /* 展开后的文件行：比主行矮、底色更暗，一眼能分出层级 */
-tr.file-head td{
-  padding:6px 12px;font-size:11.5px;color:var(--text-3);
+tr.file-head td,
+tr.file-head th{
+  padding:6px 12px;font-size:11.5px;color:var(--text-3);font-weight:400;
   background:rgba(255,255,255,.02);border-bottom:1px solid var(--border-soft);
 }
 tr.file-row td{
@@ -866,9 +881,29 @@ tr.file-row td{
   background:rgba(255,255,255,.015);
   border-bottom:1px solid rgba(255,255,255,.03);
 }
-tr.file-row td:first-child{padding-left:38px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-tr.file-row td:nth-child(2),tr.file-row td:nth-child(3){white-space:nowrap;font-variant-numeric:tabular-nums}
-tr.file-head td:first-child{padding-left:38px}
+/* 文件行：文件名列吃掉剩余宽度并单行截断，
+   其余列按内容给宽、标题和值都居中。
+   文件名左对齐 —— 居中的长文件名反而更难扫读，而且省略号在中间看不清结尾。 */
+/* 表头用的是 <th>（语义上就是表头），所以选择器要带 th——
+   只写 td 会全部落空，表头就退回浏览器默认的加粗居中（踩过）。 */
+tr.file-row td,
+tr.file-head th{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+tr.file-row td.f-name,
+tr.file-head th.f-name{
+  padding-left:38px;max-width:0;   /* max-width:0 + table-layout:fixed 才能让省略号生效 */
+}
+tr.file-row td.c,
+tr.file-head th.c{text-align:center}
+tr.file-row td.c.num,
+tr.file-head th.c.num{font-variant-numeric:tabular-nums}
+
+/* 表头可点排序：可点的列给手型，当前排序列高亮并带箭头 */
+tr.file-head th.file-th{
+  cursor:pointer;user-select:none;transition:color .12s;
+  font-weight:400;              /* 表头不是主标题，别加粗 */
+}
+tr.file-head th.file-th:hover{color:var(--text-2)}
+tr.file-head th.file-th.active{color:var(--accent)}
 
 /* 表格里的行内按钮：不许被压缩换行或截字。
    列宽不够时优先挤路径列，按钮保持完整 */

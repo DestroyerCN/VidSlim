@@ -648,16 +648,65 @@ class Bridge:
                         "name": entry.name,
                         "size": st.st_size,
                         "size_text": _human_size(st.st_size),
-                        "mtime": time.strftime("%Y-%m-%d %H:%M",
-                                               time.localtime(st.st_mtime)),
+                        "ext": os.path.splitext(entry.name)[1].lstrip(".").upper(),
+                        "width": 0, "height": 0, "dur_sec": 0,
+                        "res_text": "-", "dur_text": "-",
+                        "_full": entry.path,
                     })
         except OSError:
             return {"ok": False, "files": []}
 
-        files.sort(key=lambda x: x["name"].lower())
+        # 分辨率与时长要探测视频才知道。
+        # 优先用扫描结果（任务里已经有 MediaInfo，瞬间返回），
+        # 没有再并发探测 —— 单个 ffprobe 约 200ms，几十个串行要好几秒。
+        job = next((j for j in self.engine.jobs if j.path == path), None)
+        known = {}
+        if job is not None:
+            for t in job.tasks:
+                if t.info and t.info.video:
+                    known[os.path.normcase(t.src_path)] = t.info
+
+        todo = []
+        for f in files:
+            info = known.get(os.path.normcase(f["_full"]))
+            if info is not None:
+                self._fill_media(f, info)
+            else:
+                todo.append(f)
+
+        if todo:
+            from concurrent.futures import ThreadPoolExecutor
+            def work(item):
+                try:
+                    info = probe.probe(item["_full"])
+                except Exception:
+                    info = None
+                return info
+            # 8 路并发；探测失败就留着 "-"，不算错
+            with ThreadPoolExecutor(max_workers=8) as pool:
+                for item, info in zip(todo, pool.map(work, todo)):
+                    if info is not None:
+                        self._fill_media(item, info)
+
+        for f in files:
+            f.pop("_full", None)
         total = sum(f["size"] for f in files)
         return {"ok": True, "files": files,
                 "count": len(files), "total_text": _human_size(total)}
+
+    @staticmethod
+    def _fill_media(f: Dict[str, Any], info) -> None:
+        """把探测结果填进列表项；读不到的字段留 "-"，不报错。"""
+        if info is None or info.video is None:
+            return
+        w, h = info.video.width or 0, info.video.height or 0
+        if w and h:
+            f["width"] = w
+            f["height"] = h
+            f["res_text"] = f"{w}×{h}"
+        if info.duration and info.duration > 0:
+            f["dur_sec"] = info.duration
+            f["dur_text"] = _human_duration(info.duration)
 
     # ------------------------------------------------------------------
     # 无边框窗口的移动
