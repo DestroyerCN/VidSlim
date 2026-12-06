@@ -342,6 +342,78 @@ tr.sub-row.collapsed{display:none}
   transition:background .15s,color .15s}
 .settings-nav .n-item:hover{background:var(--card);color:var(--text)}
 .settings-nav .n-item.active{background:var(--accent-soft);color:var(--accent);font-weight:600}
+/* 赞助项的跑马灯。
+   只有这一项需要吸引人点，所以只给它加。
+   做法：::before 画一圈渐变边框（用 padding-box/border-box 双背景），
+   ::after 是一条斜的亮带，靠 transform 从左扫到右。
+   不用 background-position 动画 —— WebView2 对多背景不触发重绘，
+   实测两帧像素完全一致（踩过）。transform 走合成层，一定动。 */
+.settings-nav .n-item.nav-shine{
+  position:relative;
+  border:2px solid transparent;
+  background:
+    linear-gradient(var(--card), var(--card)) padding-box,
+    linear-gradient(100deg,
+      rgba(245,166,35,.9) 0%,
+      rgba(240,124,174,1) 35%,
+      rgba(160,140,255,1) 65%,
+      rgba(245,166,35,.9) 100%) border-box;
+  animation:nav-border-run 3s linear infinite;
+}
+/* 扫光：一条窄亮带斜着掠过 */
+.settings-nav .n-item.nav-shine::after{
+  content:"";
+  position:absolute;
+  top:-40%;bottom:-40%;
+  left:0;width:26%;
+  background:linear-gradient(100deg,
+    transparent,
+    rgba(255,220,160,.28),
+    rgba(255,255,255,.16),
+    transparent);
+  transform:translateX(-120%) skewX(-18deg);
+  animation:nav-shine-run 2.8s linear infinite;
+  pointer-events:none;
+  border-radius:inherit;
+  overflow:hidden;
+}
+.settings-nav .n-item.nav-shine:hover{
+  background:
+    linear-gradient(var(--panel), var(--panel)) padding-box,
+    linear-gradient(100deg,
+      rgba(255,190,80,1) 0%,
+      rgba(240,124,174,1) 35%,
+      rgba(180,160,255,1) 65%,
+      rgba(255,190,80,1) 100%) border-box;
+}
+.settings-nav .n-item.nav-shine.active{
+  background:
+    linear-gradient(var(--accent-soft), var(--accent-soft)) padding-box,
+    linear-gradient(100deg,
+      rgba(255,190,80,1) 0%,
+      rgba(240,124,174,1) 35%,
+      rgba(180,160,255,1) 65%,
+      rgba(255,190,80,1) 100%) border-box;
+}
+/* 边框那层渐变用尺寸变化来"流动"：
+   从 100% 拉到 300% 再回来，视觉上就是颜色在边框上游走。
+   不用 background-position（多背景时 WebView2 不重绘）。 */
+@keyframes nav-border-run{
+  from{background-size:100% 100%, 100% 100%}
+  to{background-size:100% 100%, 300% 100%}
+}
+@keyframes nav-shine-run{
+  0%{transform:translateX(-120%) skewX(-18deg)}
+  100%{transform:translateX(480%) skewX(-18deg)}
+}
+/* 系统开了「减少动画」时**放慢而不是停掉**。
+   完全停掉就变成一条死边框，用户反而以为坏了（踩过：
+   本机 WebView2 报 reduced=true，动画全被关，看起来像没做）。 */
+@media (prefers-reduced-motion: reduce){
+  .settings-nav .n-item.nav-shine{animation-duration:9s}
+  .settings-nav .n-item.nav-shine::after{animation-duration:9s;opacity:.55}
+}
+
 .settings-content{flex:1;padding:16px var(--gutter) var(--gutter);overflow:auto;scroll-behavior:smooth}
 /* 每个分组的小标题：跳转时会被滚到顶部，留出上边距 */
 .set-sec{margin-bottom:22px;scroll-margin-top:8px}
@@ -1078,56 +1150,53 @@ tr.file-head td:first-child{padding-left:38px}
 /* ④ 赞助：这块允许花哨一点，是全页唯一带渐变和动效的卡片 */
 
 /* 跑马灯边框。
-   做法：外层是一圈 conic-gradient（背景 5 圈/秒转），
-   内层铺一层实心背景盖住中间，只从边缘漏出来 1px ——
-   于是看起来就是一道光沿着边框跑。
-   不用 border-image 是因为它不支持动画。 */
+   做法：ring 上直接放一圈旋转的锥形渐变，再用 ::after 铺一块
+   "中间实心、边缘 2px 透明" 的遮罩 —— 透明的部分就是露出来的光带。
+   不用 border-image（不支持动画），也不用 z-index:-1 垫底
+   （会被卡片背景整个盖住，只剩 padding 那一点点，看着像静止的边）。
+   inset 等于 padding，所以光带宽度就由 padding 决定。 */
 .sponsor-ring{
   position:relative;
-  padding:1.8px;                 /* 就是光带的宽度 */
   border-radius:15px;
   overflow:hidden;
-  isolation:isolate;
-}
-.sponsor-ring::before{
-  content:"";
-  position:absolute;
-  /* 放大到能盖住旋转时的四个角，否则转起来会露出空档 */
-  width:200%;height:200%;
-  left:-50%;top:-50%;
-  /* 光带占的角度决定它看起来有多长：
-     从 0 度渐入，到 150 度最亮，再渐出到 210 度。
-     剩下 150 度是暗的 —— 留白才看得出"在跑"。 */
   background:conic-gradient(
     from 0deg,
-    transparent 0deg,
-    rgba(245,166,35,.35) 45deg,
-    rgba(255,190,80,1) 90deg,
+    rgba(245,166,35,.18) 0deg,
+    rgba(255,190,80,1) 70deg,
     rgba(240,124,174,1) 130deg,
-    rgba(160,140,255,1) 165deg,
-    rgba(143,123,240,.3) 195deg,
-    transparent 230deg,
-    transparent 360deg);
+    rgba(160,140,255,1) 175deg,
+    rgba(143,123,240,.22) 210deg,
+    rgba(245,166,35,.18) 360deg);
   animation:sponsor-run 5s linear infinite;
-  z-index:-1;
 }
 @keyframes sponsor-run{
   to{transform:rotate(360deg)}
 }
+/* 中间遮罩：挖掉边缘，露出底下的渐变 */
+.sponsor-ring::after{
+  content:"";
+  position:absolute;
+  inset:2px;
+  border-radius:13px;
+  background:var(--panel);
+  z-index:1;
+}
+/* 卡片本体：背景透明，让底下的光带从边缘透出来。
+   圆角比外壳小 2px，正好对上遮罩的 inset。 */
+.sponsor-ring>.sponsor-card{
+  position:relative;
+  z-index:2;
+  background:transparent;
+  border:none;
+  border-radius:13px;
+  padding:22px 24px;
+  overflow:hidden;
+}
 /* 用户在系统里关掉动效时不要转 */
 @media (prefers-reduced-motion: reduce){
-  .sponsor-ring::before{animation:none}
+  .sponsor-ring{animation-duration:16s}
 }
 
-.sponsor-card{
-  position:relative;overflow:hidden;
-  border-radius:13.2px;padding:22px 24px;
-  border:none;
-  background:
-    radial-gradient(120% 140% at 0% 0%,rgba(245,166,35,.17),transparent 55%),
-    radial-gradient(110% 120% at 100% 100%,rgba(238,110,160,.16),transparent 55%),
-    var(--panel);
-}
 /* 缓慢游走的光斑，别做成闪烁 —— 一直动会分心 */
 .sponsor-glow{
   position:absolute;width:280px;height:280px;border-radius:50%;
