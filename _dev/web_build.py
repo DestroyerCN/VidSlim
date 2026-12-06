@@ -33,6 +33,8 @@ def main() -> int:
     # 队列拖拽排序。要在 queue.js 之后：它调用 queue.js 导出的
     # renderTasksNow / reorderTasks（运行时才用，所以顺序上先定义即可）
     drag = read("dragsort.js")
+    # 悬浮滚动条：必须在 queue.js 之后（它要 bind 渲染出来的容器）
+    ovl = read("overlayscroll.js")
     # 接入层要在 app.js 之后：它依赖 app.js 里的 renderTable 等函数
     glue = read("bridge.js")
     body = read("body.html")
@@ -60,6 +62,9 @@ def main() -> int:
 </script>
 <script>
 {drag}
+</script>
+<script>
+{ovl}
 </script>
 <script>
 {glue}

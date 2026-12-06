@@ -340,6 +340,12 @@
       }).join('');
     }
 
+    // 行数变了，悬浮滚动条的粗细要重算
+    if (window.OverlayScroll) {
+      var qg = document.getElementById('queue-grid');
+      if (qg) window.OverlayScroll.of(qg).sync();
+    }
+
     // 行内按钮：和草稿区一样统一绑事件
     if (tbody) {
       tbody.querySelectorAll('.queue-row').forEach(function (tr) {

@@ -156,51 +156,16 @@ body{
 /* ============ 表格 ============ */
 /* 左右下三边距一律 22px：下边原来 12px，视觉上贴得太紧，
    和大左距不对称。改成一个变量方便以后统一调 */
-/* 所有会竖向滚动的列表容器：**始终给滚动条留出位置**。
-   否则内容少时没有滚动条、一多就挤出来一条，整个表格往左跳 8px ——
-   点开一条路径就能看到界面抖一下（用户反馈过）。
-   scrollbar-gutter: stable 让位置一直占着，滚动条出现/消失都不影响布局。 */
-/* gutter 留出来的那条区域画的是**容器自己的底色**。
-   如果容器透明，露出来的就是更下一层的窗口底色，和列表的
-   var(--panel) 一深一浅，看着像右侧缺了一块（用户截图）。
-   所以这些容器都必须有不透明底色。 */
+/* 列表容器：只负责底色和圆角。
+   滚动条是悬浮细条（不占布局），所以这里**不需要**任何预留/补偿。 */
 .table-wrap, .report-list, .rule-list, .rule-content, .settings-content{
   background:var(--panel);
+  /* 悬浮滚动条用 absolute 定在里面，父级必须是定位元素 */
+  position:relative;
 }
-/* 规则页和设置页本来就有描边容器，内容区用同一层底即可；
-   但 settings-content 是整页滚动，底色用窗口色更自然 */
 .settings-content, .rule-content{background:var(--window)}
 
-/* 会滚动的容器都预留滚动条位置。
-   注意队列那边已经改成整块滚动（表头和行同容器），不需要这一条 ——
-   它已经天然不跳。这里列的是其余几个。 */
-/* 这三个列表：**不预留**滚动条位置，让滚动条出现时压在内容上。
-   预留的话右侧会永久空 11px（行底色和分隔线都到不了边框），
-   看起来就是"右边差一块"——用户提了三轮。
-   代价：出现滚动条时遮住最右 11px，那部分本来就是行尾 padding。 */
-.table-wrap, .report-list{
-  scrollbar-gutter:auto;
-}
-/* 规则/设置页是整页滚动、内容不贴边，留位不影响观感，保持 stable */
-.rule-list, .rule-content, .settings-content{
-  scrollbar-gutter:stable;
-}
-/* 滚动条实际宽度。Chromium 下稳定占位后一般就是 0 或固定值，
-   这里按 computed 宽度动态写：JS 在渲染后量一次填进 --sbw。
-   没量到就按 0 算（没占位，也不会错位）。 */
-.queue-grid{--sbw:0px}
-/* 草稿区：表格宽度吃掉预留的 11px，让行分隔线一直顶到右边框；
-   滚动条出现时压在最后 11px 上（那是单元格 padding，不遮内容）。
-   不动的话右侧永远空 11px，有没有滚动条都空（用户反馈）。 */
-.table-wrap{flex:1 1 auto;min-height:0;margin:0 var(--gutter) var(--gutter);border:1px solid var(--border-soft);border-radius:var(--radius);overflow:auto;background:var(--panel)}
-/* 草稿区已经是 Grid 结构（不是 table），铺宽要加在 grid 的行上。
-   结构：.table-wrap（滚动容器）> .draft-grid > .dg-head + .draft-row
-   加在 table 上的话选择器一个都不命中，右侧照样空 11px（踩过）。 */
-/* 行和表头顶到容器右边缘（不留 gutter 空白），
-   滚动条出现时**直接盖在行尾那 11px 上**。
-   原来用 scrollbar-gutter + padding 补偿，等于把内容让出一块，
-   那块没有行底色、也没有分隔线，就是用户反复看到的"差一块"。 */
-
+.table-wrap{flex:1 1 auto;min-height:0;margin:0 var(--gutter) var(--gutter);border:1px solid var(--border-soft);border-radius:var(--radius);overflow:auto;background:var(--panel);position:relative}
 table{width:100%;border-collapse:collapse;font-size:13px}
 /* 队列表格用固定布局：列宽严格按 th 上的 width 分配，
    否则内容撑开会让整张表超出容器、出现横向滚动条（踩过） */
@@ -547,17 +512,45 @@ tr.sub-row.collapsed{display:none}
 .metric-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px 20px;font-size:12.5px;color:var(--text-2)}
 .metric-grid .k{color:var(--text-3);font-size:11.5px}
 .metric-grid .v{font-variant-numeric:tabular-nums}
-::-webkit-scrollbar{width:11px;height:11px}
-/* 边框必须透明：写死 var(--window) 时，放在 --panel 底的列表上
-   就是一圈亮边，看着像右侧空了一截（用户多次指出）。 */
-::-webkit-scrollbar-thumb{
-  background:#3a3e47;border-radius:6px;
-  border:2px solid transparent;background-clip:padding-box;
-  min-height:32px;
+/* 系统滚动条宽度设为 0：不占布局，但依然能用滚轮/键盘滚动。
+   视觉上的滚动条由 overlayscroll.js 画成悬浮细条 ——
+   它浮在内容上、位置固定，表格宽度怎么算和它无关。
+   这才是"滚动条不影响表格宽度"的正解（腾讯文档、飞书表格都这么做）。 */
+::-webkit-scrollbar{width:0;height:0;background:transparent}
+
+/* ---- 悬浮滚动条 ---- */
+.ovl-scrollbar{
+  position:absolute;
+  top:4px;bottom:4px;right:1px;
+  width:8px;
+  z-index:20;
+  opacity:0;
+  transition:opacity .18s ease;
+  /* 不接收鼠标事件，避免挡住内容；只有 thumb 自己接收 */
+  pointer-events:none;
+  border-radius:4px;
 }
-::-webkit-scrollbar-thumb:hover{background:#4a4f5a;background-clip:padding-box}
-/* 轨道透明：gutter 占出来的那条不画任何东西，露的就是容器底色 */
-::-webkit-scrollbar-track{background:transparent}
+.ovl-scrollbar.show{opacity:1}
+.ovl-scrollbar-thumb{
+  position:absolute;
+  left:0;width:8px;
+  border-radius:4px;
+  background:rgba(190,196,208,.30);
+  pointer-events:auto;
+  cursor:default;
+  transition:background .12s;
+  will-change:transform;
+}
+.ovl-scrollbar:hover .ovl-scrollbar-thumb{background:rgba(190,196,208,.45)}
+.ovl-scrollbar-thumb.dragging{background:rgba(190,196,208,.62)}
+/* Firefox：用自带的细滚动条（它没有 -webkit-scrollbar） */
+@supports not selector(::-webkit-scrollbar){
+  .table-wrap, #queue-grid, .report-list, .rule-list,
+  .rule-content, .settings-content{
+    scrollbar-width:thin;
+  }
+  .ovl-scrollbar{display:none}
+}
 
 /* ============ 编码格式选择 ============ */
 /* 三个按钮尺寸完全一致 —— 状态不写在按钮里，否则"推荐"两字会把
@@ -862,21 +855,10 @@ tr.sub-row.collapsed{display:none}
   border:1px solid var(--border-soft);
   border-radius:var(--radius);
   background:var(--panel);
-  /* 自己滚：表头和行在同一容器里，列宽天然对齐。
-     同样要预留滚动条位置，否则行一多、滚动条一出来，
-     表头和所有行会一起往左缩 10px（用户截图指出）。 */
-  /* 预留滚动条位置：行要多、滚动条出现时界面不能跳。
-     用 scrollbar-gutter 而不是 JS 补偿，因为它由浏览器保证
-     宽度正确（自己算容易差 1~2px）。
-     预留出来的那条要**看不见**，靠两点：
-       ① 容器底色是 --panel，和列表内容同色
-       ② scrollbar-track 透明、thumb 边框透明
-     这样有没有滚动条都是同一块底色，不会"空一截"。 */
-  /* 预留滚动条位置，保证"行数变化时界面不跳"；
-     预留出来的 11px 由下面 .qg-head / .queue-row 的负 margin 盖过去
-     —— 行的底色和分隔线一直延伸到容器边框，滚动条浮在行尾 padding 上。 */
+  position:relative;
+  /* 表头和行在同一个滚动容器里，列宽天然对齐。
+     滚动条是悬浮细条，不占宽度 —— 容器宽度怎么算和它无关。 */
   overflow-y:auto;overflow-x:hidden;
-  scrollbar-gutter:stable;
 }
 /* 让**整块一起滚**，表头用 sticky 固定在顶部。
    之前是表头在外面、#queue-tbody 自己滚，两者宽度差一个滚动条，
@@ -886,14 +868,10 @@ tr.sub-row.collapsed{display:none}
   flex:none;
 }
 
-/* 行和表头向右铺进 gutter 那 11px，底色与分隔线顶到容器边框。
-   滚动条出现时压在这 11px 上，那部分是行尾 padding，不遮数据。 */
 .queue-grid .qg-head,
 .queue-row{
   display:grid;
-  margin-right:-11px;
-  /* 24px 呼吸 + 11px 让给滚动条：删除按钮离滚动条留出空隙 */
-  padding-right:35px;
+  padding-right:16px;
   /* 最后一列给足宽度：删除按钮变「确认」时要放得下两个字，
    英文 Sure? 更宽。列宽不够就会盖住左边「状态」列（踩过）。
    96px 可以容下大部分语言，更长的靠 ellipsis。 */
@@ -1101,19 +1079,14 @@ tr.sub-row.collapsed{display:none}
   align-items:center;
 }
 .draft-grid .dg-head{
-  padding:10px 24px 10px 12px;font-size:12px;color:var(--text-3);
+  padding:10px 12px;font-size:12px;color:var(--text-3);
   border-bottom:1px solid var(--border-soft);
   background:var(--window);position:sticky;top:0;z-index:2;
 }
 .draft-grid .dg-head > div.c{text-align:center}
 
 .draft-row{
-  /* 右侧 24px：滚动条 11px 压在这条 padding 里，和「移除」按钮
-     之间留 13px 空隙。
-     负 margin 只在**.draft-grid 的行上不能用** —— 行自己就是占满
-     宽度的 grid，负 margin 会把它推出容器（实测超到 1138）。
-     所以这里保持 0，靠下面 .dg-head/.draft-row 的 padding 处理。 */
-  padding:11px 24px 11px 12px;font-size:13px;color:var(--text-2);
+  padding:11px 12px;font-size:13px;color:var(--text-2);
   border-bottom:1px solid var(--border-soft);
   transition:background .12s;
 }
