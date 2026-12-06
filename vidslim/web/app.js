@@ -320,14 +320,16 @@ function renderMetrics(finished){
 /* ============================================================
    设置：左侧只做快速跳转，所有设置都在同一页
    ============================================================ */
-const SET_SECS = ['sec-language','sec-startup','sec-perf','sec-appearance','sec-clean'];
 // 程序主动滚动时先屏蔽监听，否则中途经过的分组会把高亮抢走
 let setScrolling = 0;
 
 function scrollToSec(id){
-  const box = document.getElementById('set-content');
+  // 滚动容器从目标分组的祖先里找，不写死 id ——
+  // 设置页叫 set-content，关于页叫 about-content，写死的话后者点不动。
   const sec = document.getElementById(id);
-  if(!box || !sec) return;
+  if(!sec) return;
+  const box = sec.closest('.settings-content');
+  if(!box) return;
   // 用 offsetTop 手动算，不依赖 scrollIntoView（各浏览器对容器支持不一致）
   const top = sec.offsetTop - box.offsetTop - 4;
   box.scrollTop = Math.max(0, top);
@@ -337,28 +339,41 @@ function scrollToSec(id){
 }
 
 function setActiveNav(id){
-  document.querySelectorAll('#set-nav .n-item').forEach(n=>{
+  // 两个页面各有一组导航，按目标分组的祖先找对应的那组
+  const sec = document.getElementById(id);
+  const content = sec && sec.closest('.settings-content');
+  const body = content && content.closest('.settings-body');
+  const nav = body && body.querySelector('.settings-nav');
+  const scope = nav || document.getElementById('set-nav');
+  if(!scope) return;
+  scope.querySelectorAll('.n-item').forEach(n=>{
     n.classList.toggle('active', n.dataset.sec === id);
   });
 }
 
-/* 滚动时高亮跟随：取最后一个"顶部已经滚过去"的分组 */
-function onSetScroll(){
+/* 滚动时高亮跟随：取最后一个"顶部已经滚过去"的分组。
+   分组列表从 DOM 现取，不写死 —— 关于页的分组和设置页不一样。 */
+function onBoxScroll(box){
   if(Date.now() < setScrolling) return;
-  const box = document.getElementById('set-content');
   if(!box) return;
   const y = box.scrollTop + 24;   // 留一点余量，标题刚碰到顶部就切换
-  let cur = SET_SECS[0];
-  SET_SECS.forEach(id=>{
-    const el = document.getElementById(id);
-    if(el && el.offsetTop - box.offsetTop <= y) cur = id;
+  const secs = Array.from(box.querySelectorAll(':scope > .set-sec'));
+  let cur = null;
+  secs.forEach(el=>{
+    if(el.offsetTop - box.offsetTop <= y) cur = el.id;
   });
-  setActiveNav(cur);
+  if(cur) setActiveNav(cur);
+}
+
+function initScrollWatch(sel){
+  document.querySelectorAll(sel).forEach(box=>{
+    box.addEventListener('scroll', ()=>onBoxScroll(box), {passive:true});
+  });
 }
 
 function initSetScrollWatch(){
-  const box = document.getElementById('set-content');
-  if(box) box.addEventListener('scroll', onSetScroll, {passive:true});
+  initScrollWatch('#set-content');
+  initScrollWatch('#about-content');
 }
 
 /* ============================================================

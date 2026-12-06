@@ -768,12 +768,27 @@
             <!-- ③ 问题上报
                  三步走：写描述 → 生成反馈包 → 发邮件。
                  邮件主题按固定格式生成，收件端才能靠规则自动归类。 -->
+            <!-- ③ 问题上报
+                 一块搞定：填内容 → 点复制 → 粘到自己的邮箱。
+                 不做 mailto（用户没配客户端就没反应），不生成反馈包
+                 （多一个文件多一道手续），只给一段能直接粘贴的文字。 -->
             <section class="set-sec" id="abt-feedback">
               <div class="sec-title"><svg class="i"><use href="#i-bug"/></svg><span data-i18n="web.about.feedback">问题上报</span></div>
 
-              <!-- 第一步：描述 -->
               <div class="group-card">
-                <h3 data-i18n="web.about.step1">一、描述问题</h3>
+                <!-- 先亮邮箱：用户要发到哪，得一眼看见 -->
+                <div class="about-row">
+                  <span class="about-row-label" data-i18n="web.about.mail_to">邮箱</span>
+                  <span class="about-mail-addr" id="about-mail-to">vidslim@foxmail.com</span>
+                  <button class="btn about-inline-btn" id="about-copy-mail" type="button">
+                    <svg class="i i-xs"><use href="#i-copy"/></svg>
+                    <span data-i18n="web.about.copy_mail">复制</span>
+                  </button>
+                </div>
+
+                <div class="about-divider"></div>
+
+                <!-- 类型 -->
                 <div class="about-fb-type">
                   <span class="about-fb-type-label" data-i18n="web.about.type_label">类型</span>
                   <div class="seg seg-sm" id="about-type">
@@ -781,89 +796,54 @@
                     <button type="button" data-type="建议" data-i18n="web.about.type_sug">建议</button>
                   </div>
                 </div>
-                <input type="text" id="about-title" class="about-input"
-                       data-i18n-placeholder="web.about.title_ph"
-                       placeholder="一句话标题，例如：压缩到一半程序退出">
-                <textarea id="about-note" class="about-note" rows="3"
-                          data-i18n-placeholder="web.about.note_ph"
-                          placeholder="补充说明：什么操作、什么现象、可以复现吗"></textarea>
-              </div>
 
-              <!-- 第二步：带走日志 -->
-              <div class="group-card">
-                <h3 data-i18n="web.about.step2">二、带上日志</h3>
-                <div class="about-row">
-                  <button class="btn primary about-row-btn" id="about-pack" type="button">
-                    <svg class="i i-xs"><use href="#i-download"/></svg>
-                    <span data-i18n="web.about.pack">生成反馈包</span>
-                  </button>
-                  <span class="about-row-text" data-i18n="web.about.pack_hint">生成到桌面，命名带日期；发送之后可以自行删除。</span>
-                </div>
-                <div class="about-row">
-                  <button class="btn about-row-btn" id="about-copy" type="button">
+                <!-- 描述：标题和正文合并成一个框，用户少填一项 -->
+                <textarea id="about-note" class="about-note" rows="5"
+                          data-i18n-placeholder="web.about.note_ph"
+                          placeholder="说说遇到了什么：什么问题、什么操作触发的、能不能复现"></textarea>
+
+                <!-- 点一下就把整段文案复制走 -->
+                <div class="about-row about-row-action">
+                  <button class="btn primary about-row-btn" id="about-compose" type="button">
                     <svg class="i i-xs"><use href="#i-copy"/></svg>
-                    <span data-i18n="web.about.copy">复制问题摘要</span>
+                    <span data-i18n="web.about.compose">复制问题报告</span>
                   </button>
-                  <span class="about-row-text" data-i18n="web.about.copy_hint">只复制文字，不传文件也行。</span>
+                  <span class="about-row-text" data-i18n="web.about.compose_hint">复制后打开自己的邮箱，粘贴到正文即可。</span>
                 </div>
-                <div class="about-row">
+
+                <!-- 复制出来长什么样，先给用户看一眼 -->
+                <div class="about-preview">
+                  <div class="about-preview-head" data-i18n="web.about.preview_head">复制后的内容</div>
+                  <pre class="about-preview-body" id="about-preview">—</pre>
+                </div>
+
+                <!-- 日志：不再是必选项，想附就附 -->
+                <div class="about-row about-row-action">
                   <button class="btn about-row-btn" id="about-logs" type="button">
                     <svg class="i i-xs"><use href="#i-folder"/></svg>
                     <span data-i18n="web.about.open_logs">打开日志目录</span>
                   </button>
-                  <span class="about-row-text" data-i18n="web.about.logs_hint">手动挑几个日志附件时用。</span>
+                  <span class="about-row-text" data-i18n="web.about.logs_hint">想附日志的话，从这里挑最近几个 session.log、crash_*.log 作附件。</span>
                 </div>
-                <!-- 清理过日志的人生成出来的包是空的，必须提前说 -->
+
                 <div class="about-warn">
                   <svg class="i i-xs"><use href="#i-info"/></svg>
-                  <span data-i18n="web.about.clean_warn">如果在「应用设置 › 数据清理」里清过运行日志或崩溃归档，反馈包会缺少关键信息。建议复现一次问题后再生成。</span>
+                  <span data-i18n="web.about.clean_warn">如果在「应用设置 › 数据清理」里清过运行日志或崩溃归档，日志目录会是空的。需要提供日志的话，建议复现一次问题再看。</span>
                 </div>
-                <div class="about-result" id="about-pack-result" hidden></div>
               </div>
 
-              <!-- 第三步：发邮件 -->
               <div class="group-card">
-                <h3 data-i18n="web.about.step3">三、发送</h3>
                 <div class="about-row">
-                  <button class="btn primary about-row-btn" id="about-mail-open" type="button">
-                    <svg class="i i-xs"><use href="#i-mail"/></svg>
-                    <span data-i18n="web.about.mail_open">打开邮件</span>
-                  </button>
-                  <span class="about-row-text" data-i18n="web.about.mail_hint">主题已按固定格式填好，附件请把反馈包拖进去。</span>
-                </div>
-
-                <!-- 邮件格式：必须让用户看得见，否则手动发的人不会按格式写 -->
-                <div class="about-mail-box">
-                  <div class="about-mail-line">
-                    <span class="about-mail-k" data-i18n="web.about.mail_to">收件人</span>
-                    <span class="about-mail-v" id="about-mail-to">vidslim@foxmail.com</span>
-                  </div>
-                  <div class="about-mail-line">
-                    <span class="about-mail-k" data-i18n="web.about.mail_subject">主题</span>
-                    <span class="about-mail-v about-mail-subject" id="about-mail-subject">【vidslim】【BUG】</span>
-                  </div>
-                  <div class="about-mail-line">
-                    <span class="about-mail-k" data-i18n="web.about.mail_body">正文</span>
-                    <span class="about-mail-v about-mail-body">—</span>
-                  </div>
-                  <button class="btn about-copy-subject" id="about-copy-subject" type="button">
-                    <svg class="i i-xs"><use href="#i-copy"/></svg>
-                    <span data-i18n="web.about.copy_subject">复制主题</span>
-                  </button>
-                </div>
-                <p class="about-para about-mail-note" data-i18n="web.about.mail_note">主题必须保持【vidslim】【BUG】或【vidslim】【建议】开头，否则邮箱里的规则认不出来，反馈会被漏看。</p>
-
-                <div class="about-row about-row-gap">
                   <button class="btn about-row-btn" id="about-issue-open" type="button">
                     <svg class="i i-xs"><use href="#i-link"/></svg>
                     <span data-i18n="web.about.issue_open">去 GitHub 提 Issue</span>
                   </button>
                   <span class="about-row-text" data-i18n="web.about.issue_hint">习惯用 Issue 的话走这条，邮件那条留作备用。</span>
                 </div>
-                <!-- 这句和第二板块的说明重复了，这里只留"处理不一定及时" -->
                 <p class="about-para about-slow" data-i18n="web.about.slow_reply">处理不一定及时，请见谅。</p>
               </div>
             </section>
+
 
             <!-- ④ 赞助 -->
             <section class="set-sec" id="abt-sponsor">

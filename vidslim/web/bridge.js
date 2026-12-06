@@ -1002,6 +1002,9 @@
   /* 完成后关机开关。
      打开时先弹确认框（介绍会做什么），确认后才真正开启；
      勾了「不再提示」就不再弹。取消则开关退回关闭态。 */
+  /* 关于页拿到的版本与环境信息，复制报告时要拼进去 */
+  let LAST_ABOUT = null;
+
   /* ============ 关于页 ============
      四个板块里只有后半段需要交互：打开说明、生成反馈包、复制摘要。
      赞助和介绍是纯展示，不需要 JS。 */
@@ -1010,6 +1013,7 @@
     // ① 版本号：从后端取，不在 HTML 里写死
     call('about_info').then(info => {
       if (!info) return;
+      LAST_ABOUT = info;      // 复制报告时要用里面的环境信息
       const label = info.version_label || ('Beta ' + (info.version || ''));
       const side = document.getElementById('side-version');
       if (side) side.textContent = label;
@@ -1053,39 +1057,26 @@
       });
     }
 
-    // ④ 生成反馈包
-    const pack = document.getElementById('about-pack');
-    if (pack && !pack.dataset.bound) {
-      pack.dataset.bound = '1';
-      pack.addEventListener('click', () => {
-        pack.disabled = true;
-        call('build_feedback_package', composeBody()).then(r => {
-          pack.disabled = false;
-          const box = document.getElementById('about-pack-result');
-          if (!box) return;
-          box.hidden = false;
-          if (r && r.ok) {
-            box.className = 'about-result';
-            box.innerHTML = t('web.about.pack_ok', { name: r.name })
-              + '<br><code>' + (r.path || '') + '</code>';
-          } else {
-            box.className = 'about-result err';
-            box.textContent = (r && r.message) || t('web.about.pack_fail');
-          }
+    // ④ 复制邮箱地址
+    const copyMail = document.getElementById('about-copy-mail');
+    if (copyMail && !copyMail.dataset.bound) {
+      copyMail.dataset.bound = '1';
+      copyMail.addEventListener('click', () => {
+        const addr = ((document.getElementById('about-mail-to') || {}).textContent || '').trim();
+        if (!addr) return;
+        copyText(addr).then(ok => {
+          toast(ok ? t('web.about.copy_mail_ok') : t('web.about.copy_fail'));
         });
       });
     }
 
-    // ⑤ 复制摘要
-    const copyBtn = document.getElementById('about-copy');
-    if (copyBtn && !copyBtn.dataset.bound) {
-      copyBtn.dataset.bound = '1';
-      copyBtn.addEventListener('click', () => {
-        call('copy_feedback_text', composeBody()).then(r => {
-          if (!r || !r.ok) { toast(t('web.about.copy_fail')); return; }
-          copyText(r.text).then(ok2 => {
-            toast(ok2 ? t('web.about.copy_ok') : t('web.about.copy_fail'));
-          });
+    // ⑤ 复制问题报告（主操作）
+    const compose = document.getElementById('about-compose');
+    if (compose && !compose.dataset.bound) {
+      compose.dataset.bound = '1';
+      compose.addEventListener('click', () => {
+        copyText(composeNotice()).then(ok => {
+          toast(ok ? t('web.about.compose_ok') : t('web.about.copy_fail'));
         });
       });
     }
@@ -1097,42 +1088,21 @@
       logs.addEventListener('click', () => call('open_logs'));
     }
 
-    // ⑦ 打开发邮件：mailto 优先，系统没配邮件客户端时用户可改用复制主题
-    const mailBtn = document.getElementById('about-mail-open');
-    if (mailBtn && !mailBtn.dataset.bound) {
-      mailBtn.dataset.bound = '1';
-      mailBtn.addEventListener('click', () => {
-        const to = (document.getElementById('about-mail-to') || {}).textContent || '';
-        const subject = currentSubject();
-        const body = composeBody();
-        // mailto 的长度有上限（不同客户端 2000~32000 不等），
-        // 正文只带必要信息，日志一律走附件
-        const href = 'mailto:' + encodeURIComponent(to.trim())
-          + '?subject=' + encodeURIComponent(subject)
-          + '&body=' + encodeURIComponent(body);
-        window.location.href = href;
-      });
-    }
-
-    // ⑧ 只复制主题：mailto 打不开时的兜底，用户自己粘到网页邮箱
-    const copySubj = document.getElementById('about-copy-subject');
-    if (copySubj && !copySubj.dataset.bound) {
-      copySubj.dataset.bound = '1';
-      copySubj.addEventListener('click', () => {
-        copyText(currentSubject()).then(ok2 => {
-          toast(ok2 ? t('web.about.copy_subject_ok') : t('web.about.copy_fail'));
-        });
-      });
-    }
-
-    // ⑨ GitHub Issues
+    // ⑦ GitHub Issues
     const issueBtn = document.getElementById('about-issue-open');
     if (issueBtn && !issueBtn.dataset.bound) {
       issueBtn.dataset.bound = '1';
       issueBtn.addEventListener('click', () => call('open_issue_page'));
     }
 
-    refreshSubject();
+    // 输入或切换类型时刷新预览，用户能看见自己将复制出的全文
+    const noteEl = document.getElementById('about-note');
+    if (noteEl && !noteEl.dataset.bound) {
+      noteEl.dataset.bound = '1';
+      noteEl.addEventListener('input', refreshPreview);
+    }
+
+    refreshPreview();
   }
 
   /* 当前选中的反馈类型：BUG 或 建议 */
@@ -1142,33 +1112,35 @@
     return (b && b.dataset.type) || 'BUG';
   }
 
-  /* 邮件主题：固定格式，收件端的归档规则依赖它，不能随手改。
-     形如 【vidslim】【BUG】压缩到一半退出 */
-  function currentSubject() {
-    const title = ((document.getElementById('about-title') || {}).value || '').trim();
-    const head = '【vidslim】【' + currentType() + '】';
-    return head + (title ? ' ' + title : ' ');
-  }
-
-  /* 把主题实时写到预览框里，用户能看见自己将要发的是什么 */
-  function refreshSubject() {
-    const el = document.getElementById('about-mail-subject');
-    if (el) el.textContent = currentSubject().trimEnd();
-  }
-
-  /* 邮件正文：类型 + 标题 + 补充说明。日志走附件，不塞进正文。 */
-  function composeBody() {
-    const title = ((document.getElementById('about-title') || {}).value || '').trim();
+  /* 复制给用户的那段报告。
+     第一行是固定格式的标题，收件端靠它自动归类 ——
+     【vidslim】【BUG】  或  【vidslim】【建议】
+     后面跟用户写的内容，再带一段环境信息（显卡、系统、版本），
+     用户不用自己描述机器。 */
+  function composeNotice() {
     const note = ((document.getElementById('about-note') || {}).value || '').trim();
+    const head = '【vidslim】【' + currentType() + '】';
     const lines = [];
-    lines.push('类型：' + currentType());
-    lines.push('标题：' + (title || '（未填写）'));
+    lines.push(head);
     lines.push('');
-    lines.push('说明：');
-    lines.push(note || '（未填写）');
+    lines.push(note || '（请在此描述问题）');
     lines.push('');
-    lines.push('日志见附件反馈包。');
+    lines.push('---');
+    if (LAST_ABOUT && LAST_ABOUT.version_label) {
+      lines.push('版本：' + LAST_ABOUT.version_label);
+    }
+    if (LAST_ABOUT && LAST_ABOUT.os) lines.push('系统：' + LAST_ABOUT.os);
+    if (LAST_ABOUT && LAST_ABOUT.gpu) lines.push('显卡：' + LAST_ABOUT.gpu);
+    if (LAST_ABOUT && LAST_ABOUT.encoder) lines.push('编码器：' + LAST_ABOUT.encoder);
+    lines.push('');
+    lines.push('（如有日志，可把 session.log 一起附上）');
     return lines.join('\n');
+  }
+
+  /* 预览区实时更新 */
+  function refreshPreview() {
+    const el = document.getElementById('about-preview');
+    if (el) el.textContent = composeNotice();
   }
 
   /* 写剪贴板。
