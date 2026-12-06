@@ -1143,6 +1143,100 @@
     if (el) el.textContent = composeNotice();
   }
 
+  /* ---------- 规则页的 ⓘ 气泡 ----------
+     气泡不写在 DOM 里，否则它 224px 的宽度会参与 label（170px）的宽度计算，
+     把「跳过处理」这类长标签判成"放不下"（测试报过 10 处）。
+     改成悬停时临时创建一个浮层，挂到 body 下用 fixed 定位，移开就删。 */
+  var TIP_EL = null;
+  var TIP_OWNER = null;
+
+  function ensureTipEl() {
+    if (TIP_EL) return TIP_EL;
+    var el = document.createElement('div');
+    el.className = 'info-pop info-pop-floating';
+    document.body.appendChild(el);
+    TIP_EL = el;
+    return el;
+  }
+
+  function showTip(dot) {
+    var key = dot.getAttribute('data-tip');
+    if (!key) return;
+    if (TIP_OWNER === dot && TIP_EL && TIP_EL.style.opacity !== '0') return;
+    var el = ensureTipEl();
+    el.textContent = t(key);
+    el.style.opacity = '0';
+    el.style.visibility = 'hidden';
+    el.style.display = 'block';
+
+    // 先量尺寸再定位。
+    // 水平方向以 ⓘ 的右边为基准对齐（气泡贴左会让长文案盖住左侧标题）；
+    // 垂直方向优先放上方，上方不够才翻到下方。
+    var r = dot.getBoundingClientRect();
+    var w = el.offsetWidth;
+    var h = el.offsetHeight;
+    // absolute 定位用页面坐标 = 视口坐标 + 滚动量
+    var sx = window.pageXOffset || document.documentElement.scrollLeft || 0;
+    var sy = window.pageYOffset || document.documentElement.scrollTop || 0;
+
+    // 水平：**贴到内容面板的右边缘**。
+    // 行距只有 40px，气泡 50px 高，贴着图标放必然压到下一行的标签文字。
+    // 面板右侧整片都是控件（下拉框、滑条），盖住不影响读内容，
+    // 所以直接把气泡对齐到面板右内侧，位置稳定也不会挡住标签列。
+    var panel = dot.closest('.settings-content') || dot.closest('.group-card');
+    var right = window.innerWidth - 14;
+    if (panel) {
+      var pr = panel.getBoundingClientRect();
+      right = Math.min(right, pr.right - 16);
+    }
+    var left = Math.max(12, right - w);
+
+    // 垂直：默认放**下方**。
+    // 放上方会压在分组标题上（标题紧贴第一项，视觉上像盖住了小标题），
+    // 下方压的是控件本身的空白区域，挡不到信息。
+    var top = r.bottom + 7;
+    if (top + h > window.innerHeight - 8) {
+      top = r.top - h - 7;                        // 下方放不下才上翻
+      if (top < 8) top = Math.max(8, window.innerHeight - h - 8);
+    }
+    left += sx;
+    top += sy;
+
+    el.style.left = left + 'px';
+    el.style.top = top + 'px';
+    el.style.visibility = 'visible';
+    el.style.opacity = '1';
+    TIP_OWNER = dot;
+  }
+
+  function hideTip() {
+    if (TIP_EL) {
+      TIP_EL.style.opacity = '0';
+      TIP_EL.style.display = 'none';
+    }
+    TIP_OWNER = null;
+  }
+
+  function bindInfoDots() {
+    // 事件委托：ⓘ 是静态的，但语言切换会重建文字，用委托省得反复绑
+    if (document.body.dataset.tipBound) return;
+    document.body.dataset.tipBound = '1';
+
+    document.body.addEventListener('mouseover', function (e) {
+      var dot = e.target.closest && e.target.closest('.info-dot[data-tip]');
+      if (dot) showTip(dot);
+    });
+    document.body.addEventListener('mouseout', function (e) {
+      var dot = e.target.closest && e.target.closest('.info-dot[data-tip]');
+      if (dot && !dot.contains(e.relatedTarget)) hideTip();
+    });
+    // 点在别处或滚动时收起来，避免气泡孤零零挂在那
+    document.addEventListener('mousedown', hideTip);
+    document.querySelectorAll('.settings-content, .settings-nav').forEach(function (el) {
+      el.addEventListener('scroll', hideTip, { passive: true });
+    });
+  }
+
   /* 写剪贴板。
      pywebview 的 WebView2 有时不允许 navigator.clipboard（非安全上下文），
      所以留了 execCommand 兜底 —— 那条路旧但稳。 */
@@ -1728,6 +1822,7 @@
     bindShutdown();
     bindAbout();
     bindSubPick();
+    bindInfoDots();
     // 先取词表再渲染，否则首屏会先闪一下中文
     call('settings').then(cfg => {
       if (!cfg) return;

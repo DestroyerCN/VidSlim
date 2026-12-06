@@ -410,7 +410,50 @@ tr.sub-row.collapsed{display:none}
 .group-card h3{font-size:13.5px;font-weight:600;margin-bottom:14px;display:flex;align-items:center;gap:8px}
 .group-card h3::before{content:"";width:3px;height:14px;border-radius:2px;background:var(--accent)}
 .form-row{display:grid;grid-template-columns:170px 1fr;gap:14px;align-items:center;padding:9px 0}
-.form-row .label{font-size:13px;color:var(--text-2)}
+/* 带 ⓘ 的 label：文字与图标同一行。
+   结构：<div class="label"><span data-i18n>文字</span><span class="info-dot">…</div>
+   data-i18n 挂内层 span，切语言时不会抹掉 ⓘ（踩过，10 个全消失）。
+
+   注意 label 所在列宽 170px，ⓘ 要挤进这个宽度：
+   文字过长时省略号截断，不能撑破网格（否则测试报"放不下"）。 */
+.form-row .label{
+  font-size:13px;color:var(--text-2);
+  min-width:0;
+}
+.form-row .label:has(> .info-dot){
+  display:flex;align-items:center;gap:6px;
+}
+.form-row .label>span[data-i18n]{
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;
+}
+.form-row .label>.info-dot{flex:none}
+
+/* 规则页的 ⓘ 气泡：不写在 DOM 里（会撑破 label 宽度），
+   由 JS 在悬停时创建并挂到 body 下用 fixed 定位。
+   .info-pop 原有的 absolute 定位在这里被覆盖。 */
+.info-pop-floating{
+  /* 用 absolute + 页面坐标：fixed 在某些滚动容器里基准会变，
+     实测气泡被切在容器外（踩过）。absolute 挂 body 下最稳。 */
+  position:absolute;
+  right:auto;bottom:auto;
+  z-index:9999;
+  display:none;
+  opacity:0;
+  transition:opacity .12s;
+  /* 浮层要"浮"起来：深底 + 明显阴影 + 亮一点的边框，
+     否则贴在控件上会像多出来的一行字（用户这么反馈过）。 */
+  /* 半透明 + 毛玻璃：气泡必然要和下面的行重叠（行距 40px、气泡 50px），
+     实心底色会让人以为是多出来的一行字；半透明显然是"浮在上面"。 */
+  background:rgba(48,52,62,.97);
+  backdrop-filter:blur(6px);
+  border:1px solid rgba(120,130,150,.55);
+  color:var(--text);
+  line-height:1.5;
+  border-radius:8px;
+  box-shadow:0 12px 30px rgba(0,0,0,.6), 0 2px 6px rgba(0,0,0,.4);
+  pointer-events:none;
+}
+
 .form-row .hint{font-size:11.5px;color:var(--text-3);margin-top:4px;grid-column:2}
 .form-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px 22px}
 .select{position:relative}
