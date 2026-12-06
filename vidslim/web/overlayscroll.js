@@ -8,15 +8,14 @@
  * 然后在容器右侧**浮一根细条**，位置只跟滚动位置有关。
  * 表格宽度怎么算和它完全无关 —— 这正是腾讯文档、飞书表格的做法。
  *
- * 细条在以下情况变亮：滚动中、鼠标悬停在容器上、拖动细条本身。
- * 平时淡出，不抢视线。
+ * 显示规则（用户 2026-12-07 定）：**不做淡出**。
+ * 内容溢出（条目多到显示不过来）时细条出现，出现后一直亮着，不消失。
+ * 没得滚（内容装得下）时整根藏起来。
  */
 (function () {
   'use strict';
 
   var THUMB_MIN = 28;      // 细条最短长度（太短就没法抓了）
-  var WIDTH = 8;           // 细条视觉宽度
-  var FADE_DELAY = 900;    // 多久没操作就淡出
 
   function makeOverlay(box) {
     if (!box || box.__ovl) return box && box.__ovl;
@@ -26,25 +25,28 @@
     var thumb = document.createElement('div');
     thumb.className = 'ovl-scrollbar-thumb';
     bar.appendChild(thumb);
-    // 浮在容器内部：父级要 relative（CSS 里已保证）
-    box.appendChild(bar);
+    // 细条是容器的第一个子元素，CSS 里用 position:sticky 贴在视口上。
+    // 关键：它必须是滚动容器**内部**的 sticky 子元素，才能在滚动时钉住；
+    // 放外面（absolute 相对父级）或放内容末尾都钉不住。
+    box.insertBefore(bar, box.firstChild);
 
-    var state = { dragging: false, dragY: 0, dragTop: 0, hideTimer: 0 };
+    var state = { dragging: false, dragY: 0, dragTop: 0 };
 
     function overflow() {
       return Math.max(0, box.scrollHeight - box.clientHeight);
     }
 
-    /** 按滚动位置摆细条。没得滚就整根藏起来。 */
+    /** 按滚动位置摆细条。没得滚就整根藏起来；有得滚就常亮。 */
     function sync() {
       var over = overflow();
       if (over <= 1) {
         bar.style.display = 'none';
         return;
       }
-      // **先让它参与布局再量高度** —— display:none 时 clientHeight 是 0，
-      // 拿它算出来的细条长度和位移全会是 0，表现为"滚了但条不动"（踩过）。
+      // 先让它参与布局再量高度：display:none 时 clientHeight 是 0，
+      // 拿它算出来的细条长度和位移全会是 0（踩过）。
       bar.style.display = '';
+      bar.classList.add('show');   // 常亮：溢出即显示，不淡出
       var track = bar.clientHeight;
       if (track <= 0) return;
       var h = Math.max(THUMB_MIN, Math.round(track * track / box.scrollHeight));
@@ -54,30 +56,11 @@
       thumb.style.transform = 'translate3d(0,' + top + 'px,0)';
     }
 
-    function show() {
-      clearTimeout(state.hideTimer);
-      bar.classList.add('show');
-      sync();
-    }
-
-    function scheduleHide() {
-      clearTimeout(state.hideTimer);
-      state.hideTimer = setTimeout(function () {
-        if (!state.dragging) bar.classList.remove('show');
-      }, FADE_DELAY);
-    }
-
-    // 滚动：立刻显示，停手后淡出
+    // 滚动：细条跟着走（sticky 保证它钉在视口，只改 thumb 位移）
     box.addEventListener('scroll', function () {
-      show();
-      scheduleHide();
+      sync();
     }, { passive: true });
 
-    // 鼠标进容器：显示（和编辑器一致，鼠标在表格上就能看到位置）
-    box.addEventListener('mouseenter', show);
-    box.addEventListener('mouseleave', function () {
-      if (!state.dragging) scheduleHide();
-    });
     // 内容变化（增删行）后要重新算，否则细条长度不更新
     if (typeof ResizeObserver !== 'undefined') {
       new ResizeObserver(function () { sync(); }).observe(box);
@@ -103,8 +86,7 @@
         // 否则浏览器会再滚一次（变成两倍速度）。
         box.scrollTop = target;
         e.preventDefault();
-        show();
-        scheduleHide();
+        sync();   // 与拖动一致：立即摆细条，不等下一帧的 scroll 事件
         return;
       }
       // 已经到顶/到底：**不拦**，让滚轮冒泡给外层（和系统的行为一致）
@@ -118,7 +100,6 @@
       state.dragY = e.clientY;
       state.dragTop = box.scrollTop;
       thumb.classList.add('dragging');
-      show();
       document.addEventListener('mousemove', onDrag, true);
       document.addEventListener('mouseup', onDragEnd, true);
     });
@@ -133,6 +114,7 @@
       var delta = e.clientY - state.dragY;
       // 细条位移 → 内容位移，按比例换算
       box.scrollTop = state.dragTop + delta * (over / maxTop);
+      sync();   // scroll 事件要下一帧才派发，这里同步补一次，拖动不跳
     }
 
     function onDragEnd() {
@@ -140,7 +122,6 @@
       thumb.classList.remove('dragging');
       document.removeEventListener('mousemove', onDrag, true);
       document.removeEventListener('mouseup', onDragEnd, true);
-      scheduleHide();
     }
 
     // 点空白轨道：翻页
@@ -149,11 +130,10 @@
       var r = thumb.getBoundingClientRect();
       var dir = e.clientY < r.top ? -1 : 1;
       box.scrollTop += dir * box.clientHeight * 0.9;
-      show();
-      scheduleHide();
+      sync();
     });
 
-    var api = { sync: sync, show: show, refresh: function () { sync(); } };
+    var api = { sync: sync, show: sync, refresh: function () { sync(); } };
     box.__ovl = api;
     return api;
   }

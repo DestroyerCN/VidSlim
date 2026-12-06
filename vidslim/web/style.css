@@ -518,18 +518,25 @@ tr.sub-row.collapsed{display:none}
 ::-webkit-scrollbar{width:0;height:0;background:transparent}
 
 /* ---- 悬浮滚动条 ---- */
+/* 细条是滚动容器的**第一个子元素**，用 sticky 贴在视口上：
+   - 容器滚动时 sticky 子元素钉在原地（不跟着内容跑），
+   - 但 sticky 的定位包含块是容器本身，所以必须放在容器内部。
+   float 把宽度收到右侧、不占满整行；容器是纵向 flex/块时，
+   sticky 的 top:0 让它在纵向滚动时始终钉在顶部一段。 */
 .ovl-scrollbar{
-  position:absolute;
-  top:4px;bottom:4px;right:1px;
+  position:sticky;
+  top:0;
+  float:right;
+  margin-top:4px;
+  margin-right:1px;
+  margin-bottom:-8px;   /* 抵消自身高度，不把内容往下顶 */
   width:8px;
+  height:calc(100% - 8px);
   z-index:20;
-  opacity:0;
-  transition:opacity .18s ease;
   /* 不接收鼠标事件，避免挡住内容；只有 thumb 自己接收 */
   pointer-events:none;
   border-radius:4px;
 }
-.ovl-scrollbar.show{opacity:1}
 .ovl-scrollbar-thumb{
   position:absolute;
   left:0;width:8px;

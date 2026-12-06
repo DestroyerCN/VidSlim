@@ -11,6 +11,34 @@ Each entry records what changed, why, and what it affects.
 
 ---
 
+## 2026-12-07 悬浮滚动条：修方向反了 + 改常亮（00:15）
+
+用户两轮反馈：
+1. **条和鼠标/滚轮反着走** —— 页面往下滚，细条往上走。
+2. 淡出不要了，改成**内容溢出（条目多到显示不过来）时出现，出现后一直亮着，不消失**。
+
+### 根因
+
+细条原本是 `position:absolute`，挂在滚动容器**内部**。absolute 子元素会
+跟着容器的内容一起被卷走：容器往下滚 N 像素，细条就往上跑 N 像素。
+上一版想用 `top += scrollTop` 抵消，方向还写反了，反而更明显。
+
+### 修法
+
+- 细条改成 `position:sticky; top:0; float:right`，作为滚动容器的
+  **第一个子元素**（`insertBefore(box, box.firstChild)`）。sticky 的定位
+  包含块是容器，但滚动时它钉在视口不动 —— 既贴右缘，又不跟着内容跑。
+- 删除整套淡出逻辑（`show()` / `scheduleHide()` / `hideTimer` /
+  `mouseenter` / `mouseleave` / `.show` 过渡）：溢出即 `classList.add('show')`，
+  不隐藏；没得滚（`overflow()<=1`）才 `display:none`。
+- 滚轮、拖动、点轨道三处滚动后都立即 `sync()`，不等下一帧 scroll 事件。
+
+### 影响范围
+
+所有走悬浮滚动条的容器：草稿区、任务队列、报告、规则、设置。
+
+---
+
 ## 2026-12-06 悬浮滚动条：修滚轮失效（23:45）
 
 用户：样式对了，但**滚动没跟着鼠标走**。
