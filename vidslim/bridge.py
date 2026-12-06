@@ -415,6 +415,51 @@ class Bridge:
             paths = [str(result)] if result else []
         return {"paths": paths, "path": paths[0] if paths else ""}
 
+    def probe_subdirs(self, path: str) -> Dict[str, Any]:
+        """
+        选中文件夹后判断要不要弹"选择子目录"的窗口。
+
+        用户定的规则：任何方式添加路径时都先看一遍 ——
+        下面如果有含视频的子目录（不含 vsOutput）就弹窗，否则直接添加。
+
+        返回 needs_pick=False 时调用方直接 add_folder，不要多弹一个窗。
+        """
+        from . import subdirs as subdirs_mod
+        path = os.path.abspath((path or "").strip())
+        if not os.path.isdir(path):
+            return {"ok": False, "needs_pick": False,
+                    "message": i18n.t("tip.path_missing")}
+
+        try:
+            need = subdirs_mod.has_subdir_videos(path)
+        except Exception:
+            logger.warn("probe_subdirs failed: " + traceback.format_exc(limit=2))
+            need = False
+
+        if not need:
+            return {"ok": True, "needs_pick": False, "root": path}
+
+        data = subdirs_mod.list_video_dirs(path)
+        data["needs_pick"] = True
+        return data
+
+    def add_folders(self, paths: List[str]) -> Dict[str, Any]:
+        """
+        批量添加（子目录选择窗的"确定"用）。
+
+        逐个走 add_folder，重复的跳过并计数 —— 用户勾了 20 个里
+        已经有 3 个在列表里，不该整体失败，只加新的那几个。
+        """
+        added = 0
+        skipped = 0
+        for p in paths or []:
+            r = self.add_folder(p)
+            if r.get("ok"):
+                added += 1
+            else:
+                skipped += 1
+        return {"ok": True, "added": added, "skipped": skipped}
+
     def add_folder(self, path: str) -> Dict[str, Any]:
         """
         加一条路径到**草稿区**，不扫描。

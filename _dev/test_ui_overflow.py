@@ -247,6 +247,33 @@ def main():
                     continue
                 total_bad = (d.get("totalOvf", 0) + d.get("totalOvl", 0)
                              + d.get("totalCut", 0) + d.get("totalTight", 0))
+                # 选子目录弹窗也要查：四语言下标题/元信息可能放不下
+                if view == "drafts":
+                    js("""window.__openSubPick({
+                        root:'C:/Users/demo/Videos/片库',
+                        dirs:[
+                          {path:'C:/a',name:'片库',rel:'.',count:3,size:1234567890,current:true},
+                          {path:'C:/b',name:'2024',rel:'2024',count:12,size:98765432100},
+                          {path:'C:/c',name:'第一季',rel:'2024/第一季',count:24,size:123456789012},
+                          {path:'C:/d',name:'Second Season',rel:'2024/Second Season',count:8,size:5555555555}
+                        ]})""")
+                    time.sleep(0.6)
+                    raw2 = js(SCAN_JS)
+                    try:
+                        d2 = json.loads(raw2) if raw2 else {}
+                    except Exception:
+                        d2 = {}
+                    bad2 = (d2.get("totalOvf", 0) + d2.get("totalOvl", 0)
+                            + d2.get("totalCut", 0) + d2.get("totalTight", 0))
+                    if bad2:
+                        FAILS.append(
+                            f"[{lang}] subpick: 溢出 {d2.get('totalOvf', 0)} "
+                            f"重叠 {d2.get('totalOvl', 0)} 截断 {d2.get('totalCut', 0)} "
+                            f"放不下 {d2.get('totalTight', 0)}")
+                    p(f"[{lang}] subpick  溢出 {d2.get('totalOvf', 0)}  重叠 {d2.get('totalOvl', 0)}  截断 {d2.get('totalCut', 0)}  放不下 {d2.get('totalTight', 0)}")
+                    js("document.getElementById('subpick-modal').classList.remove('show')")
+                    time.sleep(0.3)
+
                 if total_bad:
                     FAILS.append(
                         f"[{lang}] {view}: 溢出 {d.get('totalOvf', 0)} "

@@ -1347,8 +1347,160 @@
     });
   }
 
+  /* 加一条路径，返回后端结果。抽出来是因为子目录窗也要用。 */
+  function addOne(p) {
+    return call('add_folder', p);
+  }
+
+  /* ---------- 选子目录弹窗 ----------
+     弹窗数据来自 probe_subdirs：
+       dirs: [{path, name, rel, count, size, current}]
+     勾选后每个被勾的目录各加一条路径。 */
+  var SUBPICK = { data: null, chosen: {} , resolve: null };
+
+  function fmtSize(bytes) {
+    var b = Number(bytes) || 0;
+    if (b >= 1073741824) return (b / 1073741824).toFixed(1) + ' GB';
+    if (b >= 1048576) return (b / 1048576).toFixed(1) + ' MB';
+    if (b >= 1024) return (b / 1024).toFixed(0) + ' KB';
+    return b + ' B';
+  }
+
+  function openSubPick(data) {
+    SUBPICK.data = data;
+    SUBPICK.chosen = {};
+    // 默认全勾：用户点"添加文件夹"的本意通常是"这个目录我都要"
+    (data.dirs || []).forEach(function (d) { SUBPICK.chosen[d.path] = true; });
+
+    var rootEl = document.getElementById('subpick-root');
+    if (rootEl) rootEl.textContent = data.root || '';
+
+    renderSubPick();
+    var mask = document.getElementById('subpick-modal');
+    if (mask) mask.classList.add('show');
+
+    return new Promise(function (resolve) {
+      SUBPICK.resolve = resolve;
+    });
+  }
+
+  function renderSubPick() {
+    var list = document.getElementById('subpick-list');
+    if (!list || !SUBPICK.data) return;
+    var dirs = SUBPICK.data.dirs || [];
+    var html = [];
+    dirs.forEach(function (d, i) {
+      var depth = (d.rel === '.' ? 0 : d.rel.split(/[\\/]/).length - 1);
+      var checked = SUBPICK.chosen[d.path] ? ' checked' : '';
+      var cur = d.current
+        ? '<span class="subpick-cur">' + t('subpick.current') + '</span>' : '';
+      html.push(
+        '<label class="subpick-item' + (d.current ? ' is-current' : '') + '"' +
+        ' style="--d:' + depth + '" data-path="' + escAttr(d.path) + '">' +
+        '<input type="checkbox" data-i="' + i + '"' + checked + '>' +
+        '<span class="subpick-name" title="' + escAttr(d.path) + '">' +
+        escHtml(d.rel === '.' ? d.name : d.rel) + '</span>' +
+        cur +
+        '<span class="subpick-meta">' + d.count + ' ' + t('subpick.files') +
+        ' · ' + fmtSize(d.size) + '</span>' +
+        '</label>');
+    });
+    list.innerHTML = html.join('');
+
+    // 事件委托：几百个条目逐个绑监听太慢
+    list.onchange = function (e) {
+      var cb = e.target.closest('input[type=checkbox]');
+      if (!cb) return;
+      var item = cb.closest('.subpick-item');
+      if (item) SUBPICK.chosen[item.dataset.path] = cb.checked;
+      updateSubPickCount();
+    };
+    updateSubPickCount();
+  }
+
+  function updateSubPickCount() {
+    var dirs = (SUBPICK.data && SUBPICK.data.dirs) || [];
+    var n = dirs.filter(function (d) { return SUBPICK.chosen[d.path]; }).length;
+    var cnt = document.getElementById('subpick-count');
+    if (cnt) cnt.textContent = t('subpick.chosen', { n: n, total: dirs.length });
+    var all = document.getElementById('subpick-all');
+    if (all) {
+      all.checked = n === dirs.length && n > 0;
+      all.indeterminate = n > 0 && n < dirs.length;
+    }
+    var ok = document.getElementById('subpick-ok');
+    if (ok) ok.disabled = n === 0;
+  }
+
+  function escHtml(s) {
+    return String(s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function escAttr(s) { return escHtml(s); }
+
+  function closeSubPick(result) {
+    var mask = document.getElementById('subpick-modal');
+    if (mask) mask.classList.remove('show');
+    var fn = SUBPICK.resolve;
+    SUBPICK.resolve = null;
+    SUBPICK.data = null;
+    if (fn) fn(result);
+  }
+
+  function bindSubPick() {
+    var modal = document.getElementById('subpick-modal');
+    if (!modal || modal.dataset.bound) return;
+    modal.dataset.bound = '1';
+
+    var closeX = document.getElementById('subpick-x');
+    var cancel = document.getElementById('subpick-cancel');
+    if (closeX) closeX.addEventListener('click', function () { closeSubPick(null); });
+    if (cancel) cancel.addEventListener('click', function () { closeSubPick(null); });
+
+    // 点遮罩空白处关闭 —— 和项目里其他弹窗一致
+    modal.addEventListener('click', function (e) {
+      if (e.target === modal) closeSubPick(null);
+    });
+
+    var all = document.getElementById('subpick-all');
+    if (all) all.addEventListener('change', function () {
+      var dirs = (SUBPICK.data && SUBPICK.data.dirs) || [];
+      dirs.forEach(function (d) { SUBPICK.chosen[d.path] = all.checked; });
+      renderSubPick();
+    });
+
+    var inv = document.getElementById('subpick-invert');
+    if (inv) inv.addEventListener('click', function () {
+      var dirs = (SUBPICK.data && SUBPICK.data.dirs) || [];
+      dirs.forEach(function (d) { SUBPICK.chosen[d.path] = !SUBPICK.chosen[d.path]; });
+      renderSubPick();
+    });
+
+    var ok = document.getElementById('subpick-ok');
+    if (ok) ok.addEventListener('click', function () {
+      var dirs = (SUBPICK.data && SUBPICK.data.dirs) || [];
+      var paths = dirs.filter(function (d) { return SUBPICK.chosen[d.path]; })
+        .map(function (d) { return d.path; });
+      closeSubPick(paths);
+    });
+
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && modal.classList.contains('show')) closeSubPick(null);
+    });
+  }
+
+  /* 测试与调试用：允许外部直接拉起子目录窗 */
+  window.__openSubPick = openSubPick;
+
   window.VSACT = {
     /* 添加文件夹：系统选择框支持多选，逐个交给后端。
+
+       每个路径先 probe_subdirs 探一下：
+         · 下面有含视频的子目录 → 弹窗让用户勾选，不直接加父目录
+         · 没有 → 直接加
+       这样用户拿到一个大片库时，不用一个一个进文件夹去加。
+
        一次加多个时，重复/失败的路径只提示一次汇总数，
        不要把 N 条 toast 全弹出来刷屏 */
     addFolder: function () {
@@ -1357,14 +1509,22 @@
         var paths = res.paths && res.paths.length ? res.paths
           : (res.path ? [res.path] : []);
         if (!paths.length) return;
+
         var ok = 0, msgs = [];
         // 串行加：add_folder 会写盘并推快照，并发会抢同一份 job_store
         var chain = Promise.resolve();
         paths.forEach(function (p) {
           chain = chain.then(function () {
-            return call('add_folder', p).then(function (r) {
-              if (r && r.ok) ok += 1;
-              else if (r && r.message) msgs.push(r.message);
+            return call('probe_subdirs', p).then(function (probe) {
+              if (probe && probe.needs_pick) {
+                // 一个父目录需要挑子目录时，串行等用户选完继续下一个，
+                // 免得同时弹出两个窗互相盖住
+                return openSubPick(probe);
+              }
+              return addOne(p).then(function (r) {
+                if (r && r.ok) ok += 1;
+                else if (r && r.message) msgs.push(r.message);
+              });
             });
           });
         });
@@ -1488,6 +1648,7 @@
   function loadInitial() {
     bindShutdown();
     bindAbout();
+    bindSubPick();
     // 先取词表再渲染，否则首屏会先闪一下中文
     call('settings').then(cfg => {
       if (!cfg) return;

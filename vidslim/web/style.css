@@ -971,6 +971,55 @@ tr.file-head td:first-child{padding-left:38px}
   opacity:0;visibility:hidden;transition:opacity .16s,visibility .16s;
 }
 .vs-modal-mask.show{opacity:1;visibility:visible}
+/* 选子目录用的宽弹窗：要摊开一列目录，420 太窄 */
+.vs-modal.vs-modal-wide{width:560px}
+.subpick-root{
+  font-size:12px;color:var(--text-3);
+  font-family:ui-monospace,Consolas,monospace;
+  padding:7px 10px;margin-bottom:10px;
+  background:rgba(0,0,0,.22);border-radius:7px;
+  word-break:break-all;line-height:1.5;
+}
+.subpick-bar{
+  display:flex;align-items:center;gap:10px;
+  padding:0 2px 8px;border-bottom:1px solid var(--border-soft);
+}
+.subpick-all{display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--text-2);cursor:pointer}
+.subpick-all input{width:14px;height:14px;accent-color:var(--accent);cursor:pointer}
+.btn-xs{height:24px;padding:0 10px;font-size:11.5px}
+.subpick-count{font-size:11.5px;color:var(--text-3);font-variant-numeric:tabular-nums}
+
+/* 列表：限高滚动，几百个目录也不会把窗口撑破 */
+.subpick-list{
+  max-height:320px;overflow:auto;
+  margin:6px -4px 0;padding:0 4px;
+}
+.subpick-item{
+  display:flex;align-items:center;gap:9px;
+  padding:7px 8px;border-radius:7px;cursor:pointer;
+  font-size:12.5px;transition:background .12s;
+}
+.subpick-item:hover{background:var(--card)}
+.subpick-item input{width:14px;height:14px;accent-color:var(--accent);cursor:pointer;flex:none}
+.subpick-name{flex:1;min-width:0;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* 层级缩进：相对路径有几段就缩进多少，一眼看出父子关系 */
+.subpick-item .subpick-name{text-indent:calc(var(--d,0) * 14px)}
+.subpick-item.is-current .subpick-name{color:var(--accent);font-weight:600}
+.subpick-cur{
+  flex:none;font-size:10.5px;color:var(--accent);
+  border:1px solid rgba(47,124,246,.4);border-radius:8px;padding:0 6px;
+}
+.subpick-meta{
+  flex:none;font-size:11.5px;color:var(--text-3);
+  font-variant-numeric:tabular-nums;white-space:nowrap;
+}
+.subpick-foot-note{
+  display:flex;align-items:flex-start;gap:7px;
+  margin-top:10px;padding-top:9px;border-top:1px solid var(--border-soft);
+  font-size:11.5px;line-height:1.6;color:var(--text-3);
+}
+.subpick-foot-note .i{flex:none;margin-top:2px}
+
 .vs-modal{
   width:420px;max-width:calc(100vw - 48px);
   background:#252830;border:1px solid var(--border);border-radius:12px;

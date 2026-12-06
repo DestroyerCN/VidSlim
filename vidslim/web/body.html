@@ -967,6 +967,40 @@
 <!-- 通用确认框：由 jsConfirm() 动态填充，替代浏览器原生 confirm。
      原生 confirm 的标题是 127.0.0.1:端口，样式也和软件无关（用户反馈）。
      结构固定在这里，文案和按钮由 JS 写进去。 -->
+<!-- 选子目录：父目录下有含视频的子目录时弹出来，让用户勾选加哪几个。
+    只勾哪几个就加哪几个，每个各占一条路径，跟手动一个个加完全等价。 -->
+<div class="vs-modal-mask" id="subpick-modal">
+  <div class="vs-modal vs-modal-wide" role="dialog" aria-modal="true" aria-labelledby="subpick-title">
+    <div class="vs-modal-head">
+      <svg class="i i-sm"><use href="#i-folder"/></svg>
+      <span class="vs-modal-title" id="subpick-title" data-i18n="subpick.title">选择要添加的文件夹</span>
+      <button class="vs-modal-close" id="subpick-x" aria-label="关闭">✕</button>
+    </div>
+    <div class="vs-modal-body">
+      <div class="subpick-root" id="subpick-root">—</div>
+      <div class="subpick-bar">
+        <label class="subpick-all">
+          <input type="checkbox" id="subpick-all">
+          <span data-i18n="subpick.select_all">全选</span>
+        </label>
+        <button class="btn btn-xs" id="subpick-invert" type="button" data-i18n="subpick.invert">反选</button>
+        <span class="spacer"></span>
+        <span class="subpick-count" id="subpick-count">0</span>
+      </div>
+      <div class="subpick-list" id="subpick-list"></div>
+      <div class="subpick-foot-note">
+        <svg class="i i-xs"><use href="#i-info"/></svg>
+        <span data-i18n="subpick.note">勾选的每个文件夹会各占一条路径，各自独立压缩。</span>
+      </div>
+    </div>
+    <div class="vs-modal-foot">
+      <div class="spacer"></div>
+      <button class="btn" id="subpick-cancel" data-i18n="btn.cancel">取消</button>
+      <button class="btn primary" id="subpick-ok" data-i18n="subpick.confirm">添加所选</button>
+    </div>
+  </div>
+</div>
+
 <div class="vs-modal-mask" id="confirm-modal">
   <div class="vs-modal" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
     <div class="vs-modal-head">
