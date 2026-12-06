@@ -11,7 +11,48 @@ Each entry records what changed, why, and what it affects.
 
 ---
 
-## 2026-12-06 文档拆分：README / CHANGELOG / USER_GUIDE（12:05）
+## 2026-12-06 新增「关于」页 + 版本号统一为 0.4.0（13:35）
+
+**版本号此前有两处不一致**：`vidslim/__init__.py` 写 `1.0.0`，界面上写死 `Beta 0.3.0`，
+后者在文档里查不到出处。现统一：
+
+- `__version__ = "0.4.0"`，另加 `__version_label__ = "Beta 0.4.0"`
+- 侧边栏与关于页都从后端读（`about_info`），HTML 里不再写死
+- 定 0.4.0 的依据：0.3.0 之后经历了前端整体重写（tkinter → WebView2）、
+  画质三档扩五档、任务队列、处理报告、自动关机、四语言，够一个 minor
+
+**关于页**（侧边栏「应用设置」下方），布局沿用设置页：左侧跳转 + 右侧卡片。
+
+四个板块：
+
+1. **软件介绍** —— Logo、版本、简介、绿色条强调完全免费
+2. **使用说明** —— 整行可点，用系统默认程序打开 `USER_GUIDE.md`
+3. **问题上报** —— 见下
+4. **赞助** —— 暖色渐变卡片 + 缓慢游走的光斑 + 彩色标题，二维码当前为纯白占位
+
+**问题上报的做法**（用户要求"判断提交什么、如何提交"）：
+
+界面无法直接发邮件（不接网络请求是刻意的，避免用户不知情时外传数据），
+所以走"生成文件 + 打开所在目录"，用户把 zip 拖给我们就行。
+
+- 生成到**桌面**，命名 `VidSlim-反馈-YYYYMMDD-HHMMSS.zip`
+- 桌面路径走 `SHGetFolderPathW(CSIDL_DESKTOPDIRECTORY)`，认 OneDrive 重定向
+- **放**：report.txt（环境摘要 + 用户描述）、session.log、stderr.log、
+  heartbeat.json、最近 5 个 crash_*.log
+- **不放**：素材路径与文件名（隐私）、配置全文、任何凭据
+- 单个日志超 512KB 只取尾部，截断处丢掉半行
+- 另有「复制问题摘要」：只复制文字版到剪贴板，供不想传文件的用户粘贴到聊天窗口
+  （`navigator.clipboard` 不可用时退回 `execCommand`）
+
+**新增文件**：`vidslim/diagnostics.py`、`bridge` 四个接口
+（`about_info` / `open_user_guide` / `build_feedback_package` / `copy_feedback_text`）。
+
+**当前为占位、待补**：邮箱地址、GitHub Issues 链接、赞助二维码图片。
+
+**验证**：i18n 静态检查通过，四语言文案无缺失；exe 打包部署后启动正常，
+关于页与赞助板块渲染正确。
+
+：README / CHANGELOG / USER_GUIDE（12:05）
 
 用户提出文档混杂，按 GitHub 圈内惯例拆成三份，并补上许可证声明。
 

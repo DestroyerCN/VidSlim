@@ -1002,6 +1002,110 @@
   /* 完成后关机开关。
      打开时先弹确认框（介绍会做什么），确认后才真正开启；
      勾了「不再提示」就不再弹。取消则开关退回关闭态。 */
+  /* ============ 关于页 ============
+     四个板块里只有后半段需要交互：打开说明、生成反馈包、复制摘要。
+     赞助和介绍是纯展示，不需要 JS。 */
+
+  function bindAbout() {
+    // ① 版本号：从后端取，不在 HTML 里写死
+    call('about_info').then(info => {
+      if (!info) return;
+      const label = info.version_label || ('Beta ' + (info.version || ''));
+      const side = document.getElementById('side-version');
+      if (side) side.textContent = label;
+      const main = document.getElementById('about-version');
+      if (main) main.textContent = label;
+    });
+
+    // ② 打开使用说明
+    const guide = document.getElementById('about-guide-row');
+    if (guide && !guide.dataset.bound) {
+      guide.dataset.bound = '1';
+      const open = () => {
+        call('open_user_guide').then(r => {
+          if (r && !r.ok) toast(r.message || t('web.about.guide_missing'));
+        });
+      };
+      guide.addEventListener('click', open);
+      guide.addEventListener('keydown', e => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); }
+      });
+    }
+
+    // ③ 生成反馈包
+    const pack = document.getElementById('about-pack');
+    if (pack && !pack.dataset.bound) {
+      pack.dataset.bound = '1';
+      pack.addEventListener('click', () => {
+        const note = (document.getElementById('about-note') || {}).value || '';
+        pack.disabled = true;
+        call('build_feedback_package', note).then(r => {
+          pack.disabled = false;
+          const box = document.getElementById('about-pack-result');
+          if (!box) return;
+          box.hidden = false;
+          if (r && r.ok) {
+            box.className = 'about-result';
+            box.innerHTML = t('web.about.pack_ok', { name: r.name })
+              + '<br><code>' + (r.path || '') + '</code>';
+          } else {
+            box.className = 'about-result err';
+            box.textContent = (r && r.message) || t('web.about.pack_fail');
+          }
+        });
+      });
+    }
+
+    // ④ 复制摘要
+    const copyBtn = document.getElementById('about-copy');
+    if (copyBtn && !copyBtn.dataset.bound) {
+      copyBtn.dataset.bound = '1';
+      copyBtn.addEventListener('click', () => {
+        const note = (document.getElementById('about-note') || {}).value || '';
+        call('copy_feedback_text', note).then(r => {
+          if (!r || !r.ok) { toast(t('web.about.copy_fail')); return; }
+          copyText(r.text).then(ok2 => {
+            toast(ok2 ? t('web.about.copy_ok') : t('web.about.copy_fail'));
+          });
+        });
+      });
+    }
+
+    // ⑤ 打开日志目录
+    const logs = document.getElementById('about-logs');
+    if (logs && !logs.dataset.bound) {
+      logs.dataset.bound = '1';
+      logs.addEventListener('click', () => call('open_logs'));
+    }
+  }
+
+  /* 写剪贴板。
+     pywebview 的 WebView2 有时不允许 navigator.clipboard（非安全上下文），
+     所以留了 execCommand 兜底 —— 那条路旧但稳。 */
+  function copyText(text) {
+    if (navigator.clipboard && window.isSecureContext) {
+      return navigator.clipboard.writeText(text)
+        .then(() => true)
+        .catch(() => legacyCopy(text));
+    }
+    return Promise.resolve(legacyCopy(text));
+  }
+
+  function legacyCopy(text) {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0';
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      return ok;
+    } catch (e) {
+      return false;
+    }
+  }
+
   function bindShutdown() {
     bindShutdownConfirmSwitch();
     // 浮窗两个按钮：取消（只取消这次，不动开关）与立即关机
@@ -1319,6 +1423,7 @@
   /* 后端就绪后立刻要一份数据（页面加载可能早于 api 注入） */
   function loadInitial() {
     bindShutdown();
+    bindAbout();
     // 先取词表再渲染，否则首屏会先闪一下中文
     call('settings').then(cfg => {
       if (!cfg) return;

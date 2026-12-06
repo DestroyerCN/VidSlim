@@ -466,6 +466,81 @@ class Bridge:
             logger.warn("open_folder failed: " + traceback.format_exc(limit=2))
             return {"ok": False}
 
+    # ---- 关于页 ------------------------------------------------------
+    # 三件事：读版本、打开用户说明、生成反馈包。
+    # 都做成"点了就有结果"，不让用户自己去翻目录找文件。
+
+    def about_info(self) -> Dict[str, Any]:
+        """版本与环境信息，给「关于」页显示。"""
+        from . import __version__, __version_label__
+        from . import diagnostics
+
+        info: Dict[str, Any] = {
+            "version": __version__,
+            "version_label": __version_label__,
+        }
+        try:
+            env = diagnostics.environment_summary()
+            info["gpu"] = env.get("gpu", "")
+            info["os"] = env.get("os", "")
+            info["encoder"] = env.get("encoder", "")
+        except Exception:
+            logger.warn("about_info failed: " + traceback.format_exc(limit=2))
+        return info
+
+    def open_user_guide(self) -> Dict[str, Any]:
+        """打开使用说明。
+
+        优先打开 .md（内容最新）；打包版里若只带了 .txt 也认。
+        两种情况都找不到就提示用户，不静默失败。
+        """
+        import subprocess
+        for name in ("USER_GUIDE.md", "使用说明.txt"):
+            path = os.path.join(config.APP_DIR, name)
+            if os.path.isfile(path):
+                try:
+                    os.startfile(path)      # noqa: S606 — 打开文档，不是执行
+                    return {"ok": True}
+                except Exception:
+                    try:
+                        subprocess.Popen(["notepad.exe", path])
+                        return {"ok": True}
+                    except Exception:
+                        pass
+        return {"ok": False, "message": "找不到使用说明文件"}
+
+    def build_feedback_package(self, note: str = "") -> Dict[str, Any]:
+        """把日志打成 zip 放桌面，并打开所在文件夹。
+
+        用户只要把那个文件拖给我们就行。不发邮件、不联网 ——
+        本程序不做任何自动上报，避免用户不知情时把日志传出去。
+        """
+        from . import diagnostics
+        try:
+            result = diagnostics.build_package(note or "")
+        except Exception as exc:
+            logger.warn("build_feedback_package failed: "
+                        + traceback.format_exc(limit=3))
+            return {"ok": False, "message": str(exc)}
+
+        # 打开所在目录并选中该文件，省用户自己找
+        try:
+            import subprocess
+            subprocess.Popen(["explorer", "/select,",
+                              os.path.normpath(result["path"])])
+        except Exception:
+            pass
+        return result
+
+    def copy_feedback_text(self, note: str = "") -> Dict[str, Any]:
+        """纯文字摘要，给「一键复制」用（不想传文件的用户走这条）。"""
+        from . import diagnostics
+        try:
+            text = diagnostics.copy_summary_text(note or "")
+        except Exception as exc:
+            return {"ok": False, "message": str(exc)}
+        return {"ok": True, "text": text}
+
     def open_logs(self) -> Dict[str, Any]:
         """打开日志目录。"""
         import subprocess

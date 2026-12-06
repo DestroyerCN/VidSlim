@@ -110,6 +110,38 @@
       <path d="M12 4.5 21 19H3Z"/><path d="M12 10v4"/><circle cx="12" cy="16.6" r=".6" fill="currentColor" stroke="none"/>
     </symbol>
     <!-- 信息 -->
+    <!-- 关于页用的一组（2026-12-06） -->
+    <symbol id="i-bug" viewBox="0 0 24 24">
+      <path d="M8 11a4 4 0 0 1 8 0v3a4 4 0 0 1-8 0Z"/>
+      <path d="M9.5 7.5 8 5.5M14.5 7.5 16 5.5M6 11H3.5M20.5 11H18M6.5 15H4M20 15h-2.5M6.5 18.5H4.5M19.5 18.5h-2"/>
+    </symbol>
+    <symbol id="i-heart" viewBox="0 0 24 24">
+      <path d="M12 20s-7-4.4-7-9a4 4 0 0 1 7-2.6A4 4 0 0 1 19 11c0 4.6-7 9-7 9Z"/>
+    </symbol>
+    <symbol id="i-gift" viewBox="0 0 24 24">
+      <path d="M4 11h16v8a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1Z"/>
+      <path d="M3 8h18v3H3ZM12 8v12"/>
+      <path d="M12 8S10.5 3.5 8.5 4.5 9 8 12 8ZM12 8s1.5-4.5 3.5-3.5S15 8 12 8Z"/>
+    </symbol>
+    <symbol id="i-doc" viewBox="0 0 24 24">
+      <path d="M6 3.5h7l5 5v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-16a1 1 0 0 1 1-1Z"/>
+      <path d="M13 3.5v5h5M8.5 13h7M8.5 16.5h7"/>
+    </symbol>
+    <symbol id="i-arrow-right" viewBox="0 0 24 24">
+      <path d="M5 12h13M13 7l5 5-5 5"/>
+    </symbol>
+    <symbol id="i-download" viewBox="0 0 24 24">
+      <path d="M12 4v10M8 10.5l4 4 4-4M5 19h14"/>
+    </symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24">
+      <rect x="9" y="9" width="11" height="11" rx="2"/>
+      <path d="M15 6.5V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h1.5"/>
+    </symbol>
+    <!-- 关于页的软件标记：与程序图标同一个 V 形 -->
+    <symbol id="i-logo" viewBox="0 0 24 24">
+      <path d="M4 5.5h4.6L12 13l3.4-7.5H20L12 20Z" fill="currentColor" stroke="none"/>
+    </symbol>
+
     <symbol id="i-info" viewBox="0 0 24 24">
       <circle cx="12" cy="12" r="8.5"/><path d="M12 11v5"/><circle cx="12" cy="8" r=".7" fill="currentColor" stroke="none"/>
     </symbol>
@@ -154,7 +186,7 @@
         <div class="brand-text">
           <div class="name">VidSlim</div>
           <div class="tag" data-i18n="web.app_title">批量视频压缩</div>
-          <div class="ver">Beta 0.3.0</div>
+          <div class="ver" id="side-version">Beta 0.4.0</div>
         </div>
       </div>
       <div class="nav-item" data-view="drafts" onclick="switchView('drafts')"><svg class="i"><use href="#i-folder"/></svg><span data-i18n="web.nav.drafts">添加路径</span></div>
@@ -163,6 +195,7 @@
       <div class="nav-item" data-view="report" onclick="switchView('report')"><svg class="i"><use href="#i-report"/></svg><span data-i18n="web.nav.report">处理报告</span><span class="count err" id="nav-fail" style="display:none">0</span></div>
       <div class="side-sep"></div>
       <div class="nav-item" data-view="settings" onclick="switchView('settings')"><svg class="i"><use href="#i-settings"/></svg><span data-i18n="web.nav.settings">设置</span></div>
+      <div class="nav-item" data-view="about" onclick="switchView('about')"><svg class="i"><use href="#i-info"/></svg><span data-i18n="web.nav.about">关于</span></div>
       <div class="side-foot">
         <div class="row"><span class="dot"></span><span data-i18n="web.tasks.idle">空闲 · 未开始压缩</span></div>
         <div class="row"><span class="dot"></span><span data-i18n="web.tasks.sleep_off">已阻止睡眠</span></div>
@@ -669,6 +702,121 @@
           </div>
         </div>
       </section>
+
+      <!-- ============ 关于 ============
+           四个板块：软件介绍、使用说明、问题上报、赞助。
+           布局沿用设置页：左侧快速跳转 + 右侧分组卡片。 -->
+      <section class="view" id="view-about">
+        <div class="view-head">
+          <div><h2 data-i18n="web.nav.about">关于</h2><div class="sub" data-i18n="web.about.sub">版本信息、使用说明与反馈</div></div>
+        </div>
+        <div class="settings-body">
+          <div class="settings-nav" id="about-nav">
+            <div class="n-item active" data-sec="abt-intro" onclick="scrollToSec('abt-intro')"><svg class="i i-sm"><use href="#i-info"/></svg><span data-i18n="web.about.intro">软件介绍</span></div>
+            <div class="n-item" data-sec="abt-guide" onclick="scrollToSec('abt-guide')"><svg class="i i-sm"><use href="#i-report"/></svg><span data-i18n="web.about.guide">使用说明</span></div>
+            <div class="n-item" data-sec="abt-feedback" onclick="scrollToSec('abt-feedback')"><svg class="i i-sm"><use href="#i-bug"/></svg><span data-i18n="web.about.feedback">问题上报</span></div>
+            <div class="n-item" data-sec="abt-sponsor" onclick="scrollToSec('abt-sponsor')"><svg class="i i-sm"><use href="#i-heart"/></svg><span data-i18n="web.about.sponsor">赞助</span></div>
+          </div>
+
+          <div class="settings-content" id="about-content">
+
+            <!-- ① 软件介绍 -->
+            <section class="set-sec" id="abt-intro">
+              <div class="sec-title"><svg class="i"><use href="#i-info"/></svg><span data-i18n="web.about.intro">软件介绍</span></div>
+              <div class="about-hero">
+                <div class="about-logo"><svg viewBox="0 0 24 24" class="about-mark"><use href="#i-logo"/></svg></div>
+                <div class="about-hero-text">
+                  <div class="about-name">VidSlim</div>
+                  <div class="about-ver"><span id="about-version">Beta 0.4.0</span></div>
+                  <div class="about-tagline" data-i18n="web.about.tagline">批量视频压缩，画质优先</div>
+                </div>
+              </div>
+              <div class="group-card">
+                <p class="about-para" data-i18n="web.about.desc">VidSlim 把整个文件夹的视频一次性压小，输出放在源文件夹下的 vsOutput 子目录。源文件全程只读，不会被修改或删除。</p>
+                <p class="about-para" data-i18n="web.about.desc2">压缩使用显卡的硬件编码器，速度取决于显卡型号。画质参数按实测标定，压后体积通常显著小于原文件。</p>
+                <div class="about-free">
+                  <svg class="i i-sm"><use href="#i-gift"/></svg>
+                  <span data-i18n="web.about.free">本软件完全免费，没有任何收费项目、会员或试用限制。</span>
+                </div>
+              </div>
+            </section>
+
+            <!-- ② 使用说明 -->
+            <section class="set-sec" id="abt-guide">
+              <div class="sec-title"><svg class="i"><use href="#i-report"/></svg><span data-i18n="web.about.guide">使用说明</span></div>
+              <div class="group-card">
+                <div class="about-link-row" id="about-guide-row" role="button" tabindex="0">
+                  <svg class="i i-sm"><use href="#i-doc"/></svg>
+                  <span class="about-link-text" data-i18n="web.about.guide_open">打开使用说明</span>
+                  <svg class="i i-xs about-link-arrow"><use href="#i-arrow-right"/></svg>
+                </div>
+                <div class="hint" data-i18n="web.about.guide_hint">说明文件在程序目录下，用系统默认程序打开。</div>
+              </div>
+            </section>
+
+            <!-- ③ 问题上报 -->
+            <section class="set-sec" id="abt-feedback">
+              <div class="sec-title"><svg class="i"><use href="#i-bug"/></svg><span data-i18n="web.about.feedback">问题上报</span></div>
+              <div class="group-card">
+                <p class="about-para" data-i18n="web.about.feedback_desc">遇到问题时，把日志打包发给开发者能更快定位。填写下面的描述可以省略，但写了会更容易判断。</p>
+                <div class="about-note-wrap">
+                  <textarea id="about-note" class="about-note" rows="3"
+                            data-i18n-placeholder="web.about.note_ph"
+                            placeholder="简单描述一下遇到的问题，例如：压缩到一半停了 / 某些文件一直失败"></textarea>
+                </div>
+                <div class="about-actions">
+                  <button class="btn primary" id="about-pack" type="button">
+                    <svg class="i i-xs"><use href="#i-download"/></svg>
+                    <span data-i18n="web.about.pack">生成反馈包</span>
+                  </button>
+                  <button class="btn" id="about-copy" type="button">
+                    <svg class="i i-xs"><use href="#i-copy"/></svg>
+                    <span data-i18n="web.about.copy">复制问题摘要</span>
+                  </button>
+                  <button class="btn" id="about-logs" type="button">
+                    <svg class="i i-xs"><use href="#i-folder"/></svg>
+                    <span data-i18n="web.about.open_logs">打开日志目录</span>
+                  </button>
+                </div>
+                <div class="about-result" id="about-pack-result" hidden></div>
+                <div class="hint about-feedback-hint" data-i18n="web.about.feedback_hint">反馈包会生成在桌面，命名带日期。发给开发者后可以自行删除。</div>
+              </div>
+              <div class="group-card">
+                <h3 data-i18n="web.about.contact">联系方式</h3>
+                <div class="about-kv"><span data-i18n="web.about.contact_issue">问题列表</span><a class="about-mail" id="about-issue-link" href="#">GitHub Issues</a></div>
+                <div class="about-kv"><span data-i18n="web.about.contact_mail">电子邮箱</span><a class="about-mail" id="about-mail" href="#">—</a></div>
+              </div>
+            </section>
+
+            <!-- ④ 赞助 -->
+            <section class="set-sec" id="abt-sponsor">
+              <div class="sec-title"><svg class="i"><use href="#i-heart"/></svg><span data-i18n="web.about.sponsor">赞助</span></div>
+              <div class="sponsor-card">
+                <div class="sponsor-glow"></div>
+                <div class="sponsor-head">
+                  <div class="sponsor-title" data-i18n="web.about.sponsor_title">顺手请作者喝杯水</div>
+                  <div class="sponsor-sub" data-i18n="web.about.sponsor_sub">觉得好用的话可以意思一下，不赞助也照样是完整功能。</div>
+                </div>
+                <div class="sponsor-body">
+                  <div class="sponsor-qr">
+                    <img id="about-qr" alt="sponsor qr" src="data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Crect width='180' height='180' fill='%23ffffff'/%3E%3C/svg%3E">
+                  </div>
+                  <div class="sponsor-words">
+                    <p class="sponsor-line" data-i18n="web.about.sponsor_p1">扫码随便给，一块两块都是心意。</p>
+                    <p class="sponsor-line" data-i18n="web.about.sponsor_p2">钱会用在开发与测试设备上。</p>
+                    <div class="sponsor-free">
+                      <svg class="i i-xs"><use href="#i-info"/></svg>
+                      <span data-i18n="web.about.sponsor_free">再次说明：赞助完全自愿，不影响任何功能。</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+          </div>
+        </div>
+      </section>
+
 
     </main>
   </div>

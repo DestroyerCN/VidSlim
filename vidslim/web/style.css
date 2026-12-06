@@ -956,6 +956,145 @@ tr.file-head td:first-child{padding-left:38px}
 }
 .btn.confirm-light:hover{background:#f4f5f7;border-color:#f4f5f7}
 
+
+/* ============ 关于页 ============
+   四个板块共用一个布局（左侧跳转 + 右侧卡片），
+   只有赞助那块用了渐变与微动效 —— 那块的语气本来就该轻快些。 */
+
+/* ① 软件介绍：顶部品牌区 */
+.about-hero{
+  display:flex;align-items:center;gap:16px;
+  padding:20px 22px;margin-bottom:16px;
+  border-radius:var(--radius);
+  background:linear-gradient(135deg,rgba(47,124,246,.13),rgba(47,124,246,.03) 60%,transparent);
+  border:1px solid var(--border-soft);
+}
+.about-logo{
+  width:62px;height:62px;flex:none;border-radius:15px;
+  display:flex;align-items:center;justify-content:center;
+  background:linear-gradient(150deg,var(--accent),#1b5fc4);
+  box-shadow:0 8px 22px rgba(47,124,246,.32), inset 0 1px 0 rgba(255,255,255,.22);
+}
+.about-mark{width:36px;height:36px;color:#fff}
+.about-hero-text{display:flex;flex-direction:column;gap:3px}
+.about-name{font-size:22px;font-weight:700;letter-spacing:.3px;line-height:1.15}
+.about-ver{font-size:12px;color:var(--accent);font-weight:600;font-variant-numeric:tabular-nums}
+.about-tagline{font-size:12.5px;color:var(--text-2);margin-top:2px}
+
+.about-para{font-size:13px;line-height:1.75;color:var(--text-2);margin-bottom:10px}
+.about-para:last-of-type{margin-bottom:14px}
+
+/* 免费声明：整页最重要的一句话，单独做一条 */
+.about-free{
+  display:flex;align-items:flex-start;gap:9px;
+  padding:11px 14px;border-radius:10px;
+  background:rgba(52,199,123,.1);
+  border:1px solid rgba(52,199,123,.28);
+  font-size:12.5px;line-height:1.6;color:var(--text);
+}
+.about-free .i{color:#34c77b;flex:none;margin-top:2px}
+
+/* ② 使用说明：整行可点 */
+.about-link-row{
+  display:flex;align-items:center;gap:10px;
+  padding:12px 14px;border-radius:10px;
+  background:var(--card-2);border:1px solid var(--border-soft);
+  cursor:pointer;transition:background .14s,border-color .14s;
+  font-size:13px;color:var(--text);
+}
+.about-link-row:hover{background:var(--panel-2,#2b2f38);border-color:var(--accent)}
+.about-link-row:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.about-link-row .i{color:var(--accent);flex:none}
+.about-link-text{flex:1}
+.about-link-arrow{color:var(--text-3);transition:transform .14s,color .14s}
+.about-link-row:hover .about-link-arrow{transform:translateX(3px);color:var(--accent)}
+
+/* ③ 问题上报 */
+.about-note-wrap{margin:2px 0 12px}
+.about-note{
+  width:100%;box-sizing:border-box;resize:vertical;
+  background:var(--card-2);color:var(--text);
+  border:1px solid var(--border);border-radius:9px;
+  padding:10px 12px;font-size:13px;line-height:1.6;
+  font-family:inherit;outline:none;transition:border-color .14s;
+  min-height:72px;
+}
+.about-note:focus{border-color:var(--accent)}
+.about-note::placeholder{color:var(--text-3)}
+
+.about-actions{display:flex;gap:9px;flex-wrap:wrap;align-items:center}
+.about-actions .btn{display:inline-flex;align-items:center;gap:6px;height:32px}
+
+/* 生成结果提示 */
+.about-result{
+  margin-top:12px;padding:10px 13px;border-radius:9px;
+  font-size:12.5px;line-height:1.6;
+  background:rgba(47,124,246,.1);border:1px solid rgba(47,124,246,.3);
+  color:var(--text);
+  animation:abt-in .2s ease-out;
+}
+.about-result.err{background:rgba(239,91,91,.1);border-color:rgba(239,91,91,.35)}
+@keyframes abt-in{from{opacity:0;transform:translateY(-3px)}to{opacity:1;transform:none}}
+.about-result code{
+  font-family:ui-monospace,Consolas,monospace;font-size:11.5px;
+  background:rgba(0,0,0,.28);padding:1px 5px;border-radius:4px;
+  word-break:break-all;
+}
+.about-feedback-hint{margin-top:10px}
+
+.about-kv{display:flex;align-items:center;gap:12px;padding:7px 0;font-size:13px}
+.about-kv>span:first-child{width:88px;flex:none;color:var(--text-2)}
+.about-mail{
+  color:var(--accent);text-decoration:none;font-size:12.5px;
+  border-bottom:1px solid transparent;transition:border-color .14s;
+}
+.about-mail:hover{border-bottom-color:var(--accent)}
+
+/* ④ 赞助：这块允许花哨一点，是全页唯一带渐变和微动效的卡片 */
+.sponsor-card{
+  position:relative;overflow:hidden;
+  border-radius:14px;padding:22px 24px;
+  border:1px solid rgba(245,166,35,.34);
+  background:
+    radial-gradient(120% 140% at 0% 0%,rgba(245,166,35,.17),transparent 55%),
+    radial-gradient(110% 120% at 100% 100%,rgba(238,110,160,.16),transparent 55%),
+    var(--panel);
+}
+/* 缓慢游走的光斑，别做成闪烁 —— 一直动会分心 */
+.sponsor-glow{
+  position:absolute;width:280px;height:280px;border-radius:50%;
+  top:-140px;right:-80px;pointer-events:none;
+  background:radial-gradient(circle,rgba(245,166,35,.22),transparent 68%);
+  animation:sponsor-drift 14s ease-in-out infinite alternate;
+}
+@keyframes sponsor-drift{
+  from{transform:translate(0,0) scale(1)}
+  to{transform:translate(-46px,34px) scale(1.16)}
+}
+.sponsor-head{position:relative;margin-bottom:18px}
+.sponsor-title{
+  font-size:16px;font-weight:700;letter-spacing:.4px;
+  background:linear-gradient(92deg,#f5a623,#f07cae 55%,#8f7bf0);
+  -webkit-background-clip:text;background-clip:text;
+  -webkit-text-fill-color:transparent;
+}
+.sponsor-sub{font-size:12.5px;color:var(--text-2);margin-top:5px;line-height:1.6}
+
+.sponsor-body{position:relative;display:flex;gap:22px;align-items:center}
+.sponsor-qr{
+  width:148px;height:148px;flex:none;padding:9px;box-sizing:border-box;
+  border-radius:12px;background:#fff;
+  box-shadow:0 6px 20px rgba(0,0,0,.28);
+}
+.sponsor-qr img{width:100%;height:100%;display:block;object-fit:contain;border-radius:6px}
+.sponsor-words{display:flex;flex-direction:column;gap:8px}
+.sponsor-line{font-size:13px;line-height:1.7;color:var(--text-2)}
+.sponsor-free{
+  display:flex;align-items:flex-start;gap:7px;margin-top:4px;
+  font-size:12px;line-height:1.6;color:var(--text-3);
+}
+.sponsor-free .i{flex:none;margin-top:2px}
+
 /* ============ 空状态里的行内链接 ============
    和正文同一行、同一字号，只靠颜色区分可点。
    下划线常驻（不是 hover 才出），否则在深色背景上辨识度太低 */
