@@ -11,7 +11,49 @@ Each entry records what changed, why, and what it affects.
 
 ---
 
-## 2026-12-06 gutter 补色 + 队列也留位 + 统计按勾选（22:55）
+## 2026-12-06 滚动条预留区"看不出空一截"（23:05）
+
+上一轮只是补了底色，但用户要的效果是**完全看不出右边空着**。
+补色不够 —— 空着的不只是颜色，还有行的分隔线和行的右边界。
+
+### 方案：行向右铺进 gutter，让滚动条压上来
+
+根因：`scrollbar-gutter:stable` 永久占 11px，行只到 `容器宽 - 11`，
+右边那条既没有行底色（其实是有的）、也**没有分隔线**，所以一眼看出来。
+
+改成：
+
+```css
+.queue-grid .qg-head, .queue-row{
+  margin-right:-11px;
+  padding-right:23px;    /* 12px 原有 + 11px 让给滚动条 */
+}
+```
+
+行和表头一起向右铺 11px，分隔线和底色一直顶到容器边框；
+滚动条出现时正好压在那 11px 上 —— 而那 11px 是行尾 padding，
+**不遮任何数据**（删除按钮右边本来就有 12px 空隙）。
+
+草稿区同理，但它的结构是 `.table-wrap > .draft-grid > .dg-head + .draft-row`
+（早就从 table 改成 Grid 了），一开始把规则写在 `table` 上，**一个都没命中**。
+
+实测（滚 / 不滚两种情况）：
+
+| 场景 | 行右边界 |
+|---|---|
+| 队列 3 条（不滚） | 896 |
+| 队列 23 条（滚） | 896 |
+
+两种情况完全一致，滚动条出现时不跳。
+
+### 顺带修的
+
+- `::-webkit-scrollbar-thumb` 的边框原来是 `var(--window)`，放在
+  `--panel` 底的列表上就是一圈亮边；改成 `transparent` + `background-clip`
+- 滚动条宽度 10px → 11px，和 `scrollbar-gutter` 实际占位对齐（差 1px 会露线）
+- 清掉 `#table-wrap` / `#draft-wrap table` 等早就失效的选择器
+
+（22:55）
 
 ### ① 预留区补色
 

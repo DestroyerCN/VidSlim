@@ -181,12 +181,22 @@ body{
    这里按 computed 宽度动态写：JS 在渲染后量一次填进 --sbw。
    没量到就按 0 算（没占位，也不会错位）。 */
 .queue-grid{--sbw:0px}
+/* 草稿区：表格宽度吃掉预留的 11px，让行分隔线一直顶到右边框；
+   滚动条出现时压在最后 11px 上（那是单元格 padding，不遮内容）。
+   不动的话右侧永远空 11px，有没有滚动条都空（用户反馈）。 */
 .table-wrap{flex:1 1 auto;min-height:0;margin:0 var(--gutter) var(--gutter);border:1px solid var(--border-soft);border-radius:var(--radius);overflow:auto;background:var(--panel)}
+/* 草稿区已经是 Grid 结构（不是 table），铺宽要加在 grid 的行上。
+   结构：.table-wrap（滚动容器）> .draft-grid > .dg-head + .draft-row
+   加在 table 上的话选择器一个都不命中，右侧照样空 11px（踩过）。 */
+#draft-wrap .dg-head,
+#draft-wrap .draft-row{
+  margin-right:-11px;
+  padding-right:23px;   /* 12px 原有 + 11px 让给滚动条 */
+}
 table{width:100%;border-collapse:collapse;font-size:13px}
 /* 队列表格用固定布局：列宽严格按 th 上的 width 分配，
    否则内容撑开会让整张表超出容器、出现横向滚动条（踩过） */
-#table-wrap table,#draft-wrap table{table-layout:fixed}
-#table-wrap td,#draft-wrap td{overflow:hidden}
+#draft-wrap .draft-row > div{overflow:hidden}
 thead th{text-align:left;color:var(--text-3);font-weight:500;font-size:12px;padding:10px 12px;border-bottom:1px solid var(--border-soft);background:var(--window);position:sticky;top:0;z-index:2}
 tbody td{padding:11px 12px;border-bottom:1px solid var(--border-soft);color:var(--text-2)}
 /* 这条只清"普通表格"的最后一行（例如报告表），
@@ -529,8 +539,19 @@ tr.sub-row.collapsed{display:none}
 .metric-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px 20px;font-size:12.5px;color:var(--text-2)}
 .metric-grid .k{color:var(--text-3);font-size:11.5px}
 .metric-grid .v{font-variant-numeric:tabular-nums}
-::-webkit-scrollbar{width:10px;height:10px}
-::-webkit-scrollbar-thumb{background:#3a3e47;border-radius:6px;border:2px solid var(--window)}
+/* 滚动条宽度要和 scrollbar-gutter 占的宽度一致：差 1px 就会在
+   列表右侧露一条底色不同的细线，看着像"空了一截"（用户截图指出）。
+   11px 是 Chromium 在 100% 缩放下 scrollbar-gutter:stable 的实际宽度。 */
+::-webkit-scrollbar{width:11px;height:11px}
+/* 边框必须透明：写死 var(--window) 时，放在 --panel 底的列表上
+   就是一圈亮边，看着像右侧空了一截（用户多次指出）。 */
+::-webkit-scrollbar-thumb{
+  background:#3a3e47;border-radius:6px;
+  border:2px solid transparent;background-clip:padding-box;
+}
+::-webkit-scrollbar-thumb:hover{background:#4a4f5a;background-clip:padding-box}
+/* 轨道透明：gutter 占出来的那条不画任何东西，露的就是容器底色 */
+::-webkit-scrollbar-track{background:transparent}
 
 /* ============ 编码格式选择 ============ */
 /* 三个按钮尺寸完全一致 —— 状态不写在按钮里，否则"推荐"两字会把
@@ -838,6 +859,16 @@ tr.sub-row.collapsed{display:none}
   /* 自己滚：表头和行在同一容器里，列宽天然对齐。
      同样要预留滚动条位置，否则行一多、滚动条一出来，
      表头和所有行会一起往左缩 10px（用户截图指出）。 */
+  /* 预留滚动条位置：行要多、滚动条出现时界面不能跳。
+     用 scrollbar-gutter 而不是 JS 补偿，因为它由浏览器保证
+     宽度正确（自己算容易差 1~2px）。
+     预留出来的那条要**看不见**，靠两点：
+       ① 容器底色是 --panel，和列表内容同色
+       ② scrollbar-track 透明、thumb 边框透明
+     这样有没有滚动条都是同一块底色，不会"空一截"。 */
+  /* 预留滚动条位置：保证滚动条出现时界面不跳（用户要的）。
+     预留出来的 11px 由 #queue-tbody 用负 margin 铺过去 ——
+     行的底色和分隔线一直延伸到边框，看起来就是满宽。 */
   overflow-y:auto;overflow-x:hidden;
   scrollbar-gutter:stable;
 }
@@ -849,9 +880,14 @@ tr.sub-row.collapsed{display:none}
   flex:none;
 }
 
+/* 行和表头向右铺进 gutter 那 11px：底色和分隔线一直延伸到容器边框。
+   不加的话行右端停在边框前 11px，右侧看起来就"空了一截"
+   —— 而且无论有没有滚动条都空，正是用户反馈的现象。 */
 .queue-grid .qg-head,
 .queue-row{
   display:grid;
+  margin-right:-11px;
+  padding-right:calc(12px + 11px);
   /* 最后一列给足宽度：删除按钮变「确认」时要放得下两个字，
    英文 Sure? 更宽。列宽不够就会盖住左边「状态」列（踩过）。
    96px 可以容下大部分语言，更长的靠 ellipsis。 */
@@ -870,7 +906,7 @@ tr.sub-row.collapsed{display:none}
   background:var(--window);
   flex:none;
   position:sticky;top:0;z-index:3;
-  box-shadow:12px 0 0 var(--window);   /* 向右补一块同色，盖住 gutter */
+
 }
 .queue-grid .qg-head > div.c{text-align:center}
 
