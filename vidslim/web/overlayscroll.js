@@ -39,17 +39,19 @@
     function sync() {
       var over = overflow();
       if (over <= 1) {
-        bar.classList.remove('show');
         bar.style.display = 'none';
         return;
       }
+      // **先让它参与布局再量高度** —— display:none 时 clientHeight 是 0，
+      // 拿它算出来的细条长度和位移全会是 0，表现为"滚了但条不动"（踩过）。
       bar.style.display = '';
       var track = bar.clientHeight;
+      if (track <= 0) return;
       var h = Math.max(THUMB_MIN, Math.round(track * track / box.scrollHeight));
       var maxTop = track - h;
       var top = Math.round(maxTop * (box.scrollTop / over));
       thumb.style.height = h + 'px';
-      thumb.style.transform = 'translateY(' + top + 'px)';
+      thumb.style.transform = 'translate3d(0,' + top + 'px,0)';
     }
 
     function show() {
@@ -80,6 +82,33 @@
     if (typeof ResizeObserver !== 'undefined') {
       new ResizeObserver(function () { sync(); }).observe(box);
     }
+
+    // ---- 滚轮 ----
+    // 系统滚动条宽度设为 0 之后，Chromium 在某些版本下不再响应滚轮
+    // （程序设 scrollTop 能滚，物理滚轮不动）。这里自己接管：
+    // 只在"浏览器没滚"时补一手，绝不重复滚两次。
+    box.addEventListener('wheel', function (e) {
+      if (e.ctrlKey) return;              // Ctrl+滚轮 是缩放，不拦
+      var dy = e.deltaY;
+      if (e.deltaMode === 1) dy *= 16;    // 行模式 → 像素
+      else if (e.deltaMode === 2) dy *= box.clientHeight;
+      if (!dy) return;
+
+      var before = box.scrollTop;
+      var max = overflow();
+      var target = Math.max(0, Math.min(max, before + dy));
+
+      if (target !== before) {
+        // 还有内容可滚：自己滚，并拦掉默认行为，
+        // 否则浏览器会再滚一次（变成两倍速度）。
+        box.scrollTop = target;
+        e.preventDefault();
+        show();
+        scheduleHide();
+        return;
+      }
+      // 已经到顶/到底：**不拦**，让滚轮冒泡给外层（和系统的行为一致）
+    }, { passive: false });
 
     // ---- 拖动细条 ----
     thumb.addEventListener('mousedown', function (e) {

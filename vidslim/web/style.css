@@ -512,10 +512,9 @@ tr.sub-row.collapsed{display:none}
 .metric-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px 20px;font-size:12.5px;color:var(--text-2)}
 .metric-grid .k{color:var(--text-3);font-size:11.5px}
 .metric-grid .v{font-variant-numeric:tabular-nums}
-/* 系统滚动条宽度设为 0：不占布局，但依然能用滚轮/键盘滚动。
-   视觉上的滚动条由 overlayscroll.js 画成悬浮细条 ——
-   它浮在内容上、位置固定，表格宽度怎么算和它无关。
-   这才是"滚动条不影响表格宽度"的正解（腾讯文档、飞书表格都这么做）。 */
+/* 系统滚动条不占布局（滚轮、键盘、拖动滚轮都照常能滚）。
+   视觉上的滚动条由 overlayscroll.js 画成悬浮细条，
+   表格宽度怎么算和它无关 —— 和腾讯文档的做法一致。 */
 ::-webkit-scrollbar{width:0;height:0;background:transparent}
 
 /* ---- 悬浮滚动条 ---- */

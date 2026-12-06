@@ -11,7 +11,59 @@ Each entry records what changed, why, and what it affects.
 
 ---
 
-## 2026-12-06 滚动条改成悬浮细条（23:30）
+## 2026-12-06 悬浮滚动条：修滚轮失效（23:45）
+
+用户：样式对了，但**滚动没跟着鼠标走**。
+
+### 根因
+
+`::-webkit-scrollbar{width:0}` 让滚动条不占布局，但**Chromium 也就不再
+响应物理滚轮了**。程序设 `scrollTop` 照样能滚，所以从代码上看不出问题 ——
+只有真的用滚轮才发现纹丝不动。
+
+### 修法
+
+在 `overlayscroll.js` 里自己接管滚轮：
+
+```js
+box.addEventListener('wheel', function (e) {
+  var dy = /* deltaMode 换算成像素 */;
+  var target = clamp(box.scrollTop + dy, 0, max);
+  if (target !== box.scrollTop) {
+    box.scrollTop = target;
+    e.preventDefault();     // 拦掉默认，否则浏览器再滚一次 = 双倍速度
+    show(); scheduleHide();
+  }
+  // 已经到顶/到底就不拦，让滚轮冒泡给外层（和系统行为一致）
+}, { passive: false });
+```
+
+三个细节都是必须的：
+- `deltaMode === 1` 要 ×16（行模式），`=== 2` 要 ×clientHeight（页模式）
+- 滚到边界时**不 preventDefault**，否则外层列表滚不动
+- 自己滚完必须 preventDefault，否则浏览器会再滚一次
+
+### 顺带修的
+
+`sync()` 里原来先 `bar.clientHeight` 再显示，但 `display:none` 时
+`clientHeight` 是 0，算出来的细条长度和位移全是 0 —— 改成**先显示再量**。
+
+### 实测
+
+| 项 | 结果 |
+|---|---|
+| 程序设 scrollTop | 200，细条 translateY 61px |
+| wheel 事件 | scrollTop 0 → 600 |
+| scrollBy 链路 | 240，细条显示且位置正确 |
+
+### 一条教训
+
+本喵中间一度以为是"测试环境发不出真实滚轮"，差点把正常代码改坏。
+`dispatchEvent(new WheelEvent(...))` **不会触发浏览器默认滚动**，
+所以"合成 wheel 后 scrollTop 没变"不能证明滚轮坏了 —— 只能证明合成事件
+不执行默认行为。要验证滚轮必须用真实输入。
+
+（23:30）
 
 用户拿了腾讯表格的截图：**滚动条直接盖在表格上，和表格宽度没有互相关联**。
 这才是对的方向 —— 前几轮本喵一直在"让内容和滚动条共存"，方向就错了。
