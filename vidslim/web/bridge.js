@@ -1169,9 +1169,7 @@
     el.style.visibility = 'hidden';
     el.style.display = 'block';
 
-    // 先量尺寸再定位。
-    // 水平方向以 ⓘ 的右边为基准对齐（气泡贴左会让长文案盖住左侧标题）；
-    // 垂直方向优先放上方，上方不够才翻到下方。
+    // 先量尺寸再定位
     var r = dot.getBoundingClientRect();
     var w = el.offsetWidth;
     var h = el.offsetHeight;
@@ -1179,25 +1177,18 @@
     var sx = window.pageXOffset || document.documentElement.scrollLeft || 0;
     var sy = window.pageYOffset || document.documentElement.scrollTop || 0;
 
-    // 水平：**贴到内容面板的右边缘**。
-    // 行距只有 40px，气泡 50px 高，贴着图标放必然压到下一行的标签文字。
-    // 面板右侧整片都是控件（下拉框、滑条），盖住不影响读内容，
-    // 所以直接把气泡对齐到面板右内侧，位置稳定也不会挡住标签列。
-    var panel = dot.closest('.settings-content') || dot.closest('.group-card');
-    var right = window.innerWidth - 14;
-    if (panel) {
-      var pr = panel.getBoundingClientRect();
-      right = Math.min(right, pr.right - 16);
-    }
-    var left = Math.max(12, right - w);
+    // 定位：**紧贴 ⓘ**，居中于图标。
+    // 气泡挂在 body 下（不是 label 的子节点），所以完全不参与任何布局计算
+    // —— 之前气泡写进 DOM 时，它 224px 的宽度会把 170px 的 label 判成放不下。
+    var left = r.left + r.width / 2 - w / 2;
+    left = Math.min(left, window.innerWidth - w - 12);
+    left = Math.max(12, left);
 
-    // 垂直：默认放**下方**。
-    // 放上方会压在分组标题上（标题紧贴第一项，视觉上像盖住了小标题），
-    // 下方压的是控件本身的空白区域，挡不到信息。
-    var top = r.bottom + 7;
+    // 垂直：优先上方（离图标近，视线不用跳），上方不够才翻到下方
+    var top = r.top - h - 7;
+    if (top < 8) top = r.bottom + 7;
     if (top + h > window.innerHeight - 8) {
-      top = r.top - h - 7;                        // 下方放不下才上翻
-      if (top < 8) top = Math.max(8, window.innerHeight - h - 8);
+      top = Math.max(8, window.innerHeight - h - 8);
     }
     left += sx;
     top += sy;

@@ -471,11 +471,14 @@
                   </div></div></div>
               <div class="form-grid">
                 <div class="form-row" style="grid-template-columns:1fr"><div class="label"><span data-i18n="rules.min_est">最小预估节省</span><span class="info-dot" data-tip="tip.skip_factor"><svg class="i i-xs"><use href="#i-info"/></svg></span></div>
+                  <!-- 选项文字按"实际节省比例"写（1 - 1/factor），
+                       原先直接拿 factor 当百分比，1.15 写成 15%、实际是 13%，
+                       1.30 写成 30%、实际是 23%，全对不上。 -->
                   <div class="select" data-select data-key="skip_factor" data-scale="percent"><div class="select-box"><span data-i18n="rules.min_est.13">13%（推荐）</span><span class="chev">▼</span></div>
                     <div class="select-menu">
-                        <div class="opt" data-value="1.30">30%</div>
-                        <div class="opt" data-value="1.20">20%</div>
-                        <div class="opt" data-value="1.15">15%</div>
+                        <div class="opt" data-value="1.30">23%</div>
+                        <div class="opt" data-value="1.20">17%</div>
+                        <div class="opt" data-value="1.15" data-i18n="rules.min_est.13">13%（推荐）</div>
                         <div class="opt" data-value="1.05">5%</div>
                     </div></div></div>
                 <div class="form-row" style="grid-template-columns:1fr"><div class="label"><span data-i18n="rules.min_actual">最小实际节省</span><span class="info-dot" data-tip="tip.min_saving"><svg class="i i-xs"><use href="#i-info"/></svg></span></div>

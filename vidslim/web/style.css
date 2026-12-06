@@ -431,9 +431,11 @@ tr.sub-row.collapsed{display:none}
 /* 规则页的 ⓘ 气泡：不写在 DOM 里（会撑破 label 宽度），
    由 JS 在悬停时创建并挂到 body 下用 fixed 定位。
    .info-pop 原有的 absolute 定位在这里被覆盖。 */
+/* 规则页的 ⓘ 气泡：**完全脱离布局**。
+   挂在 body 下、absolute + 页面坐标，不属于任何 label / form-row，
+   所以它的宽度不会参与父级计算（之前写进 DOM 时 224px 会把 170px 的
+   label 判成"放不下"，测试报过 10 处）。 */
 .info-pop-floating{
-  /* 用 absolute + 页面坐标：fixed 在某些滚动容器里基准会变，
-     实测气泡被切在容器外（踩过）。absolute 挂 body 下最稳。 */
   position:absolute;
   right:auto;bottom:auto;
   z-index:9999;
