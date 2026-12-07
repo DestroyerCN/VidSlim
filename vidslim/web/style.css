@@ -1592,7 +1592,6 @@ tr.sub-row.collapsed{display:none}
   -webkit-background-clip:text;background-clip:text;
   -webkit-text-fill-color:transparent;
 }
-.sponsor-sub{font-size:12.5px;color:var(--text-2);margin-top:5px;line-height:1.6}
 
 .sponsor-body{position:relative;display:flex;gap:22px;align-items:center}
 .sponsor-qr{
@@ -1604,14 +1603,16 @@ tr.sub-row.collapsed{display:none}
 .sponsor-words{display:flex;flex-direction:column;gap:8px}
 .sponsor-line{font-size:13px;line-height:1.7;color:var(--text-2)}
 /* 打赏说明里那句玩笑：故意划掉，颜色压暗，一眼看出是调侃不是正文。
-   颜文字在 .sponsor-emoji 里，不跟着划。 */
+   颜文字同样带 .sponsor-joke，一起划掉。 */
 .sponsor-joke{text-decoration:line-through;color:var(--text-3)}
-.sponsor-emoji{color:var(--text-3);margin-left:6px;white-space:nowrap}
+.sponsor-emoji{margin-left:6px;white-space:nowrap}
 .sponsor-free{
-  display:flex;align-items:flex-start;gap:7px;margin-top:4px;
+  display:flex;align-items:baseline;gap:5px;margin-top:4px;
   font-size:12px;line-height:1.6;color:var(--text-3);
 }
-.sponsor-free .i{flex:none;margin-top:2px}
+/* 用字符 ⓘ 而不是 SVG：字形自带基线，随文字自动对齐，
+   不用再靠 margin 调（SVG 图标和文字基线对不齐，看着总偏高）。 */
+.sponsor-free-ico{flex:none;font-size:13px;line-height:1.6}
 
 /* ============ 空状态里的行内链接 ============
    和正文同一行、同一字号，只靠颜色区分可点。

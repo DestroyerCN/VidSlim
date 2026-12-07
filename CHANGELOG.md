@@ -11,6 +11,40 @@ Each entry records what changed, why, and what it affects.
 
 ---
 
+## 2026-12-07 赞助区标题合并 + 颜文字划掉 + ⓘ 改字符 + 软件介绍改写（22:05）
+
+用户四条：
+
+### 1. 「VidSlim 是永久免费的…」并入正文
+
+原先是 `sponsor-sub`（12.5px 副标题，挂在 `.sponsor-head` 里）。
+移到 `.sponsor-words` 的第一行，用 `sponsor-line`（13px），
+删掉 `.sponsor-sub` 样式和 `.sponsor-head` 里那行 DOM。现在只有一个标题。
+
+### 2. 颜文字 `__( : з 」∠)__` 也加删除线
+
+原先刻意放在 `.sponsor-joke` 外面。改为同一个 `.sponsor-joke` 类，
+整块一起 `line-through`。
+
+### 3. ⓘ 偏高：换成字符
+
+**根因**：原来是 SVG 图标（`#i-info`），`stroke` 画的圆环 + 竖线的视觉重心
+和文字基线对不上，`.sponsor-free .i{margin-top:2px}` 硬调也治不了。
+改用字符 `ⓘ`（`U+24D8`），字形自带基线，`align-items:baseline` 即可自动对齐，
+不再需要 margin 微调。
+
+### 4. 软件介绍文案改写
+
+`web.about.desc` 按用户提供的新文案重写（Vibe Coding + DeepSeek-V4.1 Flash），
+四语言同步。同时把 `desc2` 里与新文案重复的「压后体积通常显著小于原文件」
+换成输出目录说明，并清掉「按实测标定」（属禁用口径）。
+
+### 影响范围
+
+「关于」页赞助卡片与软件介绍段落。
+
+---
+
 ## 2026-12-07 赞助文案改写 + 颜文字移出删除线（21:45）
 
 用户给了新文案，并明确颜文字部分不参与删除线。

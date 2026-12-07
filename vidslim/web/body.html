@@ -865,20 +865,19 @@
                 <div class="sponsor-glow"></div>
                 <div class="sponsor-head">
                   <div class="sponsor-title" data-i18n="web.about.sponsor_title">赞助作者</div>
-                  <div class="sponsor-sub" data-i18n="web.about.sponsor_sub">VidSlim 是永久免费的，任何人都可以一直免费使用。</div>
                 </div>
                 <div class="sponsor-body">
                   <div class="sponsor-qr">
                     <img id="about-qr" alt="sponsor qr" src="data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Crect width='180' height='180' fill='%23ffffff'/%3E%3C/svg%3E">
                   </div>
                   <div class="sponsor-words">
+                    <p class="sponsor-line" data-i18n="web.about.sponsor_sub">VidSlim 是永久免费的，任何人都可以一直免费使用。</p>
                     <p class="sponsor-line" data-i18n="web.about.sponsor_p1">如果你喜欢 VidSlim 并愿意打赏作者，扫码即可进行赞助，作者会非常感谢你。</p>
-                    <!-- 删除线是刻意的玩笑：那句话用 line-through 划掉，不删字。
-                         颜文字单独放在 span 外面，不跟着被划 —— 划掉颜文字看着像出错。
+                    <!-- 删除线是刻意的玩笑：那句话和颜文字一起划掉，不删字。
                          文案里不写 Markdown 标记：界面走 textContent，~~ 会原样显示。 -->
-                    <p class="sponsor-line"><span class="sponsor-joke" data-i18n="web.about.sponsor_p2">你的每一份支持都会用来给二游抽卡或给皮套人打米</span><span class="sponsor-emoji">__( : з 」∠)__</span></p>
+                    <p class="sponsor-line"><span class="sponsor-joke" data-i18n="web.about.sponsor_p2">你的每一份支持都会用来给二游抽卡或给皮套人打米</span><span class="sponsor-joke sponsor-emoji">__( : з 」∠)__</span></p>
                     <div class="sponsor-free">
-                      <svg class="i i-xs"><use href="#i-info"/></svg>
+                      <span class="sponsor-free-ico" aria-hidden="true">ⓘ</span>
                       <span data-i18n="web.about.sponsor_free">赞助完全自愿，不影响任何功能。</span>
                     </div>
                   </div>
