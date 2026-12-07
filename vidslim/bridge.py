@@ -1736,6 +1736,9 @@ class Bridge:
             "autostart": self._autostart_enabled(),
             "autostart_path": self._autostart_path(),
             "resume_on_start": bool(run.resume_on_start),
+            "theme": run.theme,
+            "custom_bg": run.custom_bg,
+            "custom_accent": run.custom_accent,
             "data_counts": counts,
         }
 
@@ -1851,6 +1854,19 @@ class Bridge:
                 store.save()
                 self._mark_dirty()
                 return {"ok": True, "restart": False}
+            elif key in ("theme", "custom_bg", "custom_accent"):
+                # 配色：纯界面偏好，不碰编码参数，直接存盘。
+                # 值由 runtime.sanitize 校验（theme 必须在枚举里，
+                # 颜色必须是 #rrggbb），这里不做二次判断。
+                setattr(run, key, value if isinstance(value, str) else "")
+                store = self.engine.runtime
+                store.replace(run)
+                setattr(run, key, getattr(store.cfg, key))
+                store.save()
+                self._mark_dirty()
+                # 回传规整后的值，前端据此更新取色器
+                return {"ok": True, "restart": False,
+                        "value": getattr(run, key)}
             else:
                 return {"ok": False, "restart": False}
 

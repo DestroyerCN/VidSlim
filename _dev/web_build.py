@@ -24,6 +24,9 @@ def read(name: str) -> str:
 
 def main() -> int:
     style = read("style.css")
+    # 配色要**最先**跑：首帧就得知道用深色还是浅色，
+    # 晚了会先闪一下默认色再变（尤其浅色模式下很明显）。
+    theme = read("theme.js")
     # 通知层单独一个文件：它不依赖别的模块，先加载，
     # 后面的 app.js / bridge.js 才能直接用 notify()
     notify = read("notify.js")
@@ -37,6 +40,8 @@ def main() -> int:
     ovl = read("overlayscroll.js")
     # 接入层要在 app.js 之后：它依赖 app.js 里的 renderTable 等函数
     glue = read("bridge.js")
+    # 外观设置：三段模式 + 两个取色器。要在 bridge.js 之后（用 VSACT）
+    appearance = read("appearance.js")
     body = read("body.html")
 
     html = f"""<!DOCTYPE html>
@@ -45,6 +50,9 @@ def main() -> int:
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>VidSlim</title>
+<script>
+{theme}
+</script>
 <style>
 {style}
 </style>
@@ -68,6 +76,13 @@ def main() -> int:
 </script>
 <script>
 {glue}
+</script>
+<script>
+/* 首帧先按缓存上一份配色，避免闪；后端设置回来会覆盖成权威值 */
+if (window.VSTheme) window.VSTheme.bootstrapFromCache();
+</script>
+<script>
+{appearance}
 </script>
 </body>
 </html>

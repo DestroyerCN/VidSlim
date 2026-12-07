@@ -39,6 +39,8 @@ RUNTIME_FILE_NAME = "runtime.json"
 
 ENCODERS = ("auto", "av1", "hevc")
 PRIORITIES = ("normal", "below_normal")
+# 配色方案：深色（默认）/ 浅色 / 跟随系统
+THEMES = ("dark", "light", "system")
 # 界面语言：跟其余设置同一份文件，因为它同属"应用配置"
 LANGUAGES = i18n.LANGUAGES
 
@@ -89,6 +91,12 @@ class RuntimeConfig:
     autostart: bool = False
     # 启动后自动继续未完成的任务：启动时若队列里有待执行项就自动开始。
     resume_on_start: bool = False
+    # 配色方案：dark（默认，现在的深色）/ light / system（跟着系统走）
+    theme: str = "dark"
+    # 自定义配色：空字符串表示"跟随明暗模式"，填了就覆盖。
+    # 只开放两个源色 —— 其余灰阶、提亮层都由它们算出来（见 style.css 开头）。
+    custom_bg: str = ""
+    custom_accent: str = ""
     updated: str = ""
 
     # ---- 派生 ----
@@ -201,7 +209,47 @@ def sanitize(cfg: RuntimeConfig) -> Tuple[RuntimeConfig, List[str]]:
             note(field_name, old, fixed)
             setattr(cfg, field_name, fixed)
 
+    # 配色方案
+    if cfg.theme not in THEMES:
+        note("配色", cfg.theme, "dark")
+        cfg.theme = "dark"
+
+    # 自定义色：只接受 #rrggbb，写错就退回"跟随明暗模式"
+    for field_name, label in (("custom_bg", "自定义背景色"),
+                              ("custom_accent", "自定义强调色")):
+        raw = getattr(cfg, field_name, "")
+        old = raw if isinstance(raw, str) else ""
+        fixed = _clean_hex_color(raw)
+        if fixed != old:
+            note(label, old or "空", fixed or "跟随明暗")
+        # 无论合不合法都写回字符串：手改 JSON 写了 null 也要变成 ""
+        setattr(cfg, field_name, fixed)
+
     return cfg, notes
+
+
+_HEX_RE = None
+
+
+def _clean_hex_color(value: Any) -> str:
+    """
+    把用户给的颜色规整成 #rrggbb；不合法返回空串（= 跟随明暗模式）。
+
+    只认 #rrggbb 和 #rgb 两种写法，其他一律拒绝 —— 这个值会直接写进
+    CSS 变量，不能让它带进别的东西。
+    """
+    global _HEX_RE
+    if not isinstance(value, str):
+        return ""
+    if _HEX_RE is None:
+        import re
+        _HEX_RE = re.compile(r"^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$")
+    v = value.strip()
+    if not _HEX_RE.match(v):
+        return ""
+    if len(v) == 4:
+        v = "#" + "".join(ch * 2 for ch in v[1:])
+    return v.lower()
 
 
 # --------------------------------------------------------------------------

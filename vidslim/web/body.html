@@ -681,21 +681,28 @@
             <section class="set-sec" id="sec-appearance">
               <div class="sec-title"><svg class="i"><use href="#i-appearance"/></svg><span data-i18n="web.settings.appearance">外观</span></div>
               <div class="group-card">
-                <h3 data-i18n="web.settings.theme">全局主题</h3>
-                <div class="form-row"><div class="label" data-i18n="web.settings.theme.mode">主题模式</div>
-                  <div class="seg disabled-row"><button data-i18n="web.settings.theme.light">浅色</button><button class="active" data-i18n="web.settings.theme.dark">深色</button><button data-i18n="web.settings.theme.system">跟随系统</button></div>
-                  <div class="hint" data-i18n="web.settings.theme.dark_only">当前仅支持深色</div></div>
-                <div class="form-row"><div class="label" data-i18n="web.settings.accent">强调色</div>
-                  <div class="swatches">
-                    <div class="swatch active" style="background:#2f7cf6" onclick="pickSwatch(this)"></div>
-                    <div class="swatch" style="background:#22c1e8" onclick="pickSwatch(this)"></div>
-                    <div class="swatch" style="background:#34c77b" onclick="pickSwatch(this)"></div>
-                    <div class="swatch" style="background:#f5a623" onclick="pickSwatch(this)"></div>
-                    <div class="swatch" style="background:#ef5b5b" onclick="pickSwatch(this)"></div>
+                <h3 data-i18n="web.settings.theme">主题</h3>
+                <div class="form-row"><div class="label" data-i18n="web.settings.theme.mode">显示模式</div>
+                  <div class="seg" id="seg-theme">
+                    <button data-theme-choice="light" data-i18n="web.settings.theme.light">浅色</button>
+                    <button data-theme-choice="dark" data-i18n="web.settings.theme.dark">深色</button>
+                    <button data-theme-choice="system" data-i18n="web.settings.theme.system">跟随系统</button>
                   </div></div>
-                <div class="form-row"><div class="label" data-i18n="web.settings.bg">窗口背景</div>
-                  <div class="seg disabled-row"><button class="active" data-i18n="web.settings.def">默认</button><button data-i18n="web.settings.bg.outline">浅色描边</button><button data-i18n="web.settings.bg.blur">模糊窗口</button></div>
-                  <div class="hint" data-i18n="web.settings.bg.default_only">当前仅支持默认</div></div>
+
+                <h3 data-i18n="web.settings.custom">自定义配色</h3>
+                <div class="notice" data-i18n="web.settings.custom.note">留空则跟随上方显示模式。只有背景色和强调色可改，其余颜色会自动跟着调整。</div>
+                <div class="form-row"><div class="label" data-i18n="web.settings.custom.bg">背景色</div>
+                  <div class="color-field">
+                    <input type="color" id="pick-bg" value="#141518">
+                    <input type="text" id="text-bg" class="color-text" maxlength="7" placeholder="跟随显示模式" spellcheck="false">
+                    <button class="btn btn-xs" id="reset-bg" data-i18n="web.settings.custom.reset">恢复</button>
+                  </div></div>
+                <div class="form-row"><div class="label" data-i18n="web.settings.custom.accent">强调色</div>
+                  <div class="color-field">
+                    <input type="color" id="pick-accent" value="#2f7cf6">
+                    <input type="text" id="text-accent" class="color-text" maxlength="7" placeholder="跟随显示模式" spellcheck="false">
+                    <button class="btn btn-xs" id="reset-accent" data-i18n="web.settings.custom.reset">恢复</button>
+                  </div></div>
               </div>
             </section>
 

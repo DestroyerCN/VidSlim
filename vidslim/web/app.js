@@ -674,6 +674,11 @@ function applySettingsToUi(cfg){
     resumeEl.checked = !!cfg.resume_on_start;
   }
 
+  // 外观：主题模式 + 两个自定义色
+  if(window.VSAppearance && window.VSAppearance.apply){
+    window.VSAppearance.apply(cfg);
+  }
+
   // 数据清理的条数
   const counts = cfg.data_counts || {};
   const rows = document.querySelectorAll('#sec-clean .check-row');

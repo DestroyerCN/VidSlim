@@ -1,0 +1,165 @@
+# -*- coding: utf-8 -*-
+"""
+配色回归测试。
+
+  1. 深色模式：仍是改造前的观感（源色没被动过）
+  2. 浅色模式：底色 / 文字 / 灰阶都翻过来，且没有深色残留
+  3. 自定义色：只改两个源色，灰阶跟着变
+  4. 跟随系统：读系统偏好
+  5. 后端：色值校验、主题枚举校验
+
+用法：python _dev/test_theme.py
+"""
+import os
+import re
+import html
+import json
+import subprocess
+import sys
+import tempfile
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+
+SRC = os.path.join(ROOT, "vidslim", "web", "index.html")
+EDGE = r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
+
+PASS = 0
+FAIL = 0
+
+
+def check(name, cond, detail=""):
+    global PASS, FAIL
+    if cond:
+        PASS += 1
+        print("  [OK]   " + name)
+    else:
+        FAIL += 1
+        print("  [FAIL] " + name + "  " + str(detail))
+
+
+def run_probe(theme, bg="", accent="", system_light=False):
+    """在无头浏览器里按指定配置跑一遍，返回各变量的解析值。"""
+    s = open(SRC, encoding="utf-8").read()
+    preset = ("<script>try{"
+              "localStorage.setItem('vidslim.theme','%s');"
+              "localStorage.setItem('vidslim.customBg','%s');"
+              "localStorage.setItem('vidslim.customAccent','%s');"
+              "}catch(e){}</script>") % (theme, bg, accent)
+    page = s.replace("<head>", "<head>" + preset, 1)
+
+    probe = """
+<script>
+window.addEventListener('load', function () {
+  setTimeout(function () {
+    if (window.VSTheme) window.VSTheme.apply({theme:'%s', custom_bg:'%s',
+                                              custom_accent:'%s'});
+    setTimeout(function () {
+      var box = document.createElement('div');
+      box.style.position = 'absolute'; box.style.left = '-9999px';
+      document.body.appendChild(box);
+      var keys = ['--bg-base','--surface','--bg','--window','--panel','--card',
+                  '--border','--accent-source','--accent','--text','--ok'];
+      var out = {mode: document.documentElement.dataset.theme};
+      keys.forEach(function (k) {
+        box.style.backgroundColor = 'var(' + k + ')';
+        out[k] = getComputedStyle(box).backgroundColor;
+      });
+      var pre = document.createElement('pre');
+      pre.id = 'P'; pre.textContent = JSON.stringify(out);
+      document.body.appendChild(pre);
+    }, 400);
+  }, 400);
+});
+</script>""" % (theme, bg, accent)
+    page = page.replace("</body>", probe + "</body>")
+
+    p = os.path.join(tempfile.gettempdir(), "th_probe.html")
+    open(p, "w", encoding="utf-8").write(page)
+    args = [EDGE, "--headless=new", "--disable-gpu", "--no-sandbox",
+            "--disable-extensions", "--window-size=1080,820",
+            "--virtual-time-budget=8000",
+            "--user-data-dir=" + os.path.join(tempfile.gettempdir(), "vedge_tp"),
+            "--dump-dom", "file:///" + p.replace("\\", "/")]
+    if system_light:
+        args.insert(1, "--force-prefers-color-scheme=light")
+    r = subprocess.run(args, capture_output=True, text=True,
+                       encoding="utf-8", errors="replace", timeout=150)
+    m = re.search(r'<pre id="P">(.*?)</pre>', r.stdout or "", re.S)
+    return json.loads(html.unescape(m.group(1))) if m else {}
+
+
+def rgb_of(value):
+    """从 rgb(...) / color(srgb ...) 里取三个 0-255 分量。"""
+    m = re.match(r"rgba?\((\d+),\s*(\d+),\s*(\d+)", value)
+    if m:
+        return tuple(int(x) for x in m.groups())
+    m = re.match(r"color\(srgb ([\d.]+) ([\d.]+) ([\d.]+)\)", value)
+    if m:
+        return tuple(round(float(x) * 255) for x in m.groups())
+    return None
+
+
+def lum(c):
+    """粗略亮度，0-255。"""
+    return sum(c) / 3 if c else None
+
+
+def main():
+    print("[1] 深色模式（默认，应与改造前一致）")
+    d = run_probe("dark")
+    check("mode 是 dark", d.get("mode") == "dark", d.get("mode"))
+    check("底色接近 #141518", rgb_of(d.get("--bg-base", "")) == (20, 21, 24),
+          d.get("--bg-base"))
+    check("文字是浅色", lum(rgb_of(d.get("--text", ""))) > 180,
+          d.get("--text"))
+    check("卡片比底色亮", lum(rgb_of(d.get("--card", ""))) >
+          lum(rgb_of(d.get("--bg-base", ""))), "灰阶方向反了")
+
+    print("\n[2] 浅色模式")
+    li = run_probe("light")
+    check("mode 是 light", li.get("mode") == "light", li.get("mode"))
+    check("底色是浅色", lum(rgb_of(li.get("--bg-base", ""))) > 220,
+          li.get("--bg-base"))
+    check("文字是深色", lum(rgb_of(li.get("--text", ""))) < 80,
+          li.get("--text"))
+    check("卡片比底色暗（方向翻转）",
+          lum(rgb_of(li.get("--card", ""))) <
+          lum(rgb_of(li.get("--bg-base", ""))), "浅色下灰阶还是往亮走")
+
+    print("\n[3] 自定义色只动源色")
+    cu = run_probe("dark", bg="#1a2332", accent="#e0685a")
+    bg = rgb_of(cu.get("--bg-base", ""))
+    check("底色变成自定义值", bg == (26, 35, 50), bg)
+    card = rgb_of(cu.get("--card", ""))
+    check("卡片由新底色派生（比底色亮）", card and card[0] > 26,
+          card)
+    acc = rgb_of(cu.get("--accent-source", ""))
+    check("强调色变成自定义值", acc == (224, 104, 90), acc)
+
+    print("\n[4] 跟随系统")
+    sy = run_probe("system")
+    check("system 能解析成具体模式",
+          sy.get("mode") in ("dark", "light"), sy.get("mode"))
+
+    print("\n[5] 后端校验")
+    from vidslim import runtime
+    c = runtime.RuntimeConfig()
+    check("theme 默认 dark", c.theme == "dark", c.theme)
+    check("custom_bg 默认空", c.custom_bg == "", c.custom_bg)
+    for bad in ("red", "#12", "#12345", "javascript:alert(1)", None, 123):
+        cc, _ = runtime.sanitize(runtime.RuntimeConfig(custom_bg=bad))
+        check("非法色值 %r 被清空" % (bad,), cc.custom_bg == "", cc.custom_bg)
+    cc, _ = runtime.sanitize(runtime.RuntimeConfig(custom_bg="#ABC"))
+    check("#ABC 展开成 #aabbcc", cc.custom_bg == "#aabbcc", cc.custom_bg)
+    cc, _ = runtime.sanitize(runtime.RuntimeConfig(theme="rainbow"))
+    check("非法 theme 回退 dark", cc.theme == "dark", cc.theme)
+
+    print("\n" + "=" * 56)
+    print("结果：通过 %d　失败 %d" % (PASS, FAIL))
+    print("=" * 56)
+    return 0 if FAIL == 0 else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
