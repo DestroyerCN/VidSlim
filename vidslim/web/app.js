@@ -67,6 +67,9 @@ function switchView(id){
   // 进规则页时重取一次：占用状态是随时变的（路径可能刚跑完解锁），
   // 不重取的话界面上还挂着过期的锁
   if(id==='rules' && typeof refreshRulesNow === 'function') refreshRulesNow();
+  // 进设置页时重取一次：自启动的真实状态在程序外面（启动文件夹里的快捷方式），
+  // 用户可能刚在资源管理器里删掉它。只靠推送不会变，重取一次才准。
+  if(id==='settings' && typeof refreshSettings === 'function') refreshSettings();
   activateView(id);
 }
 
