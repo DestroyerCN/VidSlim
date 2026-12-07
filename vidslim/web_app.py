@@ -258,20 +258,50 @@ class WebApp:
 
     @staticmethod
     def _make_tray_image(size: int = 64):
-        """用代码画托盘图标，不依赖外部文件。"""
+        """
+        托盘图标：直接用与侧边栏 Logo、exe 图标同一份 ico（vidslim/app.ico）。
+
+        ico 自带 16~256 全档，pystray 要多大就给多大，不用自己画 ——
+        手绘版和原图总有偏差（斜边、内槽、弧线都要一条条对），没必要。
+        ico 缺失时退回最小可用图形，保证托盘不至于没有图标。
+        """
         try:
-            from PIL import Image, ImageDraw
+            from PIL import Image
+        except ImportError:
+            return None
+
+        # 打包后 ico 在 _MEIPASS/vidslim/ 下；源码运行时就在包目录里
+        base = getattr(sys, "_MEIPASS", None)
+        path = (os.path.join(base, "vidslim", "app.ico") if base
+                else os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                  "app.ico"))
+        if os.path.exists(path):
+            try:
+                im = Image.open(path)
+                im.size = (size, size)      # ico 里挑最接近的一档
+                im.load()
+                return im.convert("RGBA")
+            except Exception:
+                logger.warn("托盘图标读取失败，改用简画笔\n"
+                            + traceback.format_exc(limit=2))
+
+        # 退路：蓝底圆角 + 白 V，只有形状没有细节
+        try:
+            from PIL import ImageDraw
         except ImportError:
             return None
         img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
         d = ImageDraw.Draw(img)
-        d.rounded_rectangle([1, 1, size - 2, size - 2], radius=13,
-                            fill="#0e639c")
-        # 向下的箭头 + 底线：表示"压缩"
-        cx = size // 2
-        d.rectangle([cx - 5, 13, cx + 5, 30], fill="#ffffff")
-        d.polygon([(cx - 14, 28), (cx + 14, 28), (cx, 46)], fill="#ffffff")
-        d.rectangle([13, 50, size - 13, 55], fill="#ffffff")
+        d.rounded_rectangle([1, 1, size - 2, size - 2],
+                            radius=max(2, int(size * 0.22)), fill="#0e7ff0")
+        m = size * 0.04
+        w = size * 0.30
+        d.polygon([(m + size * 0.10, m + size * 0.10),
+                   (size - m - size * 0.10, m + size * 0.10),
+                   (size / 2, size * 0.56)], fill="#ffffff")
+        d.polygon([(m + size * 0.10 + w, m + size * 0.10),
+                   (size - m - size * 0.10 - w, m + size * 0.10),
+                   (size / 2, size * 0.44)], fill=(0, 0, 0, 0))
         return img
 
     def setup_tray(self) -> None:

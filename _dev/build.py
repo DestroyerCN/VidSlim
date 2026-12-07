@@ -212,6 +212,14 @@ def _web_assets() -> list:
     else:
         datas.append((str(web_index), "vidslim/web"))
 
+    # 托盘图标与侧边栏 Logo、exe 图标共用同一份 ico（vidslim/app.ico）。
+    # 托盘是运行时读的，必须随包带进去；ico 自带 16~256 全档，要几号给几号。
+    tray_ico = ROOT / "vidslim" / "app.ico"
+    if tray_ico.exists():
+        datas.append((str(tray_ico), "vidslim"))
+    else:
+        print("警告：vidslim/app.ico 不存在，托盘图标会退回代码绘制版")
+
     try:
         import webview  # noqa: F401
         lib = Path(os.path.dirname(sys.modules["webview"].__file__)) / "lib"
