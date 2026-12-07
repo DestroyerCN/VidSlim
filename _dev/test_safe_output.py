@@ -32,6 +32,11 @@ WORK = tempfile.mkdtemp(prefix="vslim_safe_")
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FFMPEG = os.path.join(ROOT, "bin", "ffmpeg.exe")
 
+# 失败详情改到临时目录：本测试**故意**放坏源，不重定向的话
+# 会往用户真实的 logs\failures 里写假失败。
+from vidslim import logger as _log  # noqa: E402
+_log.FAILURE_DIR = os.path.join(WORK, "failures")
+
 
 def check(label: str, ok: bool, detail: str = "") -> None:
     global PASS, FAIL

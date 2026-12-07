@@ -57,6 +57,10 @@ def mk_info(path, size=1_000_000, duration=600.0):
 
 def main():
     tmp = tempfile.mkdtemp(prefix="vidslim_fail_")
+    # 失败详情改到临时目录：本测试**故意**造坏源，不重定向的话
+    # 会往用户真实的 logs\failures 里写一堆假失败（踩过，攒了 90 条）。
+    from vidslim import logger
+    logger.FAILURE_DIR = os.path.join(tmp, "failures")
     try:
         run_all(tmp)
     finally:
