@@ -514,9 +514,18 @@ function bindStaticSelects(){
    原来靠"显示文字"反查，切语言后文字变了就全查不到（踩过）。
    现在从 key 名推导，与语言无关。 */
 function kindOfEl(el) {
-  const key = el.dataset.i18nKey
-    || (el.closest('[data-i18n]') || {}).dataset?.i18n
-    || '';
+  // 类型名可能在 el 自己身上，也可能在它的内层 span 上
+  // （加了 ⓘ 之后，data-i18n 挂到名字那个 span 里了）。
+  // 两种都要找到，否则 kind 为空 → 条数不填。
+  let key = el.dataset.i18nKey || el.dataset.i18n || '';
+  if(!key){
+    const inner = el.querySelector && el.querySelector('[data-i18n]');
+    if(inner) key = inner.dataset.i18n || '';
+  }
+  if(!key){
+    const owner = el.closest && el.closest('[data-i18n]');
+    if(owner) key = owner.dataset.i18n || '';
+  }
   const m = /^settings\.data\.kind\.(\w+)$/.exec(key);
   return m ? m[1] : '';
 }
