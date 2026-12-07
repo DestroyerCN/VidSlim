@@ -1603,6 +1603,10 @@ tr.sub-row.collapsed{display:none}
 .sponsor-qr img{width:100%;height:100%;display:block;object-fit:contain;border-radius:6px}
 .sponsor-words{display:flex;flex-direction:column;gap:8px}
 .sponsor-line{font-size:13px;line-height:1.7;color:var(--text-2)}
+/* 打赏说明里那句玩笑：故意划掉，颜色压暗，一眼看出是调侃不是正文。
+   颜文字在 .sponsor-emoji 里，不跟着划。 */
+.sponsor-joke{text-decoration:line-through;color:var(--text-3)}
+.sponsor-emoji{color:var(--text-3);margin-left:6px;white-space:nowrap}
 .sponsor-free{
   display:flex;align-items:flex-start;gap:7px;margin-top:4px;
   font-size:12px;line-height:1.6;color:var(--text-3);
