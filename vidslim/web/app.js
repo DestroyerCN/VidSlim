@@ -751,6 +751,13 @@ function doClean(){
   });
 }
 
+/* 打开日志文件夹：与「关于」页那个按钮走同一个后端方法。
+   五类数据都在这个目录下（缓存与进度也在），所以打开一次能看全。 */
+function openLogsFolder(){
+  if(typeof VSACT === 'undefined' || typeof window.pywebview === 'undefined') return;
+  VSACT.openLogs();
+}
+
 /* 重新拉一份设置（清理后计数会变） */
 function refreshSettings(){
   if(typeof VSACT === 'undefined' || typeof window.pywebview === 'undefined') return;

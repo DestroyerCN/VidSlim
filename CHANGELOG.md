@@ -11,6 +11,43 @@ Each entry records what changed, why, and what it affects.
 
 ---
 
+## 2026-12-07 数据清理页加 ⓘ 与「打开日志文件夹」，缓存/进度移进 logs（22:25）
+
+### 1. 五类类型各加 ⓘ
+
+复用压缩规则页现成的 `.info-dot` + `data-tip` 组件（气泡由 `bridge.js`
+在悬停时动态创建，挂 body 下、不参与布局）。新增 5 个 tooltip 文案
+`tip.data_runtime / crash / failure / cache / state`，四语言齐。
+
+**第一版走错了**：自己做了个 `.kind-info` 用原生 `title` 属性，
+用户指出「压缩规则里不是有现成的 ⓘ 吗」—— 换成现成组件后既有气泡又统一风格。
+
+### 2. 「打开日志文件夹」按钮
+
+放在「清理所选数据」左边，复用已有的 `VSACT.openLogs`（后端 `open_logs`
+打开 `LOG_DIR`）。前端加 `openLogsFolder()`。
+
+### 3. 缓存与进度移进 logs\
+
+原来 `cache.json` / `state.json` 在程序根目录，其余三类在 `logs\` 下，
+「打开日志文件夹」看不到它们。现统一到 `logs\`：
+
+```python
+DATA_DIR   = os.path.join(APP_DIR, "logs")
+CACHE_FILE = os.path.join(DATA_DIR, "cache.json")
+STATE_FILE = os.path.join(DATA_DIR, "state.json")
+```
+
+`_migrate_legacy_data()` 在 import 时做一次性迁移：老位置有、新位置没有才搬，
+搬失败不影响启动（当没有缓存处理，不丢用户数据）。实测迁移成功，
+五类计数 2/30/90/1/1 与迁移前一致。
+
+### 影响范围
+
+设置页数据清理区；`config.py` 的两个数据文件路径。
+
+---
+
 ## 2026-12-07 软件介绍改为单段（22:08）
 
 上一版把 `desc` 换成新文案、`desc2` 改成讲输出目录。用户澄清意图是

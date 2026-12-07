@@ -28,8 +28,41 @@ def _app_dir() -> str:
 
 APP_DIR = _app_dir()
 BIN_DIR = os.path.join(APP_DIR, "bin")
-CACHE_FILE = os.path.join(APP_DIR, "cache.json")
-STATE_FILE = os.path.join(APP_DIR, "state.json")
+
+# 缓存与进度放进 logs\，与其余四类数据同父目录 ——
+# 「数据清理」页的「打开日志文件夹」一次就能看到全部五类。
+# 早期版本放在程序根目录，_migrate_legacy_data() 会把旧文件挪过来。
+DATA_DIR = os.path.join(APP_DIR, "logs")
+CACHE_FILE = os.path.join(DATA_DIR, "cache.json")
+STATE_FILE = os.path.join(DATA_DIR, "state.json")
+
+# 旧位置（仅用于迁移，不要在新代码里引用）
+_LEGACY_DATA_FILES = (
+    (os.path.join(APP_DIR, "cache.json"), CACHE_FILE),
+    (os.path.join(APP_DIR, "state.json"), STATE_FILE),
+)
+
+
+def _migrate_legacy_data() -> None:
+    """
+    把根目录下的 cache.json / state.json 挪到 logs\\。
+
+    只在**新位置还没有文件**时才搬，且搬失败不影响启动 ——
+    最坏情况是当作没有缓存、重新扫描一遍，不会丢用户数据。
+    """
+    import shutil
+    for old, new in _LEGACY_DATA_FILES:
+        if not os.path.isfile(old) or os.path.isfile(new):
+            continue
+        try:
+            os.makedirs(os.path.dirname(new), exist_ok=True)
+            shutil.move(old, new)
+        except OSError:
+            # 搬不动就留着旧的，Reader 会当"没有缓存"处理
+            pass
+
+
+_migrate_legacy_data()
 
 
 def _resolve_binary(name: str) -> str:

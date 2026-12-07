@@ -705,16 +705,20 @@
               <div class="sec-title"><svg class="i"><use href="#i-clean"/></svg><span data-i18n="settings.tab.data">数据清理</span></div>
               <div class="notice" data-i18n="web.settings.clean.note">勾选要清理的数据类型。清理不可撤销；未勾选的项目不受影响，处理中无法清理。</div>
               <div class="group-card" style="padding:6px 18px">
-                <label class="check-row"><input type="checkbox" class="cb" onchange="cleanCount()"><span class="meta" data-i18n="settings.data.kind.runtime">运行日志</span><span class="count"></span></label>
-                <label class="check-row"><input type="checkbox" class="cb" onchange="cleanCount()"><span class="meta" data-i18n="settings.data.kind.crash">崩溃归档</span><span class="count"></span></label>
-                <label class="check-row"><input type="checkbox" class="cb" onchange="cleanCount()"><span class="meta" data-i18n="settings.data.kind.failure">失败详情</span><span class="count"></span></label>
-                <label class="check-row"><input type="checkbox" class="cb" onchange="cleanCount()"><span class="meta" data-i18n="settings.data.kind.cache">扫描与采样缓存</span><span class="count"></span></label>
-                <label class="check-row"><input type="checkbox" class="cb" onchange="cleanCount()"><span class="meta" data-i18n="settings.data.kind.state">处理进度</span><span class="count"></span></label>
+                <label class="check-row"><input type="checkbox" class="cb" onchange="cleanCount()"><span class="meta"><span data-i18n="settings.data.kind.runtime">运行日志</span><span class="info-dot" data-tip="tip.data_runtime"><svg class="i i-xs"><use href="#i-info"/></svg></span></span><span class="count"></span></label>
+                <label class="check-row"><input type="checkbox" class="cb" onchange="cleanCount()"><span class="meta"><span data-i18n="settings.data.kind.crash">崩溃归档</span><span class="info-dot" data-tip="tip.data_crash"><svg class="i i-xs"><use href="#i-info"/></svg></span></span><span class="count"></span></label>
+                <label class="check-row"><input type="checkbox" class="cb" onchange="cleanCount()"><span class="meta"><span data-i18n="settings.data.kind.failure">失败详情</span><span class="info-dot" data-tip="tip.data_failure"><svg class="i i-xs"><use href="#i-info"/></svg></span></span><span class="count"></span></label>
+                <label class="check-row"><input type="checkbox" class="cb" onchange="cleanCount()"><span class="meta"><span data-i18n="settings.data.kind.cache">扫描与采样缓存</span><span class="info-dot" data-tip="tip.data_cache"><svg class="i i-xs"><use href="#i-info"/></svg></span></span><span class="count"></span></label>
+                <label class="check-row"><input type="checkbox" class="cb" onchange="cleanCount()"><span class="meta"><span data-i18n="settings.data.kind.state">处理进度</span><span class="info-dot" data-tip="tip.data_state"><svg class="i i-xs"><use href="#i-info"/></svg></span></span><span class="count"></span></label>
               </div>
               <!-- 清理按钮：之前漏掉了，本次补回 -->
               <div class="clean-foot">
                 <span class="empty-tip" id="clean-tip" style="padding:0" data-i18n="settings.data.none_selected">未选择任何类型</span>
                 <span class="spacer"></span>
+                <button class="btn" id="btn-open-logs" type="button" onclick="openLogsFolder()">
+                  <svg class="i i-xs"><use href="#i-folder"/></svg>
+                  <span data-i18n="settings.data.open_folder">打开日志文件夹</span>
+                </button>
                 <button class="btn danger-soft" id="btn-clean" disabled onclick="doClean()" data-i18n="web.settings.clean.go">清理所选数据</button>
               </div>
             </section>
