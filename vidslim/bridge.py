@@ -1211,6 +1211,52 @@ class Bridge:
             g["count"] = len(g.get("tasks", []))
         return data
 
+    def maybe_resume_on_start(self) -> Dict[str, Any]:
+        """
+        界面加载完后调用：开了「启动后自动继续」且队列有待执行任务就开跑。
+
+        三个条件都要满足才动：
+          1. 用户开了 resume_on_start
+          2. 队列里还有**勾选着的**待执行任务（未勾选的不算 —— 那是用户
+             故意留着的，替他开跑等于没经同意就开始压缩）
+          3. 现在不是已经在跑
+
+        故意不碰"暂停中"的状态：暂停是用户自己按的，重启后应该还停着。
+        engine.start() 内部会处理暂停位的释放，但这里先判一下更稳妥。
+        """
+        run = self.engine.run
+        if not getattr(run, "resume_on_start", False):
+            return {"started": False, "reason": "disabled"}
+        if self.engine.is_running:
+            return {"started": False, "reason": "already_running"}
+
+        try:
+            pending = self.engine.job_store.pending_tasks(checked_only=True)
+        except Exception:
+            logger.warn("resume_on_start: 读队列失败: "
+                        + traceback.format_exc(limit=2))
+            return {"started": False, "reason": "queue_error"}
+
+        if not pending:
+            return {"started": False, "reason": "nothing_pending"}
+
+        try:
+            # 暂停位留着：用户上次是暂停退出的，这次不该自作主张开跑
+            was_paused = self.engine.is_paused
+            ok = self.engine.start()
+            if ok and was_paused:
+                self.engine.pause()
+            self._mark_dirty()
+            logger.event("resume on start", pending=len(pending),
+                         started=bool(ok), paused=bool(was_paused))
+            return {"started": bool(ok),
+                    "reason": "paused" if was_paused else "ok",
+                    "pending": len(pending)}
+        except Exception:
+            logger.warn("resume_on_start 启动失败: "
+                        + traceback.format_exc(limit=2))
+            return {"started": False, "reason": "error"}
+
     def start(self) -> Dict[str, Any]:
         ok = self.engine.start()
         self._mark_dirty()
@@ -1685,8 +1731,31 @@ class Bridge:
             "priority": run.priority,
             "notify_max": run.notify_max,
             "shutdown_confirm_skip": bool(run.shutdown_confirm_skip),
+            # 自启动以**快捷方式实际存不存在**为准：用户自己在资源管理器里
+            # 删掉了，这里就返回 False，界面开关跟着变灰。不读 run.autostart。
+            "autostart": self._autostart_enabled(),
+            "autostart_path": self._autostart_path(),
+            "resume_on_start": bool(run.resume_on_start),
             "data_counts": counts,
         }
+
+    @staticmethod
+    def _autostart_enabled() -> bool:
+        try:
+            from . import autostart
+            return autostart.is_enabled()
+        except Exception:
+            logger.warn("autostart check failed: "
+                        + traceback.format_exc(limit=2))
+            return False
+
+    @staticmethod
+    def _autostart_path() -> str:
+        try:
+            from . import autostart
+            return autostart.shortcut_path()
+        except Exception:
+            return ""
 
     def _data_counts(self) -> Dict[str, int]:
         from . import datafiles
@@ -1755,6 +1824,30 @@ class Bridge:
                 store = self.engine.runtime
                 store.replace(run)
                 run.notify_max = store.cfg.notify_max
+                store.save()
+                self._mark_dirty()
+                return {"ok": True, "restart": False}
+            elif key == "autostart":
+                # 真正生效的是启动文件夹里的快捷方式，不是这个布尔值。
+                # 先动文件，成功了才记进配置 —— 否则界面显示"已开"但实际没开。
+                from . import autostart
+                want = bool(value)
+                ok, msg = autostart.set_enabled(want)
+                if not ok:
+                    return {"ok": False, "restart": False, "message": msg}
+                run.autostart = want
+                store = self.engine.runtime
+                store.replace(run)
+                run.autostart = store.cfg.autostart
+                store.save()
+                self._mark_dirty()
+                return {"ok": True, "restart": False}
+            elif key == "resume_on_start":
+                # 纯配置项：启动时才读，改完不用做别的
+                run.resume_on_start = bool(value)
+                store = self.engine.runtime
+                store.replace(run)
+                run.resume_on_start = store.cfg.resume_on_start
                 store.save()
                 self._mark_dirty()
                 return {"ok": True, "restart": False}

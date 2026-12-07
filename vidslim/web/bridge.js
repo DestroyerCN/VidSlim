@@ -1270,8 +1270,52 @@
     }
   }
 
+  /* 启动区的两个开关。
+     autostart：失败时（比如启动文件夹没权限）要把开关弹回去并说明原因，
+                不能假装开启成功 —— 实际状态以后端检查快捷方式为准。 */
+  function bindStartupSwitches() {
+    const autoEl = document.getElementById('opt-autostart');
+    if (autoEl && !autoEl.dataset.bound) {
+      autoEl.dataset.bound = '1';
+      autoEl.addEventListener('change', function () {
+        const want = autoEl.checked;
+        autoEl.disabled = true;
+        call('set_setting', 'autostart', want).then(function (r) {
+          autoEl.disabled = false;
+          if (r && r.ok) {
+            if (LAST_CFG) LAST_CFG.autostart = want;
+          } else {
+            autoEl.checked = !want;
+            toast((r && r.message) || t('web.setting.not_saved'));
+          }
+        }).catch(function () {
+          autoEl.disabled = false;
+          autoEl.checked = !want;
+          toast(t('web.setting.not_saved'));
+        });
+      });
+    }
+
+    const resumeEl = document.getElementById('opt-resume');
+    if (resumeEl && !resumeEl.dataset.bound) {
+      resumeEl.dataset.bound = '1';
+      resumeEl.addEventListener('change', function () {
+        const want = resumeEl.checked;
+        if (LAST_CFG) LAST_CFG.resume_on_start = want;
+        call('set_setting', 'resume_on_start', want).then(function (r) {
+          if (!r || !r.ok) {
+            resumeEl.checked = !want;
+            if (LAST_CFG) LAST_CFG.resume_on_start = !want;
+            toast(t('web.setting.not_saved'));
+          }
+        });
+      });
+    }
+  }
+
   function bindShutdown() {
     bindShutdownConfirmSwitch();
+    bindStartupSwitches();
     // 浮窗两个按钮：取消（只取消这次，不动开关）与立即关机
     const stay = document.getElementById('sd-cancel');
     if (stay && !stay.dataset.bound) {

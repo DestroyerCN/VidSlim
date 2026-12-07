@@ -244,7 +244,8 @@ class WebApp:
         for step in (self.enable_resize,
                      lambda: self.bridge.attach_window(self),
                      self.bridge.push_now,
-                     self.bridge.start_push):
+                     self.bridge.start_push,
+                     self.bridge.maybe_resume_on_start):
             try:
                 step()
             except Exception:

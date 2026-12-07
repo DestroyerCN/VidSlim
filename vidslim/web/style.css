@@ -406,8 +406,6 @@ tr.sub-row.collapsed{display:none}
 .set-sec{margin-bottom:22px;scroll-margin-top:8px}
 .set-sec>.sec-title{font-size:14px;font-weight:700;color:var(--text);margin-bottom:12px;
   display:flex;align-items:center;gap:8px;padding-bottom:8px;border-bottom:1px solid var(--border-soft)}
-.set-sec>.sec-title .badge-mini{font-size:10.5px;font-weight:500;color:var(--text-3);
-  border:1px solid var(--border);border-radius:9px;padding:1px 7px}
 /* 标题旁的补充说明：弱化但不缩到看不见 —— 它是一句承诺，不是脚注 */
 .set-sec>.sec-title .sec-title-note{
   margin-left:auto;font-size:11.5px;font-weight:400;

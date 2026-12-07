@@ -82,6 +82,13 @@ class RuntimeConfig:
     # 开关入口在「应用设置 → 界面 → 通知」，用户可以随时改回来，
     # 不能只存在 localStorage 里（那样勾一次就再也找不到了）。
     shutdown_confirm_skip: bool = False
+    # 开机自启动（启动文件夹里的快捷方式）。
+    # ⚠️ 这个值**不是权威来源** —— 实际状态以快捷方式文件在不在为准
+    #    （用户可能自己在资源管理器里删掉），界面读的是 autostart.is_enabled()。
+    #    存在这里只为随配置一起落盘、便于排查。
+    autostart: bool = False
+    # 启动后自动继续未完成的任务：启动时若队列里有待执行项就自动开始。
+    resume_on_start: bool = False
     updated: str = ""
 
     # ---- 派生 ----

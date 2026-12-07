@@ -566,26 +566,25 @@
 
             <!-- ② 启动 -->
             <section class="set-sec" id="sec-startup">
-              <div class="sec-title"><svg class="i"><use href="#i-startup"/></svg><span data-i18n="web.settings.startup">启动</span><span class="badge-mini" data-i18n="web.settings.startup.todo">待实现</span></div>
+              <div class="sec-title"><svg class="i"><use href="#i-startup"/></svg><span data-i18n="web.settings.startup">启动</span></div>
               <!-- 开关样式而不是勾选框：和「关机确认提示」统一，
                    也让"开/关"这种二元状态一眼能看出来 -->
               <div class="group-card switch-list">
                 <label class="switch-row">
-                  <span class="meta"><span data-i18n="web.settings.startup.autostart">开机自动启动 VidSlim</span><span class="sub-hint" data-i18n="web.settings.startup.tray">启动后最小化到托盘，不弹出窗口</span></span>
+                  <span class="meta"><span data-i18n="web.settings.startup.autostart">开机自动启动 VidSlim</span></span>
                   <span class="switch">
                     <input type="checkbox" id="opt-autostart">
                     <span class="switch-track"><span class="switch-knob"></span></span>
                   </span>
                 </label>
                 <label class="switch-row">
-                  <span class="meta"><span data-i18n="web.settings.startup.resume">启动后自动继续未完成的任务</span><span class="sub-hint" data-i18n="web.settings.startup.resume_note">若有因暂停或退出而未跑完的队列</span></span>
+                  <span class="meta"><span data-i18n="web.settings.startup.resume">启动后自动继续未完成的任务</span><span class="sub-hint" data-i18n="web.settings.startup.resume_note">开启后，如果队列中存在未完成的任务，会自动开始压缩</span></span>
                   <span class="switch">
                     <input type="checkbox" id="opt-resume">
                     <span class="switch-track"><span class="switch-knob"></span></span>
                   </span>
                 </label>
               </div>
-              <div class="empty-tip" data-i18n="web.settings.startup.todo_note">这两项尚未接入后端，勾选不会生效。</div>
             </section>
 
             <!-- ③ 性能（编码器 + 进程优先级） -->

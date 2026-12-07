@@ -662,6 +662,15 @@ function applySettingsToUi(cfg){
     window.syncShutdownConfirmSwitch();
   }
 
+  // 启动区的两个开关。autostart 的值来自后端检查快捷方式是否真的存在，
+  // 用户自己删掉快捷方式后这里会自动回到"关"。
+  const autoEl = document.getElementById('opt-autostart');
+  if(autoEl && cfg.autostart !== undefined) autoEl.checked = !!cfg.autostart;
+  const resumeEl = document.getElementById('opt-resume');
+  if(resumeEl && cfg.resume_on_start !== undefined){
+    resumeEl.checked = !!cfg.resume_on_start;
+  }
+
   // 数据清理的条数
   const counts = cfg.data_counts || {};
   const rows = document.querySelectorAll('#sec-clean .check-row');
