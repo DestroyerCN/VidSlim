@@ -1455,13 +1455,13 @@ tr.sub-row.collapsed{display:none}
   background:linear-gradient(135deg,rgba(47,124,246,.13),rgba(47,124,246,.03) 60%,transparent);
   border:1px solid var(--border-soft);
 }
+/* 关于页的软件图标：与侧边栏、exe、托盘同一张位图（96px 的 ico 导出）。
+   图片自带圆角蓝底，所以容器不再画渐变和阴影，只负责尺寸。 */
 .about-logo{
-  width:62px;height:62px;flex:none;border-radius:15px;
+  width:62px;height:62px;flex:none;
   display:flex;align-items:center;justify-content:center;
-  background:linear-gradient(150deg,var(--accent),#1b5fc4);
-  box-shadow:0 8px 22px rgba(47,124,246,.32), inset 0 1px 0 rgba(255,255,255,.22);
 }
-.about-mark{width:36px;height:36px;color:#fff}
+.about-ico{width:62px;height:62px;display:block;object-fit:contain}
 .about-hero-text{display:flex;flex-direction:column;gap:3px}
 .about-name{font-size:22px;font-weight:700;letter-spacing:.3px;line-height:1.15}
 .about-ver{font-size:12px;color:var(--accent);font-weight:600;font-variant-numeric:tabular-nums}
