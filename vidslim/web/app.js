@@ -76,6 +76,9 @@ function activateView(id){
   document.querySelectorAll('.view').forEach(v=>v.classList.remove('active'));
   document.getElementById('view-'+id).classList.add('active');
   closeAllSelect();
+  // 切页后各容器位置全变了，悬浮滚动条要按新位置重算；
+  // 隐藏掉的页面里 sync 会自动把浮条收起来。
+  if(window.OverlayScroll) window.OverlayScroll.bindAll();
 }
 
 /* ============================================================

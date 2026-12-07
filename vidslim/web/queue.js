@@ -74,7 +74,14 @@
     if (!state.drafts.length) {
       tbody.innerHTML = '';
       if (empty) empty.style.display = '';
-      if (wrap) wrap.style.display = 'none';
+      if (wrap) {
+        wrap.style.display = 'none';
+        // 列表没了，浮条也要跟着收掉
+        if (window.OverlayScroll) {
+          var o0 = window.OverlayScroll.of(wrap);
+          if (o0) o0.sync();
+        }
+      }
       return;
     }
     if (empty) empty.style.display = 'none';
@@ -262,6 +269,13 @@
         });
       }
     });
+
+    // 行数变了，悬浮滚动条的滑块长度要重算。
+    // 不调用的话删到只剩两条滑块还是长条，得滚一下才刷新（2026-12-07 踩过）。
+    if (wrap && window.OverlayScroll) {
+      var ovl = window.OverlayScroll.of(wrap);
+      if (ovl) ovl.sync();
+    }
   }
 
   /* 规则下拉的选项：事件委托到 document。

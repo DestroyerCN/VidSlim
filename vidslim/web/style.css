@@ -518,28 +518,25 @@ tr.sub-row.collapsed{display:none}
 ::-webkit-scrollbar{width:0;height:0;background:transparent}
 
 /* ---- 悬浮滚动条 ---- */
-/* 细条是滚动容器的**第一个子元素**，用 sticky 贴在视口上：
-   - 容器滚动时 sticky 子元素钉在原地（不跟着内容跑），
-   - 但 sticky 的定位包含块是容器本身，所以必须放在容器内部。
-   float 把宽度收到右侧、不占满整行；容器是纵向 flex/块时，
-   sticky 的 top:0 让它在纵向滚动时始终钉在顶部一段。 */
-.ovl-scrollbar{
-  position:sticky;
-  top:0;
-  float:right;
-  margin-top:4px;
-  margin-right:1px;
-  margin-bottom:-8px;   /* 抵消自身高度，不把内容往下顶 */
-  width:8px;
-  height:calc(100% - 8px);
-  z-index:20;
-  /* 不接收鼠标事件，避免挡住内容；只有 thumb 自己接收 */
+/* 浮条挂在 body 上，是**独立的一层**，完全不参与列表布局：
+   - 挂容器内部会占掉行内宽度（float/sticky → 某行右侧缺一块，2026-12-07 踩过），
+     或者被内容卷走（absolute → 方向反，2026-12-06 踩过）。
+   - 这里用 fixed 盖在视口上，坐标由 JS 按容器的 getBoundingClientRect 给。
+   轨道本身不吃鼠标事件，只有滑块接收。 */
+.ovl-host{
+  position:fixed;
+  top:0;left:0;width:0;height:0;
+  z-index:30;
   pointer-events:none;
-  border-radius:4px;
+}
+.ovl-scrollbar{
+  position:absolute;
+  top:0;right:5px;bottom:0;width:8px;
+  pointer-events:none;
 }
 .ovl-scrollbar-thumb{
   position:absolute;
-  left:0;width:8px;
+  top:0;left:0;width:8px;
   border-radius:4px;
   background:rgba(190,196,208,.30);
   pointer-events:auto;
@@ -555,7 +552,7 @@ tr.sub-row.collapsed{display:none}
   .rule-content, .settings-content{
     scrollbar-width:thin;
   }
-  .ovl-scrollbar{display:none}
+  .ovl-host{display:none}
 }
 
 /* ============ 编码格式选择 ============ */
