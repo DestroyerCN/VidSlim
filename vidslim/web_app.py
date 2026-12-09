@@ -531,15 +531,20 @@ class WebApp:
 
     def enable_resize(self) -> None:
         """
-        给无边框窗口补上「拖边缘缩放」的能力。
+        **已停用**：不再给窗口加 WS_THICKFRAME。
 
-        pywebview 的 frameless 会把 FormBorderStyle 设成 None，Windows 随之
-        去掉 WS_THICKFRAME —— 结果窗口既没有边框、又不能拖边调整大小，
-        只能靠最大化。这里手动把 WS_THICKFRAME 加回去：边框仍然不显示
-        （FormBorderStyle 还是 None），但边缘回复了拖拽热区。
+        原来加它是为了恢复系统的边缘缩放热区，代价是 Windows 按系统度量
+        留一圈非客户区（深灰色带），而且会让 WebView2 子窗口在拖拽时定位
+        出错 —— 表现为内容乱画、只渲染一角，反复出现且很难查。
 
-        必须在窗口句柄存在之后调用，所以放在 loaded 回调里。
+        现在缩放改由页面自绘热区实现（见 app.js 的 bindEdgeResize），
+        系统热区用不上，窗口保持干净的 FormBorderStyle.None 即可。
+        这个方法保留成空壳，是因为 on_loaded 的步骤列表里还引用着它。
         """
+        return None
+
+    def _enable_resize_legacy(self) -> None:
+        """旧实现，留档备查，不要调用。"""
         if not self.window:
             return
         try:

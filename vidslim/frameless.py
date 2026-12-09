@@ -129,23 +129,10 @@ def _make_proc():
     @SUBCLASSPROC
     def proc(hwnd, msg, wparam, lparam, _uid, _ref):
         try:
-            if msg == WM_NCCALCSIZE and wparam:
-                # 各向内收 BORDER_PX，系统仍把这圈当非客户区做命中测试
-                params = ctypes.cast(
-                    lparam, ctypes.POINTER(_NCCALCSIZEPARAMS)).contents
-                r = params.rgrc[0]
-                r.left += BORDER_PX
-                r.top += BORDER_PX
-                r.right -= BORDER_PX
-                r.bottom -= BORDER_PX
-                params.rgrc[0] = r
-                # **必须返回 0，不能返回 WVR_REDRAW(0x0300)**。
-                # WVR_REDRAW 会让系统「重绘整个窗口」，但 WebView2 是子窗口，
-                # 不跟着重排 —— 结果是最大化/还原后内容只画在原尺寸那小块里，
-                # 其余区域空白，而且从托盘重新打开也不恢复（踩过，严重）。
-                # 返回 0 的语义是「保留旧客户区、与左上角对齐」，子窗口正常缩放。
-                return 0
-
+            # **不处理 WM_NCCALCSIZE。** 窗口已经没有 WS_THICKFRAME，
+            # 非客户区本来就是 0，交给 WinForms 默认处理最安全 ——
+            # 一旦自己插手这个消，返回值的语义会影响 WebView2 子窗口的定位，
+            # 拖窗口大小时内容乱画、只渲染一角（踩过，反复出现，很难查）。
             if msg == WM_GETMINMAXINFO:
                 # 不夹的话最大化会按系统边框厚度算：实测 3440x1392 的工作区
                 # 出来 3456x1408 @(-8,-8)，四周各切 8px 并压住任务栏。
@@ -195,18 +182,25 @@ def attach(window) -> bool:
 
         comctl32, user32 = _libs()
 
-        # 先确保有 WS_THICKFRAME（frameless 会把它去掉，没有就不能拖边缩放）
+        # **不加 WS_THICKFRAME。**
+        #
+        # 它只为了恢复系统的边缘缩放热区，代价是 Windows 按系统度量留一圈
+        # 非客户区（深灰色带）。而缩放已经改成页面自绘（app.js 的
+        # bindEdgeResize），系统热区用不上了，留着纯属自找麻烦 ——
+        # 更糟的是它会让 WM_NCCALCSIZE 的返回值影响 WebView2 子窗口的定位，
+        # 拖窗口大小时内容乱画、只渲染一角（踩过，反复出现）。
+        #
+        # 不加它之后窗口就是干干净净的 FormBorderStyle.None：
+        # 非客户区 0、没有边框、子窗口正常跟随。只需要拦 WM_GETMINMAXINFO
+        # 把最大化夹到工作区（否则会按整屏算、压住任务栏）。
         style = user32.GetWindowLongW(hwnd, GWL_STYLE)
-        need = WS_THICKFRAME | WS_MAXIMIZEBOX
-        if (style & need) != need:
-            user32.SetWindowLongW(hwnd, GWL_STYLE, style | need)
+        if style & WS_THICKFRAME:
+            user32.SetWindowLongW(hwnd, GWL_STYLE, style & ~WS_THICKFRAME)
             user32.SetWindowPos(
                 hwnd, None, 0, 0, 0, 0,
                 SWP_FRAMECHANGED | SWP_NOSIZE | SWP_NOMOVE
                 | SWP_NOZORDER | SWP_NOACTIVATE)
 
-        # 顺序要求：先挂过程、再改样式。反过来的话，改样式触发的第一次
-        # WM_NCCALCSIZE 还发给旧过程，会先把 8px 边框画出来。
         if _subclass_proc is None:
             _subclass_proc = _make_proc()
 

@@ -123,6 +123,40 @@ if "n" in mode and y < mi.rcWork.top:
 
 ---
 
+### 根本修复：不再加 WS_THICKFRAME，也不碰 WM_NCCALCSIZE
+
+前面几版一直在「收边多少像素」「怎么节流」上打转，都没解决拖动时内容乱画
+（界面只渲染一角、其余空白）。真正的原因是方向错了：
+
+**缩放已经改成页面自绘（`bindEdgeResize`），系统热区根本用不上，
+那 `WS_THICKFRAME` 就完全不该加。**
+
+加了它有两个必然代价：
+
+1. 系统按 `SM_CXSIZEFRAME + SM_CXPADDEDBORDER` 留非客户区 → 深灰色带
+2. 为了消掉非客户区去接管 `WM_NCCALCSIZE` → 返回值和 `rgrc` 的语义
+   直接影响 WinForms 给 WebView2 子窗口的定位 → 拖窗口大小时内容乱画
+
+第 2 条只在**拖动中**暴露，静态检查、尺寸检查全都正常，所以反复漏掉。
+
+**现在**：
+
+- `attach()` 里主动**清掉** `WS_THICKFRAME`
+- 窗口过程**只拦 `WM_GETMINMAXINFO`**（把最大化夹到工作区），
+  `WM_NCCALCSIZE` 完全交给 WinForms 默认处理
+- `enable_resize()` 变空壳（保留是因为 `on_loaded` 还引用着）
+
+窗口回到干净的 `FormBorderStyle.None`：非客户区 0、无边框、子窗口正常跟随。
+
+实测高频拖顶边 60 帧（y 从 300 拖到 -400）：
+
+```
+y 夹在 0，下边缘保持不变，不越界
+窗口 1164x1021，四角全为页面背景色 (234,235,237)，渲染完整
+```
+
+---
+
 ### ⚠️ 修掉三个严重 bug
 
 **① `WVR_REDRAW` 导致内容错位**

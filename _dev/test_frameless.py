@@ -73,21 +73,22 @@ def main():
     check("web_app 挂在 before_show", "before_show" in app,
           "on_loaded 里挂 SetWindowSubclass 会因跨线程返回 False")
 
-    print("\n[5] 两个消息都处理了")
-    check("处理 WM_NCCALCSIZE", "WM_NCCALCSIZE" in src)
+    print("\n[5] 只拦 WM_GETMINMAXINFO，不碰 WM_NCCALCSIZE")
     check("处理 WM_GETMINMAXINFO",
           "WM_GETMINMAXINFO" in src,
           "不处理的话最大化会越界并压住任务栏")
+    # 一旦自己处理 WM_NCCALCSIZE，返回值和 rgrc 的语义就会影响
+    # WebView2 子窗口定位 —— 拖窗口大小时内容乱画、只渲染一角（踩过多次）
+    check("没有处理 WM_NCCALCSIZE",
+          not re.search(r"if msg == WM_NCCALCSIZE", src),
+          "窗口已经没有 WS_THICKFRAME，非客户区本就是 0，不该插手")
 
-    print("\n[6] 返回值必须是 0，不能是 WVR_REDRAW")
-    # WVR_REDRAW(0x0300) 会让系统重绘整个窗口，但 WebView2 是子窗口不跟着重排，
-    # 结果是最大化/还原后内容只画在原尺寸那一小块里、其余空白（踩过，严重）
-    nc_case = re.search(
-        r"WM_NCCALCSIZE and wparam:(.*?)return\s+(\S+)", src, re.S)
-    check("找到 WM_NCCALCSIZE 分支", nc_case is not None)
-    if nc_case:
-        ret = nc_case.group(2).strip()
-        check("返回 0", ret == "0", "实际返回 " + ret)
+    print("\n[6] 不再加 WS_THICKFRAME")
+    # 加它是为了系统缩放热区，代价是非客户区 + 子窗口定位异常。
+    # 缩放已改成页面自绘（app.js 的 bindEdgeResize），不需要了。
+    check("attach 里会清掉 WS_THICKFRAME",
+          "style & ~WS_THICKFRAME" in src,
+          "不应把 WS_THICKFRAME 加回去")
     check("代码里没有 return WVR_REDRAW",
           not re.search(r"return\s+WVR_REDRAW", src),
           "WVR_REDRAW 会导致 WebView2 内容错位")
