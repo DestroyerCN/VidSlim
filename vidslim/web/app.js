@@ -562,6 +562,12 @@ function bindTitlebarDrag(){
     // 标题栏上的按钮不参与拖动
     if(e.target.closest('.win-btns')) return;
     if(e.button !== 0) return;
+    // **落在边缘热区里就交给缩放，不要拖动窗口。**
+    // 标题栏从 y=0 开始，和顶边缩放热区重叠；两个 mousedown 都响应的话，
+    // 拖动每帧调 windowMove、缩放每帧调 windowResize，互相打架 ——
+    // 表现为拖顶边时又闪又乱画、窗口还会跟着跑（踩过，只有顶边会，
+    // 因为左右下三边不在标题栏里）。
+    if(typeof inResizeZone === 'function' && inResizeZone(e)) return;
     VSACT.windowPos().then(r => {
       if(!r || !r.ok) return;
       origin = { wx: r.x, wy: r.y, mx: e.screenX, my: e.screenY };
@@ -607,6 +613,23 @@ function bindTitlebarDrag(){
 */
 const RESIZE_EDGE = 6;
 
+/* 鼠标在窗口内的位置对应哪条边。角落同时命中两条 → 组合成 'nw' 之类。
+   模块级：标题栏拖动也要用它来避让（见 bindTitlebarDrag）。 */
+function edgeAt(e){
+  const W = window.innerWidth, H = window.innerHeight;
+  let v = '', h = '';
+  if(e.clientY <= RESIZE_EDGE) v = 'n';
+  else if(e.clientY >= H - RESIZE_EDGE) v = 's';
+  if(e.clientX <= RESIZE_EDGE) h = 'w';
+  else if(e.clientX >= W - RESIZE_EDGE) h = 'e';
+  return v + h;
+}
+
+/* 这个位置是不是落在缩放热区里 */
+function inResizeZone(e){
+  return !!edgeAt(e);
+}
+
 function bindEdgeResize(){
   if(typeof VSACT === 'undefined' || !VSACT.windowRect) return;
 
@@ -615,17 +638,6 @@ function bindEdgeResize(){
   let latest = null;    // 本帧要用的最新鼠标位置
   let rafId = 0;        // 待执行的帧回调
   let lastSent = '';    // 上次发出去的矩形，用来跳过无变化的帧
-
-  /* 鼠标在窗口内的位置对应哪条边。角落同时命中两条 → 组合成 'nw' 之类 */
-  function edgeAt(e){
-    const W = window.innerWidth, H = window.innerHeight;
-    let v = '', h = '';
-    if(e.clientY <= RESIZE_EDGE) v = 'n';
-    else if(e.clientY >= H - RESIZE_EDGE) v = 's';
-    if(e.clientX <= RESIZE_EDGE) h = 'w';
-    else if(e.clientX >= W - RESIZE_EDGE) h = 'e';
-    return v + h;
-  }
 
   const CURSORS = {
     n: 'ns-resize', s: 'ns-resize', e: 'ew-resize', w: 'ew-resize',
