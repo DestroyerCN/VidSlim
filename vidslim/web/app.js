@@ -612,7 +612,9 @@ function bindEdgeResize(){
 
   let mode = null;      // 'n' | 's' | 'e' | 'w' | 组合，如 'nw'
   let base = null;      // { x, y, w, h, mx, my }
-  let pending = false;
+  let latest = null;    // 本帧要用的最新鼠标位置
+  let rafId = 0;        // 待执行的帧回调
+  let lastSent = '';    // 上次发出去的矩形，用来跳过无变化的帧
 
   /* 鼠标在窗口内的位置对应哪条边。角落同时命中两条 → 组合成 'nw' 之类 */
   function edgeAt(e){
@@ -648,29 +650,47 @@ function bindEdgeResize(){
       if(!r || !r.ok) return;
       base = { x: r.x, y: r.y, w: r.w, h: r.h,
                mx: e.screenX, my: e.screenY };
+      lastSent = '';
       mode = edge;
     });
     e.preventDefault();
   }, true);
 
-  window.addEventListener('mousemove', (e) => {
-    if(!mode || !base || pending) return;
-    pending = true;
-    const dx = e.screenX - base.mx;
-    const dy = e.screenY - base.my;
+  /* 一帧只发一次 SetWindowPos。
+     以前是"请求返回前不发新的"，IPC 一快就变成每个 mousemove 都发一次，
+     每次 SetWindowPos 都会触发一次完整重排 + 重绘 —— 拖起来整窗闪。
+     现在攒到下一帧统一发，而且和上次发过的矩形一样就跳过。 */
+  function flush(){
+    rafId = 0;
+    if(!mode || !base || !latest) return;
+    const dx = latest.sx - base.mx;
+    const dy = latest.sy - base.my;
 
-    let { x, y, w, h } = base;
+    let x = base.x, y = base.y, w = base.w, h = base.h;
     if(mode.indexOf('e') >= 0) w = base.w + dx;
     if(mode.indexOf('s') >= 0) h = base.h + dy;
     if(mode.indexOf('w') >= 0) { w = base.w - dx; x = base.x + dx; }
     if(mode.indexOf('n') >= 0) { h = base.h - dy; y = base.y + dy; }
 
-    VSACT.windowResize(x, y, w, h).then(() => { pending = false; });
+    const sig = x + ',' + y + ',' + w + ',' + h;
+    if(sig === lastSent) return;     // 这一帧没动，不打扰窗口
+    lastSent = sig;
+
+    VSACT.windowResize(x, y, w, h, mode);
+  }
+
+  window.addEventListener('mousemove', (e) => {
+    if(!mode || !base) return;
+    latest = { sx: e.screenX, sy: e.screenY };
+    if(!rafId) rafId = requestAnimationFrame(flush);
   }, true);
 
   function end(){
+    if(rafId){ cancelAnimationFrame(rafId); rafId = 0; }
     mode = null;
     base = null;
+    latest = null;
+    lastSent = '';
     document.body.style.cursor = '';
   }
   window.addEventListener('mouseup', end, true);

@@ -2091,9 +2091,9 @@
     windowRect: function () {
       return call('window_rect');
     },
-    windowResize: function (x, y, w, h) {
+    windowResize: function (x, y, w, h, mode) {
       return call('window_resize', Math.round(x), Math.round(y),
-                  Math.round(w), Math.round(h));
+                  Math.round(w), Math.round(h), mode || '');
     },
 
     openFolder: function (path, kind) {

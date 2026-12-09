@@ -911,13 +911,20 @@ class Bridge:
         except Exception:
             return {"ok": False}
 
-    def window_resize(self, x: int, y: int, w: int, h: int) -> Dict[str, Any]:
+    def window_resize(self, x: int, y: int, w: int, h: int,
+                      mode: str = "") -> Dict[str, Any]:
         """
         把窗口摆到 (x, y)、尺寸改成 w×h。拖边缩放用。
 
         和 window_move 一样走 SetWindowPos：pywebview 的 resize 会经过
         WinForms 的 SizeFromClientSize，在无边框窗口上会多减一圈边框，
         越拖越小（踩过）。
+
+        mode 是拖拽方向（'n'/'s'/'e'/'w' 的组合），**只在撞到最小尺寸时用来
+        决定补偿哪一侧**：
+          - 拖左边/上边（x、y 会变）才需要补偿位置
+          - 拖右边/下边（x、y 不变）绝不能补偿，否则窗口会被整体推走
+        以前无条件补偿，表现为「从右边往左拖到最小之后窗口自己往左跑」（踩过）。
         """
         try:
             hwnd = self._hwnd()
@@ -929,14 +936,14 @@ class Bridge:
             h = int(h)
             x = int(x)
             y = int(y)
-            # 撞到最小尺寸就把 x/y 补偿回来，让**右/下边缘停在原地**。
-            # 不补偿的话：从左边往右拖到最小之后继续拖，前端算出的 x 还在增大，
-            # 窗口会整体往右平移，看起来是"拖边变成了拖动整个窗口"（踩过）。
+            # 缩到下限：只有拖的是左边/上边，才把位置补回来，让对面那条边停住
             if w < min_w:
-                x += (w - min_w)      # w 小于下限，差值负，x 往回补
+                if "w" in mode:
+                    x += (w - min_w)      # 差值负，x 往回补
                 w = min_w
             if h < min_h:
-                y += (h - min_h)
+                if "n" in mode:
+                    y += (h - min_h)
                 h = min_h
             SWP_NOZORDER = 0x0004
             SWP_NOACTIVATE = 0x0010
