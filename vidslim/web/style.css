@@ -26,10 +26,14 @@
   --accent-source:#2f7cf6;
   --accent:var(--accent-source);
 
-  /* ---- 文字：暂时只随明暗切换黑白，不开放自定义 ---- */
-  --text:#e9ebef;
-  --text-2:#a6acb6;
-  --text-3:#737984;
+  /* ---- 文字 ----
+     主文字色可被自定义覆盖（--text-source）；次级两档由它掺背景算出来 ——
+     换文字色时三档层次不会脱节，也不会出现"自定义文字是红的、
+     次级文字还是灰的"这种割裂。 */
+  --text-source:#e9ebef;
+  --text:var(--text-source);
+  --text-2:color-mix(in srgb, var(--text-source) 62%, var(--bg-base));
+  --text-3:color-mix(in srgb, var(--text-source) 40%, var(--bg-base));
 
   /* ---- 状态三色：功能语义，不参与换色 ---- */
   --ok:#34c77b;
@@ -111,9 +115,8 @@
   --bg-base:#f4f5f7;
   --surface:#000000;
 
-  --text:#1a1c21;
-  --text-2:#5a606b;
-  --text-3:#8b919c;
+  /* 只改主文字色，次级两档由它掺背景算出来 */
+  --text-source:#1a1c21;
 
   /* 状态色在白底上要更深一档，否则细小的状态点看不出颜色 */
   --ok:#1d9e5f;
@@ -570,26 +573,72 @@ tr.sub-row.collapsed{display:none}
 .seg button.active{background:var(--accent);color:var(--on-accent);font-weight:600}
 .input{height:36px;border:1px solid var(--border);background:var(--card);border-radius:var(--radius-sm);padding:0 12px;font-size:13px;color:var(--text);width:100%}
 .input:focus{outline:none;border-color:var(--accent)}
-/* 自定义配色：色块 + 文本输入 + 恢复按钮 */
+/* 自定义配色：色块按钮 + 恢复按钮 */
 .color-field{display:flex;align-items:center;gap:8px}
-.color-field input[type="color"]{
-  width:34px;height:26px;padding:0;border:1px solid var(--border);
-  border-radius:6px;background:none;cursor:pointer;flex:none;
-  /* 原生取色器在 Chromium 里自带内边距，去掉它色块才是满的 */
-  -webkit-appearance:none;appearance:none;
+.color-chip{
+  width:52px;height:26px;padding:0;flex:none;cursor:pointer;
+  border:1px solid var(--border);border-radius:6px;background:none;
+  /* 色块本体用内联 background 画。描边要够实 —— 用户选的颜色
+     可能和周围底色几乎一样（比如自定义背景就等于色块），
+     只靠 1px 半透明边会糊成一片。 */
+  box-shadow:inset 0 0 0 1px rgba(0,0,0,.28), inset 0 0 0 2px rgba(255,255,255,.14);
 }
-.color-field input[type="color"]::-webkit-color-swatch-wrapper{padding:2px}
-.color-field input[type="color"]::-webkit-color-swatch{
-  border:none;border-radius:4px;
+.color-chip:hover{border-color:var(--text-3)}
+.color-chip:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+/* 色块右边的一句补充说明，不占额外一行 */
+.hint-inline{font-size:11.5px;color:var(--text-3);white-space:nowrap}
+
+/* 未选中「自定义」时整块置灰 */
+.custom-colors{transition:opacity .15s}
+.custom-colors.is-off{opacity:.45;pointer-events:none;user-select:none}
+
+/* ---- 取色弹层 ----
+   自己画而不是用原生 <input type="color">：
+   原生弹窗是系统控件，不受主题控制，和软件风格割裂。 */
+.color-pop{
+  position:fixed;z-index:70;width:232px;padding:12px;
+  background:var(--lift-4);border:1px solid var(--border);
+  border-radius:10px;box-shadow:var(--shadow);display:none;
 }
-.color-text{
-  width:104px;height:26px;padding:0 8px;flex:none;
+.color-pop.open{display:block}
+/* 饱和度 / 明度面板：底色是纯色相，上面叠白→透明（横向）
+   和透明→黑（纵向），这是标准 HSV 方块的做法 */
+.color-pop .cp-sv{
+  position:relative;height:132px;border-radius:7px;cursor:crosshair;
+  overflow:hidden;margin-bottom:10px;
+}
+.color-pop .cp-sv-w{position:absolute;inset:0;background:linear-gradient(90deg,#fff,rgba(255,255,255,0))}
+.color-pop .cp-sv-k{position:absolute;inset:0;background:linear-gradient(0deg,#000,rgba(0,0,0,0))}
+.color-pop .cp-dot{
+  position:absolute;width:12px;height:12px;border-radius:50%;
+  border:2px solid #fff;box-shadow:0 0 0 1px rgba(0,0,0,.45);
+  transform:translate(-50%,-50%);pointer-events:none;
+}
+.color-pop .cp-hue{
+  position:relative;height:12px;border-radius:6px;cursor:pointer;margin-bottom:10px;
+  background:linear-gradient(90deg,#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00);
+  /* 不裁子元素：色相点位在两端时会被圆角切掉一半 */
+  overflow:visible;
+}
+.color-pop .cp-hue-dot{
+  position:absolute;top:50%;width:12px;height:12px;border-radius:50%;
+  background:var(--surface);
+  border:2px solid var(--text);
+  box-shadow:0 1px 3px rgba(0,0,0,.5);
+  transform:translate(-50%,-50%);pointer-events:none;
+}
+.color-pop .cp-foot{display:flex;align-items:center;gap:8px}
+.color-pop .cp-preview{
+  width:26px;height:26px;border-radius:6px;flex:none;
+  border:1px solid var(--border);
+}
+.color-pop .cp-hex{
+  flex:1;min-width:0;height:26px;padding:0 8px;
   background:var(--panel);border:1px solid var(--border);
   border-radius:6px;color:var(--text);font-size:12px;
   font-family:ui-monospace,Consolas,monospace;
 }
-.color-text:focus{outline:none;border-color:var(--accent)}
-.color-text::placeholder{color:var(--text-3);font-family:inherit}
+.color-pop .cp-hex:focus{outline:none;border-color:var(--accent)}
 .check-row{display:flex;align-items:center;gap:12px;padding:12px 4px;border-bottom:1px solid var(--border-soft);cursor:pointer}
 .check-row:last-child{border-bottom:none}
 .check-row .meta{flex:1;font-size:13px}

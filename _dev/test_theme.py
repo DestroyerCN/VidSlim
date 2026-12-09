@@ -38,14 +38,15 @@ def check(name, cond, detail=""):
         print("  [FAIL] " + name + "  " + str(detail))
 
 
-def run_probe(theme, bg="", accent="", system_light=False):
+def run_probe(theme, bg="", accent="", text="", system_light=False):
     """在无头浏览器里按指定配置跑一遍，返回各变量的解析值。"""
     s = open(SRC, encoding="utf-8").read()
     preset = ("<script>try{"
               "localStorage.setItem('vidslim.theme','%s');"
               "localStorage.setItem('vidslim.customBg','%s');"
               "localStorage.setItem('vidslim.customAccent','%s');"
-              "}catch(e){}</script>") % (theme, bg, accent)
+              "localStorage.setItem('vidslim.customText','%s');"
+              "}catch(e){}</script>") % (theme, bg, accent, text)
     page = s.replace("<head>", "<head>" + preset, 1)
 
     probe = """
@@ -53,7 +54,8 @@ def run_probe(theme, bg="", accent="", system_light=False):
 window.addEventListener('load', function () {
   setTimeout(function () {
     if (window.VSTheme) window.VSTheme.apply({theme:'%s', custom_bg:'%s',
-                                              custom_accent:'%s'});
+                                              custom_accent:'%s',
+                                              custom_text:'%s'});
     setTimeout(function () {
       var box = document.createElement('div');
       box.style.position = 'absolute'; box.style.left = '-9999px';
@@ -71,7 +73,7 @@ window.addEventListener('load', function () {
     }, 400);
   }, 400);
 });
-</script>""" % (theme, bg, accent)
+</script>""" % (theme, bg, accent, text)
     page = page.replace("</body>", probe + "</body>")
 
     p = os.path.join(tempfile.gettempdir(), "th_probe.html")
@@ -127,8 +129,9 @@ def main():
           lum(rgb_of(li.get("--card", ""))) <
           lum(rgb_of(li.get("--bg-base", ""))), "浅色下灰阶还是往亮走")
 
-    print("\n[3] 自定义色只动源色")
-    cu = run_probe("dark", bg="#1a2332", accent="#e0685a")
+    print("\n[3] 自定义模式：只动源色")
+    # 自定义色只在 theme=custom 时生效（和深浅并列，选了深浅就不该被覆盖）
+    cu = run_probe("custom", bg="#1a2332", accent="#e0685a")
     bg = rgb_of(cu.get("--bg-base", ""))
     check("底色变成自定义值", bg == (26, 35, 50), bg)
     card = rgb_of(cu.get("--card", ""))
@@ -136,6 +139,28 @@ def main():
           card)
     acc = rgb_of(cu.get("--accent-source", ""))
     check("强调色变成自定义值", acc == (224, 104, 90), acc)
+    check("自定义深背景 → 自动用深色模式", cu.get("mode") == "dark",
+          cu.get("mode"))
+
+    print("\n[3b] 自定义浅背景 → 自动切浅色（文字跟着变深）")
+    cu2 = run_probe("custom", bg="#f0f0f0")
+    check("亮背景被判为 light 模式", cu2.get("mode") == "light",
+          cu2.get("mode"))
+    check("文字自动变深色", lum(rgb_of(cu2.get("--text", ""))) < 100,
+          cu2.get("--text"))
+
+    print("\n[3c] 非自定义模式不受自定义色污染")
+    cu3 = run_probe("dark", bg="#f0f0f0", accent="#ff0000")
+    check("深色模式底色不被改", rgb_of(cu3.get("--bg-base", "")) == (20, 21, 24),
+          cu3.get("--bg-base"))
+    check("深色模式强调色不被改",
+          rgb_of(cu3.get("--accent-source", "")) == (47, 124, 246),
+          cu3.get("--accent-source"))
+
+    print("\n[3d] 自定义文字色")
+    cu4 = run_probe("custom", bg="#1a2332", text="#ffcc00")
+    check("文字色生效",
+          rgb_of(cu4.get("--text", "")) == (255, 204, 0), cu4.get("--text"))
 
     print("\n[4] 跟随系统")
     sy = run_probe("system")

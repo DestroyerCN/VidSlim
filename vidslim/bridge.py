@@ -1739,6 +1739,7 @@ class Bridge:
             "theme": run.theme,
             "custom_bg": run.custom_bg,
             "custom_accent": run.custom_accent,
+            "custom_text": run.custom_text,
             "data_counts": counts,
         }
 
@@ -1854,7 +1855,7 @@ class Bridge:
                 store.save()
                 self._mark_dirty()
                 return {"ok": True, "restart": False}
-            elif key in ("theme", "custom_bg", "custom_accent"):
+            elif key in ("theme", "custom_bg", "custom_accent", "custom_text"):
                 # 配色：纯界面偏好，不碰编码参数，直接存盘。
                 # 值由 runtime.sanitize 校验（theme 必须在枚举里，
                 # 颜色必须是 #rrggbb），这里不做二次判断。

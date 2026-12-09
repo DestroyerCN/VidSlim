@@ -687,22 +687,29 @@
                     <button data-theme-choice="light" data-i18n="web.settings.theme.light">浅色</button>
                     <button data-theme-choice="dark" data-i18n="web.settings.theme.dark">深色</button>
                     <button data-theme-choice="system" data-i18n="web.settings.theme.system">跟随系统</button>
+                    <button data-theme-choice="custom" data-i18n="web.settings.theme.custom">自定义</button>
                   </div></div>
 
-                <h3 data-i18n="web.settings.custom">自定义配色</h3>
-                <div class="notice" data-i18n="web.settings.custom.note">留空则跟随上方显示模式。只有背景色和强调色可改，其余颜色会自动跟着调整。</div>
-                <div class="form-row"><div class="label" data-i18n="web.settings.custom.bg">背景色</div>
-                  <div class="color-field">
-                    <input type="color" id="pick-bg" value="#141518">
-                    <input type="text" id="text-bg" class="color-text" maxlength="7" placeholder="跟随显示模式" spellcheck="false">
-                    <button class="btn btn-xs" id="reset-bg" data-i18n="web.settings.custom.reset">恢复</button>
-                  </div></div>
-                <div class="form-row"><div class="label" data-i18n="web.settings.custom.accent">强调色</div>
-                  <div class="color-field">
-                    <input type="color" id="pick-accent" value="#2f7cf6">
-                    <input type="text" id="text-accent" class="color-text" maxlength="7" placeholder="跟随显示模式" spellcheck="false">
-                    <button class="btn btn-xs" id="reset-accent" data-i18n="web.settings.custom.reset">恢复</button>
-                  </div></div>
+                <!-- 自定义配色：只有选中"自定义"才可用，其余模式置灰 -->
+                <div class="custom-colors" id="custom-colors">
+                  <div class="notice" data-i18n="web.settings.custom.note">选择「自定义」后可设置背景色与强调色。文字颜色会根据背景自动选取深色或浅色。</div>
+                  <div class="form-row"><div class="label" data-i18n="web.settings.custom.bg">背景色</div>
+                    <div class="color-field">
+                      <button class="color-chip" id="pick-bg" data-kind="bg" aria-label="背景色"></button>
+                      <button class="btn btn-xs" id="reset-bg" data-i18n="web.settings.custom.reset">恢复</button>
+                    </div></div>
+                  <div class="form-row"><div class="label" data-i18n="web.settings.custom.accent">强调色</div>
+                    <div class="color-field">
+                      <button class="color-chip" id="pick-accent" data-kind="accent" aria-label="强调色"></button>
+                      <button class="btn btn-xs" id="reset-accent" data-i18n="web.settings.custom.reset">恢复</button>
+                    </div></div>
+                  <div class="form-row"><div class="label" data-i18n="web.settings.custom.text">文字色</div>
+                    <div class="color-field">
+                      <button class="color-chip" id="pick-text" data-kind="text" aria-label="文字色"></button>
+                      <button class="btn btn-xs" id="reset-text" data-i18n="web.settings.custom.reset">恢复</button>
+                      <span class="hint-inline" data-i18n="web.settings.custom.text.hint">留空按背景自动选</span>
+                    </div></div>
+                </div>
               </div>
             </section>
 

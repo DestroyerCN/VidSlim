@@ -39,8 +39,10 @@ RUNTIME_FILE_NAME = "runtime.json"
 
 ENCODERS = ("auto", "av1", "hevc")
 PRIORITIES = ("normal", "below_normal")
-# 配色方案：深色（默认）/ 浅色 / 跟随系统
-THEMES = ("dark", "light", "system")
+# 配色方案：深色（默认）/ 浅色 / 跟随系统 / 自定义
+# 自定义与前三者**并列** —— 选了自定义，明暗不再由系统或设置决定，
+# 而是由自定义背景色的明度决定（见 web/theme.js 的 resolveMode）。
+THEMES = ("dark", "light", "system", "custom")
 # 界面语言：跟其余设置同一份文件，因为它同属"应用配置"
 LANGUAGES = i18n.LANGUAGES
 
@@ -97,6 +99,8 @@ class RuntimeConfig:
     # 只开放两个源色 —— 其余灰阶、提亮层都由它们算出来（见 style.css 开头）。
     custom_bg: str = ""
     custom_accent: str = ""
+    # 自定义文字色。空 = 按背景自动选深色或浅色（推荐，不会糊）
+    custom_text: str = ""
     updated: str = ""
 
     # ---- 派生 ----
@@ -216,7 +220,8 @@ def sanitize(cfg: RuntimeConfig) -> Tuple[RuntimeConfig, List[str]]:
 
     # 自定义色：只接受 #rrggbb，写错就退回"跟随明暗模式"
     for field_name, label in (("custom_bg", "自定义背景色"),
-                              ("custom_accent", "自定义强调色")):
+                              ("custom_accent", "自定义强调色"),
+                              ("custom_text", "自定义文字色")):
         raw = getattr(cfg, field_name, "")
         old = raw if isinstance(raw, str) else ""
         fixed = _clean_hex_color(raw)

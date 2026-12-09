@@ -143,6 +143,48 @@ class WebApp:
         self._want_tray = False
         self._tray_stop = threading.Event()
 
+    def _startup_bg_color(self) -> str:
+        """
+        窗口底色：按上次保存的配色决定，避免浅色模式下边缘露出一条深色。
+
+        pywebview 的 background_color 只在建窗口时生效，运行中改不了，
+        所以这里直接读 runtime.json —— 不能等 bridge 准备好（此刻还没建）。
+        读失败一律回深色：那是默认主题，不会出现意外。
+        """
+        try:
+            from . import runtime as runtime_mod
+            cfg = runtime_mod.RuntimeStore().cfg
+            theme = cfg.theme
+            if theme == "light":
+                return "#f4f5f7"
+            if theme == "custom" and cfg.custom_bg:
+                return cfg.custom_bg
+            if theme == "system":
+                return "#f4f5f7" if self._system_prefers_light() else "#141518"
+            # 深色（默认）
+            return "#141518"
+        except Exception:
+            return "#141518"
+
+    @staticmethod
+    def _system_prefers_light() -> bool:
+        """
+        读 Windows 的应用主题偏好（注册表 AppsUseLightTheme）。
+        1 = 浅色，0 = 深色。读不到就按深色。
+        """
+        try:
+            import winreg
+            key = winreg.OpenKey(
+                winreg.HKEY_CURRENT_USER,
+                r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize")
+            try:
+                value, _ = winreg.QueryValueEx(key, "AppsUseLightTheme")
+            finally:
+                winreg.CloseKey(key)
+            return bool(int(value))
+        except Exception:
+            return False
+
     def create_window(self):
         # 必须在建窗口之前：WebView2 进程启动时才读这个环境变量
         _relax_gpu_sandbox()
@@ -158,7 +200,7 @@ class WebApp:
             width=config.WEB_WINDOW_W,
             height=config.WEB_WINDOW_H,
             min_size=(config.MIN_WINDOW_W, config.MIN_WINDOW_H),
-            background_color="#141518",
+            background_color=self._startup_bg_color(),
             text_select=False,
             # 无边框：界面自己画标题栏（见 body.html 的 .titlebar）。
             # 不加这个会叠出两排窗口按钮 —— 外层是系统的，内层是界面画的。
