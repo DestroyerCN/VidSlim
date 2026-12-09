@@ -96,6 +96,30 @@ def main():
     check("attach 有 try/except", "except Exception" in src)
     check("拿不到 native 时返回 False", "window.native" in src)
 
+    print("\n[8] 后端窗口操作能真正跑起来（防 NameError）")
+    # 上一版 win_toggle_max 里用了 ctypes 但 bridge.py 顶层没 import，
+    # 点按钮直接 NameError、返回 ok:False，界面看着像"按钮坏了"。
+    # 这类错误只有跑到那一行才暴露，静态检查靠 import 一致性兜住。
+    br = open(os.path.join(ROOT, "vidslim", "bridge.py"),
+              encoding="utf-8").read()
+    top = br.split("\n\n", 3)[0] + br[:3000]
+    check("bridge.py 顶层 import ctypes",
+          re.search(r"^import ctypes$", br, re.M) is not None,
+          "win_toggle_max / win_is_maximized 直接用 ctypes")
+
+    # 真的调一遍，确认不抛异常（无窗口时应返回 ok:False，而不是崩）
+    try:
+        from vidslim import bridge as B
+        b = B.Bridge.__new__(B.Bridge)
+        b._window = None
+        b._win_hwnd = 0
+        r1 = b.win_toggle_max()
+        r2 = b.win_is_maximized()
+        check("win_toggle_max 可调用", isinstance(r1, dict), r1)
+        check("win_is_maximized 可调用", isinstance(r2, dict), r2)
+    except Exception as e:
+        check("窗口操作可调用", False, repr(e))
+
     print("\n" + "=" * 56)
     print("结果：通过 %d　失败 %d" % (PASS, FAIL))
     print("=" * 56)

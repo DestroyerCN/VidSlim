@@ -21,6 +21,7 @@ pywebview 的 js_api 对象里只能放"能被 JS 直接调"的方法，参数�
 由 UI 线程按固定间隔取一次。
 """
 
+import ctypes
 import json
 import os
 import threading
