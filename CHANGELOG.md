@@ -11,6 +11,40 @@ Each entry records what changed, why, and what it affects.
 
 ---
 
+## 2026-12-09 修下拉菜单透明 + 输出路径不刷新（22:20）
+
+### 1. 所有下拉菜单变透明（我上一轮改坏的）
+
+`--lift-*` 系列是**带 alpha 的提亮层**（`--lift-4` = 6% 白 + 94% 透明）。
+下拉菜单、右键菜单一直拿 `--lift-4` 当背景 —— 其实从来就是半透明的，
+只是深色底下不明显。这次四段控件等改动让它暴露了：菜单项和页面文字叠在一起。
+
+新增 `--popup`（`bg-base 82% + surface`，**不透明**），浮层统一用它：
+`.select-menu` / `.ctx-menu` / `.color-pop`。
+
+**hover 态不动**：那 3 处 hover 用 `--lift-4` 是对的，悬停就该透亮。
+
+### 2. 输出路径行不刷新
+
+`applyRuleField` 成功后没有重绘输出位置那一行。别的控件是原生控件、浏览器自己
+会更新，但这一行是自绘的 **DOM，必须主动刷新**。补上：
+
+```js
+if (key === 'output_mode' || key === 'output_dir') renderOutputMode(r.rule);
+```
+
+### 3. 选目录后自动切模式
+
+点「选择目录」选完，只存了 `output_dir` 没切 `output_mode`，
+看着像选了目录却没生效。补上联动。
+
+### 回归
+
+新增 `_dev/test_popup_opacity.py`（10 项）：`--popup` 不带 alpha、
+三个浮层选择器确实用它、hover 仍用提亮层、提亮层本身确实透明。
+
+---
+
 ## 2026-12-09 四处界面修正（21:55）
 
 ### 1. 输出目录行常驻

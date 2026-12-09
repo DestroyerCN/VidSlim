@@ -501,21 +501,19 @@
 
     // 路径行常驻：不随模式收起，用户随时能看到成品会落在哪
     const text = document.getElementById('rule-output-dir');
-    const btn = document.getElementById('rule-output-browse');
     if (text) {
       if (mode === 'source') {
-        // 源文件夹模式下不显示具体路径（每条路径各不相同），
-        // 给一句说明，比空着清楚。
-        // 规则面板可能早于词表加载完就渲染，t() 这时返回空串 ——
-        // 用 || 兜一句中文，宁可短时显示中文，也不要一片空白。
+        // 源文件夹模式下成品散落在各源文件夹，没有唯一路径。
+        // 这一行仍然要给个可读的值：显示"跟随源文件夹"，不显示具体路径
+        // （每条路径各不相同，写一个反而误导）。
         text.textContent = t('rules.output.follow_source')
           || '每个源文件夹下各自的 vsOutput';
         text.title = '';
         text.classList.add('is-empty');
         text.classList.add('is-desc');
       } else {
-        // 显示成品落点（base\vsOutput）而不是用户选的上一层目录 ——
-        // 用户关心"东西会出现在哪"，不该让人自己再拼一层
+        // 指定目录：显示**成品落点**（base\vsOutput），
+        // 没选过目录时 base 是软件安装目录 —— 用户立刻知道默认落在哪。
         const base = rule.output_dir || DEFAULT_OUTPUT_BASE || '';
         const full = base ? joinPath(base, 'vsOutput') : '';
         text.textContent = full || t('rules.output.none') || '（默认位置）';
@@ -525,9 +523,6 @@
         text.classList.toggle('is-empty', !rule.output_dir);
       }
     }
-    // 源文件夹模式下「选择目录」没有意义，但也保留可点 ——
-    // 点了就切到指定目录，等于一个快捷入口
-    if (btn) btn.disabled = false;
   }
 
   /* 拼路径：浏览器侧不做系统判断，简单处理分隔符即可 */
@@ -565,7 +560,12 @@
     const back = function () { renderOutputMode(before); };
     call('pick_output_dir').then(r => {
       if (!r || !r.ok || !r.path) { back(); return; }
+      // 选了目录就等于要用指定目录：两件事一起提交。
+      // 只存 output_dir 而不切模式的话，用户看着选了目录却没生效。
       window.applyRuleField('output_dir', r.path);
+      if ((RULE_STATE.rule || {}).output_mode !== 'custom') {
+        window.applyRuleField('output_mode', 'custom');
+      }
     }).catch(back);
   }
 
@@ -844,6 +844,11 @@
       // 换编码器会改变 CQ 的查表结果，这行必须跟着变
       renderCqInput(r.rule);
       renderQualityHint(r.rule);
+      // 输出位置那一行是自己画的（不是原生控件），改完必须主动重绘 ——
+      // 否则切了模式、选了目录，下面那行还停在旧内容。
+      if (key === 'output_mode' || key === 'output_dir') {
+        renderOutputMode(r.rule);
+      }
     });
   };
 
