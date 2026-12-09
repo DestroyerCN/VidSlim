@@ -38,6 +38,8 @@
   /* 最后一次拿到的设置快照。切语言后要拿它重绘设置页 ——
      否则页面上由 JS 拼出来的内容（条数、推荐标签）停在旧语言。 */
   let LAST_CFG = null;
+  /* 默认输出位置的上一层（软件安装目录）。规则没指定目录时用它拼路径显示。 */
+  let DEFAULT_OUTPUT_BASE = '';
   /* 当前被正在处理的路径占用的规则 id。占用中整条锁死：
      参数、名字、删除、保存全部禁用。 */
   let BUSY_RULE = '';
@@ -499,11 +501,22 @@
     if (row) row.classList.toggle('show', mode === 'custom');
     const text = document.getElementById('rule-output-dir');
     if (text) {
-      const dir = rule.output_dir || '';
-      text.textContent = dir || t('rules.output.none');
-      text.title = dir;
-      text.classList.toggle('is-empty', !dir);
+      // 显示的是**成品落点**（base\vsOutput），不是用户选的上一层目录 ——
+      // 用户关心"东西会出现在哪"，少让人自己拼一层。
+      const base = rule.output_dir || DEFAULT_OUTPUT_BASE || '';
+      const full = base ? joinPath(base, 'vsOutput') : '';
+      text.textContent = full || t('rules.output.none');
+      text.title = full;
+      // 没指定过目录 → 用的是默认位置，用灰色区分开
+      text.classList.toggle('is-empty', !rule.output_dir);
     }
+  }
+
+  /* 拼路径：浏览器侧不做系统判断，简单处理分隔符即可 */
+  function joinPath(base, name) {
+    if (!base) return '';
+    const sep = base.indexOf('\\') >= 0 ? '\\' : '/';
+    return base.replace(/[\\/]+$/, '') + sep + name;
   }
 
   function bindOutputMode() {
@@ -513,12 +526,8 @@
       box.addEventListener('change', function (e) {
         const inp = e.target.closest('input[name="rule-output"]');
         if (!inp) return;
-        // 选「指定目录」但还没选过路径：先让用户挑，挑完再一起提交，
-        // 不先写一个空目录进规则（后端会把空的退回 source，白写一次）
-        if (inp.value === 'custom' && !(RULE_STATE.rule || {}).output_dir) {
-          pickOutputDir();
-          return;
-        }
+        // 选中就生效，**不弹目录框** —— 没指定过目录时用默认位置，
+        // 想改再点右边的「选择目录」。
         window.applyRuleField('output_mode', inp.value);
       });
     }
@@ -529,19 +538,13 @@
     }
   }
 
-  /* 选目录 → 存盘。取消选择时把单选取回原来那项 */
+  /* 选目录 → 存盘。取消选择时界面回滚到原状态 */
   function pickOutputDir() {
-    const prev = (RULE_STATE.rule || {}).output_mode || 'source';
-    const back = function () {
-      document.querySelectorAll('#rule-output-mode input[name="rule-output"]')
-        .forEach(inp => { inp.checked = (inp.value === prev); });
-      renderOutputMode(RULE_STATE.rule || {});
-    };
+    const before = Object.assign({}, RULE_STATE.rule || {});
+    const back = function () { renderOutputMode(before); };
     call('pick_output_dir').then(r => {
       if (!r || !r.ok || !r.path) { back(); return; }
-      // 选到目录 = 自动切到「指定目录」模式，两件事一起存
       window.applyRuleField('output_dir', r.path);
-      window.applyRuleField('output_mode', 'custom');
     }).catch(back);
   }
 
@@ -2121,6 +2124,8 @@
     call('settings').then(cfg => {
       if (!cfg) return;
       LAST_CFG = cfg;
+      // 默认输出位置（安装目录）。规则页显示"未指定目录"时要用它拼路径。
+      DEFAULT_OUTPUT_BASE = cfg.app_dir || '';
       loadStrings(cfg.language).then(() => {
         if (typeof applySettingsToUi === 'function') applySettingsToUi(cfg);
       });

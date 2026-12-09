@@ -611,13 +611,17 @@ tr.sub-row.collapsed{display:none}
 .radio input:focus-visible + .radio-dot{outline:2px solid var(--accent);outline-offset:2px}
 
 /* 目录选择行：左边只读路径，右边按钮 */
+/* 目录选择行：左边只读路径（不可编辑），右边一个按钮 */
 .path-pick{display:flex;align-items:center;gap:8px;min-width:0}
 .path-pick-text{
-  flex:1;min-width:0;height:26px;line-height:26px;padding:0 9px;
+  flex:1;min-width:0;height:28px;line-height:26px;padding:0 9px;
   background:var(--panel);border:1px solid var(--border);border-radius:6px;
   font-size:12px;color:var(--text);white-space:nowrap;
   overflow:hidden;text-overflow:ellipsis;
+  /* 这是展示用的，不让选、不给插入符 —— 改路径只能点右边的按钮 */
+  user-select:none;
 }
+/* 未指定过目录（用的是默认位置）时压淡，和用户亲自选的区分开 */
 .path-pick-text.is-empty{color:var(--text-3)}
 /* 选了「源文件夹」时整行收起，跟单项互斥关系一致 */
 .output-dir-row{display:none}

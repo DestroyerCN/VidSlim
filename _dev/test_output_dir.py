@@ -68,13 +68,25 @@ def main():
               job2.out_dir != os.path.join(src_dir, config.OUTPUT_DIR_NAME),
               job2.out_dir)
 
-        print("\n[3] 目录不存在 → 退回 source")
-        r3 = Rule(id="r3", name="坏", output_mode="custom",
-                  output_dir=os.path.join(tmp, "does_not_exist"))
+        print("\n[3] 指定目录但没选过目录 → 用软件安装目录兜底")
+        r3 = Rule(id="r3", name="空", output_mode="custom", output_dir="")
         fixed, notes = sanitize(r3)
-        check("退回 source", fixed.output_mode == "source", fixed.output_mode)
-        check("目录被清空", fixed.output_dir == "", repr(fixed.output_dir))
-        check("有提示说明", bool(notes), notes)
+        check("仍是 custom（不回退）", fixed.output_mode == "custom",
+              fixed.output_mode)
+        check("目录保持为空（表示用默认）", fixed.output_dir == "",
+              repr(fixed.output_dir))
+        job3 = FolderJob(path=src_dir, rule=fixed)
+        expect3 = os.path.join(config.APP_DIR, config.OUTPUT_DIR_NAME)
+        check("落点 = 安装目录\\vsOutput", job3.out_dir == expect3, job3.out_dir)
+
+        print("\n[3b] 指定的目录不存在 → 退回 source")
+        r3b = Rule(id="r3b", name="坏", output_mode="custom",
+                   output_dir=os.path.join(tmp, "does_not_exist"))
+        fixed3b, notes3b = sanitize(r3b)
+        check("退回 source", fixed3b.output_mode == "source",
+              fixed3b.output_mode)
+        check("目录被清空", fixed3b.output_dir == "", repr(fixed3b.output_dir))
+        check("有提示说明", bool(notes3b), notes3b)
 
         print("\n[4] 非法 output_mode → source")
         r4 = Rule(id="r4", name="怪", output_mode="elsewhere")

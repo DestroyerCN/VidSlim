@@ -1783,6 +1783,10 @@ class Bridge:
             "custom_bg": run.custom_bg,
             "custom_accent": run.custom_accent,
             "custom_text": run.custom_text,
+            # 默认输出位置（软件安装目录）：规则选了"指定目录"但没选过
+            # 具体目录时，成品落在这里的 vsOutput 下。给界面用来显示。
+            "app_dir": config.APP_DIR,
+            "output_dir_name": config.OUTPUT_DIR_NAME,
             "data_counts": counts,
         }
 

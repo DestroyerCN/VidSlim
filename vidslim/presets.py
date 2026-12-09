@@ -567,16 +567,18 @@ def sanitize(rule: Rule) -> Tuple[Rule, List[str]]:
         note("失败重试", rule.retries, retries)
         rule.retries = retries
 
-    # 输出位置。选了 custom 但目录是空的/不存在 → 退回 source，
-    # 否则压缩时会因为目标目录不存在直接失败（用户只会看到"全部失败"）。
+    # 输出位置。选了 custom 但没指定目录 → 允许，运行时用软件安装目录下的
+    # vsOutput 兜底（用户可能就是想先切过去看一眼默认落在哪）。
+    # 只有指定了一个**不存在**的目录才退回 source —— 那是真的会压缩失败。
     if rule.output_mode not in OUTPUT_MODES:
         note("输出位置", rule.output_mode, "source")
         rule.output_mode = "source"
     if rule.output_mode == "custom":
         d = (rule.output_dir or "").strip()
-        if not d or not os.path.isdir(d):
-            if d:
-                note("输出目录", d, "（不存在，已退回源文件夹）")
+        if not d:
+            rule.output_dir = ""          # 空 = 用安装目录兜底
+        elif not os.path.isdir(d):
+            note("输出目录", d, "（不存在，已退回源文件夹）")
             rule.output_mode = "source"
             rule.output_dir = ""
         else:

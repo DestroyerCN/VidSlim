@@ -293,22 +293,30 @@ class FolderJob:
             parts.append(i18n.t("resume.interrupted", n=interrupted))
         return "　".join(parts)
 
+    def output_base(self) -> str:
+        """
+        成品目录的"上一层"：用户选的那个目录，或者默认的安装目录。
+
+        `output_mode == custom` 但没选过目录时用软件安装目录 —— 这样用户
+        切到"指定目录"立刻就有个可见的落点，而不是什么都不发生。
+        """
+        rule = self.rule
+        if getattr(rule, "output_mode", "source") == "custom":
+            base = (getattr(rule, "output_dir", "") or "").strip()
+            return base or config.APP_DIR
+        return self.path
+
     @property
     def out_dir(self) -> str:
         """
         成品目录。
 
-        规则选了「指定目录」时，在用户那个目录下**再建一层 vsOutput**，
+        规则选了「指定目录」时，在那个目录下**再建一层 vsOutput**，
         不把成品直接摊在所选目录里 —— 那个目录可能是桌面、下载区，
         摊一地很难收。两种模式的目录名一致，用户看着也统一。
         规则还没绑定（扫描前）时按源文件夹处理。
         """
-        rule = self.rule
-        if getattr(rule, "output_mode", "source") == "custom":
-            base = (getattr(rule, "output_dir", "") or "").strip()
-            if base:
-                return os.path.join(base, config.OUTPUT_DIR_NAME)
-        return os.path.join(self.path, config.OUTPUT_DIR_NAME)
+        return os.path.join(self.output_base(), config.OUTPUT_DIR_NAME)
 
     @property
     def failed_dir(self) -> str:

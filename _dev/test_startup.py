@@ -8,14 +8,21 @@
 
 用法：python _dev/test_startup.py
 
-⚠️ 本测试**会真的在启动文件夹里创建再删除 VidSlim.lnk**。
-   跑之前会先记下原本有没有，结束时恢复原状；原本就有的话不会动它。
+⚠️ 本测试**会把 APPDATA 重定向到临时目录**再跑，所以不会碰用户真实的启动项。
+   早期版本是真的在启动文件夹里建删的，把用户的自启动指向改成了开发态的
+   pythonw.exe（2026-12-09 踩过），现在改成隔离运行。
 """
 import os
 import sys
+import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
+
+# 必须在 import autostart 之前改：_startup_dir() 是调用时读的环境变量，
+# 但提前设好更稳妥，避免将来有人改成模块级常量。
+_FAKE_APPDATA = tempfile.mkdtemp(prefix="vidslim_startup_")
+os.environ["APPDATA"] = _FAKE_APPDATA
 
 from vidslim import autostart  # noqa: E402
 
@@ -74,13 +81,11 @@ def main():
               f"target={tgt}")
 
     finally:
-        # 恢复现场：原来没有就删掉，原来有就保持存在
-        if not existed_before:
-            autostart.disable()
-            print(f"\n已清理测试创建的快捷方式")
-        else:
-            autostart.enable()
-            print(f"\n原本就存在，已恢复")
+        # 临时 APPDATA 是隔离出来的，整个删掉即可（不碰真实启动项）
+        if os.path.isdir(_FAKE_APPDATA):
+            import shutil
+            shutil.rmtree(_FAKE_APPDATA, ignore_errors=True)
+            print("\n已清理隔离的测试启动目录")
 
     print("=" * 60)
     print(f"结果：通过 {PASS}　失败 {FAIL}")
