@@ -76,7 +76,20 @@ def main():
           "WM_GETMINMAXINFO" in src,
           "不处理的话最大化会越界并压住任务栏")
 
-    print("\n[6] 失败要能优雅退回")
+    print("\n[6] 返回值必须是 0，不能是 WVR_REDRAW")
+    # WVR_REDRAW(0x0300) 会让系统重绘整个窗口，但 WebView2 是子窗口不跟着重排，
+    # 结果是最大化/还原后内容只画在原尺寸那一小块里、其余空白（踩过，严重）
+    nc_case = re.search(
+        r"WM_NCCALCSIZE and wparam:(.*?)return\s+(\S+)", src, re.S)
+    check("找到 WM_NCCALCSIZE 分支", nc_case is not None)
+    if nc_case:
+        ret = nc_case.group(2).strip()
+        check("返回 0", ret == "0", "实际返回 " + ret)
+    check("代码里没有 return WVR_REDRAW",
+          not re.search(r"return\s+WVR_REDRAW", src),
+          "WVR_REDRAW 会导致 WebView2 内容错位")
+
+    print("\n[7] 失败要能优雅退回")
     check("attach 有 try/except", "except Exception" in src)
     check("拿不到 native 时返回 False", "window.native" in src)
 

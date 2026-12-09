@@ -130,7 +130,12 @@ def _make_proc():
                 r.right -= BORDER_PX
                 r.bottom -= BORDER_PX
                 params.rgrc[0] = r
-                return WVR_REDRAW
+                # **必须返回 0，不能返回 WVR_REDRAW(0x0300)**。
+                # WVR_REDRAW 会让系统「重绘整个窗口」，但 WebView2 是子窗口，
+                # 不跟着重排 —— 结果是最大化/还原后内容只画在原尺寸那小块里，
+                # 其余区域空白，而且从托盘重新打开也不恢复（踩过，严重）。
+                # 返回 0 的语义是「保留旧客户区、与左上角对齐」，子窗口正常缩放。
+                return 0
 
             if msg == WM_GETMINMAXINFO:
                 # 不夹的话最大化会按系统边框厚度算：实测 3440x1392 的工作区
