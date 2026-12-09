@@ -213,6 +213,17 @@ class WebApp:
         )
         self.bridge.attach(self.window)
 
+        # 收细窗口四周那圈非客户区（8px 深灰 -> 1px）。
+        # 必须挂在 before_show：那个回调在 UI 线程执行，且 window.native
+        # 此时已可用。放 on_loaded 里会因为 SetWindowSubclass 跨线程而失败。
+        try:
+            from . import frameless
+            self.window.events.before_show += (
+                lambda: frameless.attach(self.window))
+        except Exception:
+            logger.warn("frameless hook failed: "
+                        + traceback.format_exc(limit=2))
+
         # 关窗口时不退出，隐藏到托盘（和老 Tk 版一致）。
         # 只在 main() 里开启：测试会自己 create_window 并 destroy，
         # 装上托盘会让 destroy 被拦截（踩过）。

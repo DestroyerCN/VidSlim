@@ -11,6 +11,61 @@ Each entry records what changed, why, and what it affects.
 
 ---
 
+## 2026-12-09 无边框窗口四周 8px 黑带 -> 1px（23:25）
+
+### 问题
+
+自定义配色时窗口四周一圈 8px 深灰 (`rgb(32,32,32)`)。
+深色主题看不出来，换成彩色（如紫色 `#8a2caa`）就很刺眼。
+
+成因：`frameless` 会去掉 `WS_THICKFRAME`，项目为恢复「拖边缩放」手动加了回来。
+Windows 于是按系统度量（`SM_CXSIZEFRAME 4 + SM_CXPADDEDBORDER 4`）留出
+**8px 非客户区**当热区，并在 `WM_NCPAINT` 里刷成系统色。
+
+### 试过但全部无效（记录在此，避免重走）
+
+| 方案 | 结果 |
+| --- | --- |
+| `DWMWA_BORDER_COLOR` 传自定义色 / `DWMWA_COLOR_NONE` | `hr=0` 但**像素不变**（只作用于 DWM accent border） |
+| `DwmExtendFrameIntoClientArea(±1)` | 无效 |
+| `DWMWA_NCRENDERING_POLICY=DWMNCRP_DISABLED` | **能改像素**（深灰→白），但白得更难看且不可控 |
+| `FillRect` 直接刷非客户区 DC | 刷完被系统重绘覆盖 |
+| 改用官方 PR #1893 思路（保留 Sizable 只去 `WS_CAPTION`） | 标题栏去了，8px 仍在 |
+
+### 采用方案：`WM_NCCALCSIZE` 各向内收 1px
+
+新增 `vidslim/frameless.py`，子类化窗口过程：
+
+- `WM_NCCALCSIZE`：`rgrc[0]` 四边各 +1 / -1，返回 `WVR_REDRAW`
+  → 边框厚度 8px → **1px**，且系统仍把这圈当热区（拖边缩放保留）
+- `WM_GETMINMAXINFO`：把 `ptMaxSize` / `ptMaxPosition` 夹到显示器工作区
+  → 修掉「最大化越界」：不处理时 3440x1392 的工作区会出来
+  **3456x1408 @(-8,-8)**，四周各切 8px 还压住任务栏
+
+### 三个必须遵守的约束（踩过）
+
+1. **挂在 `before_show`，不是 `on_loaded`**
+   窗口句柄属于 UI 线程，`SetWindowSubclass` 跨线程直接返回 `False`。
+   `before_show` 在 UI 线程触发，且此时 `window.native` 可用（`BrowserForm`）。
+2. **回调对象必须用模块级变量保住引用**
+   否则被 GC 回收后，窗口一碰就崩。
+3. **用私有 `ctypes.WinDLL`，不用 `ctypes.windll`**
+   后者改整个进程的共享函数表，会破坏 `SetWindowPos` 等无关调用。
+
+### 实测
+
+```
+非客户区：16x16 -> 2x2 (每边 1px)
+顶部像素：8 行 (32,32,32) -> 第0行 (56,56,57)，第1行起就是页面色
+最大化：3440x1392 @(0,0)，与工作区完全一致，溢出 +0
+拖动 40 次 + 最大化/还原 5 轮：无崩溃、无异常
+```
+
+新增 `_dev/test_frameless.py`（14 项）：常量、引用保住、私有 WinDLL、
+挂接时机、两个消息都处理、失败优雅退回。
+
+---
+
 ## 2026-12-09 修下拉菜单透明 + 输出路径不刷新（22:20）
 
 ### 1. 所有下拉菜单变透明（我上一轮改坏的）
