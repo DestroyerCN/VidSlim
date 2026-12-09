@@ -494,22 +494,40 @@
 
   /* 输出位置：源文件夹 / 指定目录 二选一 */
   function renderOutputMode(rule) {
+    rule = rule || {};
     const mode = rule.output_mode === 'custom' ? 'custom' : 'source';
     document.querySelectorAll('#rule-output-mode input[name="rule-output"]')
       .forEach(inp => { inp.checked = (inp.value === mode); });
-    const row = document.getElementById('rule-output-dir-row');
-    if (row) row.classList.toggle('show', mode === 'custom');
+
+    // 路径行常驻：不随模式收起，用户随时能看到成品会落在哪
     const text = document.getElementById('rule-output-dir');
+    const btn = document.getElementById('rule-output-browse');
     if (text) {
-      // 显示的是**成品落点**（base\vsOutput），不是用户选的上一层目录 ——
-      // 用户关心"东西会出现在哪"，少让人自己拼一层。
-      const base = rule.output_dir || DEFAULT_OUTPUT_BASE || '';
-      const full = base ? joinPath(base, 'vsOutput') : '';
-      text.textContent = full || t('rules.output.none');
-      text.title = full;
-      // 没指定过目录 → 用的是默认位置，用灰色区分开
-      text.classList.toggle('is-empty', !rule.output_dir);
+      if (mode === 'source') {
+        // 源文件夹模式下不显示具体路径（每条路径各不相同），
+        // 给一句说明，比空着清楚。
+        // 规则面板可能早于词表加载完就渲染，t() 这时返回空串 ——
+        // 用 || 兜一句中文，宁可短时显示中文，也不要一片空白。
+        text.textContent = t('rules.output.follow_source')
+          || '每个源文件夹下各自的 vsOutput';
+        text.title = '';
+        text.classList.add('is-empty');
+        text.classList.add('is-desc');
+      } else {
+        // 显示成品落点（base\vsOutput）而不是用户选的上一层目录 ——
+        // 用户关心"东西会出现在哪"，不该让人自己再拼一层
+        const base = rule.output_dir || DEFAULT_OUTPUT_BASE || '';
+        const full = base ? joinPath(base, 'vsOutput') : '';
+        text.textContent = full || t('rules.output.none') || '（默认位置）';
+        text.title = full;
+        text.classList.remove('is-desc');
+        // 没指定过目录 → 用的是默认位置，用灰色区分开
+        text.classList.toggle('is-empty', !rule.output_dir);
+      }
     }
+    // 源文件夹模式下「选择目录」没有意义，但也保留可点 ——
+    // 点了就切到指定目录，等于一个快捷入口
+    if (btn) btn.disabled = false;
   }
 
   /* 拼路径：浏览器侧不做系统判断，简单处理分隔符即可 */
@@ -536,6 +554,9 @@
       browse.dataset.bound = '1';
       browse.addEventListener('click', pickOutputDir);
     }
+    // 先按当前状态渲染一次 —— 规则面板要等后端返回才填值，
+    // 在它之前这一行会是空的（用户看到一片空白）。
+    renderOutputMode((RULE_STATE && RULE_STATE.rule) || {});
   }
 
   /* 选目录 → 存盘。取消选择时界面回滚到原状态 */

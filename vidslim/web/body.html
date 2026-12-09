@@ -687,13 +687,17 @@
                      之前只存在 localStorage，界面里没有任何入口，
                      勾一次就再也取消不了（用户反馈）。 -->
                 <div class="form-row">
-                  <div class="label" data-i18n="web.settings.ui.shutdown_confirm">关机确认提示</div>
-                  <label class="switch">
-                    <input type="checkbox" id="opt-shutdown-confirm-skip">
-                    <span class="switch-track"><span class="switch-knob"></span></span>
-                    <span class="switch-label" data-i18n="web.settings.ui.shutdown_confirm_on">开启「完成后关机」时先弹出说明</span>
-                  </label>
-                  <div class="hint" data-i18n="web.settings.ui.shutdown_confirm.hint">取消勾选后，打开开关会直接生效，不再弹出说明</div>
+                  <div class="label"><span data-i18n="web.settings.ui.shutdown_confirm">关机确认提示</span></div>
+                  <div>
+                    <div class="switch-inline">
+                      <span class="switch-text" data-i18n="web.settings.ui.shutdown_confirm_on">开启「完成后关机」时先弹出说明</span>
+                      <label class="switch">
+                        <input type="checkbox" id="opt-shutdown-confirm-skip">
+                        <span class="switch-track"><span class="switch-knob"></span></span>
+                      </label>
+                    </div>
+                    <div class="hint" data-i18n="web.settings.ui.shutdown_confirm.hint">取消勾选后，打开开关会直接生效，不再弹出说明</div>
+                  </div>
                 </div>
               </div>
             </section>
@@ -704,7 +708,7 @@
               <div class="group-card">
                 <h3 data-i18n="web.settings.theme">主题</h3>
                 <div class="form-row"><div class="label" data-i18n="web.settings.theme.mode">显示模式</div>
-                  <div class="seg" id="seg-theme">
+                  <div class="seg fill" id="seg-theme">
                     <button data-theme-choice="light" data-i18n="web.settings.theme.light">浅色</button>
                     <button data-theme-choice="dark" data-i18n="web.settings.theme.dark">深色</button>
                     <button data-theme-choice="system" data-i18n="web.settings.theme.system">跟随系统</button>
