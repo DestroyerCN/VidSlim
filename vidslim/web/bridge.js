@@ -2087,6 +2087,15 @@
       return call('window_move', Math.round(x), Math.round(y));
     },
 
+    /* 拖边缩放：取基准矩形 / 按新矩形摆窗口 */
+    windowRect: function () {
+      return call('window_rect');
+    },
+    windowResize: function (x, y, w, h) {
+      return call('window_resize', Math.round(x), Math.round(y),
+                  Math.round(w), Math.round(h));
+    },
+
     openFolder: function (path, kind) {
       return call('open_folder', path, kind || 'source');
     },

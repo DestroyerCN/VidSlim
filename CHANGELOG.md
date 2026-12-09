@@ -61,6 +61,34 @@ Windows 于是按系统度量（`SM_CXSIZEFRAME 4 + SM_CXPADDEDBORDER 4`）留�
 拖动 40 次 + 最大化/还原 5 轮：无崩溃、无异常
 ```
 
+### 拖边调大小：改为页面自绘热区
+
+`BORDER_PX=0` 之后系统缩放热区没了，窗口拖不动边缘。
+
+**为什么不能靠系统**：无边框窗口的边缘热区来自 `WS_THICKFRAME` 的非客户区，
+而那正是深灰色带的来源；而且 WebView2 子窗口会替整个客户区应答
+命中测试，`WM_NCHITTEST` 到不了顶层窗口。两头堵死。
+
+**做法**：热区画在页面里（`app.js` 的 `bindEdgeResize`）：
+
+- 鼠标进入边缘 6px → 改光标（`ns-resize` / `nwse-resize` 等）
+- 按下时取一次窗口矩形做基准，之后按**鼠标屏幕位移增量**算新矩形，
+  调 `VSACT.windowResize(x, y, w, h)` → 后端 `SetWindowPos`
+- 和标题栏拖动同一套思路：用屏幕坐标算增量，不每帧问窗口在哪
+  （后者会把上一帧延迟叠进来，越拖越飘）
+
+后端新增 `window_rect` / `window_resize`，都走 `SetWindowPos`，
+不用 pywebview 的 resize（它经过 WinForms 的 `SizeFromClientSize`，
+无边框下会多减一圈边框，越拖越小）。
+
+**撞到最小尺寸的补偿**：`w < MIN_WINDOW_W` 时把 `x` 往回补
+（`x += w - min_w`），保证右下边缘停在原地。不补的话，从左边拖到最小后
+继续拖，窗口会整体往右平移 —— 手感上像"拖边变成了拖动整个窗口"。
+
+实测：放大 +300×200 精确生效；缩到最小 1160×717 后不再漂移。
+
+---
+
 ### ⚠️ 修掉三个严重 bug
 
 **① `WVR_REDRAW` 导致内容错位**

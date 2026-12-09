@@ -591,8 +591,93 @@ function bindTitlebarDrag(){
   });
 }
 
-/* 设置页的测试按钮：每种通知各来一条，用来检查位置和配色。
-   文案带上类型名，一眼能看出哪条是哪种。 */
+/* ============================================================
+   拖窗口边缘调大小
+   ============================================================
+   为什么不交给系统：无边框窗口要靠 WS_THICKFRAME 才有边缘热区，而它会
+   给窗口留一圈非客户区（深灰色带），而且我们接管 WM_NCCALCSIZE 之后
+   那圈热区的命中测试也到不了顶层窗口（WebView2 子窗口替整个客户区
+   应答）。所以热区只能画在页面里。
+
+   做法和标题栏拖动一致：按下时取一次窗口矩形当基准，
+   之后按鼠标屏幕位移增量算新矩形。用屏幕坐标算位移、不每帧问窗口
+   在哪 —— 后者会把上一帧的延迟叠进来，越拖越飘。
+
+   热区宽度 6px：够抓，又不至于让人想点边缘的按钮时误触。
+*/
+const RESIZE_EDGE = 6;
+
+function bindEdgeResize(){
+  if(typeof VSACT === 'undefined' || !VSACT.windowRect) return;
+
+  let mode = null;      // 'n' | 's' | 'e' | 'w' | 组合，如 'nw'
+  let base = null;      // { x, y, w, h, mx, my }
+  let pending = false;
+
+  /* 鼠标在窗口内的位置对应哪条边。角落同时命中两条 → 组合成 'nw' 之类 */
+  function edgeAt(e){
+    const W = window.innerWidth, H = window.innerHeight;
+    let v = '', h = '';
+    if(e.clientY <= RESIZE_EDGE) v = 'n';
+    else if(e.clientY >= H - RESIZE_EDGE) v = 's';
+    if(e.clientX <= RESIZE_EDGE) h = 'w';
+    else if(e.clientX >= W - RESIZE_EDGE) h = 'e';
+    return v + h;
+  }
+
+  const CURSORS = {
+    n: 'ns-resize', s: 'ns-resize', e: 'ew-resize', w: 'ew-resize',
+    nw: 'nwse-resize', se: 'nwse-resize',
+    ne: 'nesw-resize', sw: 'nesw-resize'
+  };
+
+  /* 只在没按住的时候改光标（拖动中改会闪） */
+  window.addEventListener('mousemove', (e) => {
+    if(mode) return;
+    const edge = edgeAt(e);
+    document.body.style.cursor = CURSORS[edge] || '';
+  }, true);
+
+  window.addEventListener('mousedown', (e) => {
+    if(e.button !== 0) return;
+    const edge = edgeAt(e);
+    if(!edge) return;
+    // 标题栏上的按钮优先
+    if(e.target.closest('.win-btns')) return;
+    VSACT.windowRect().then(r => {
+      if(!r || !r.ok) return;
+      base = { x: r.x, y: r.y, w: r.w, h: r.h,
+               mx: e.screenX, my: e.screenY };
+      mode = edge;
+    });
+    e.preventDefault();
+  }, true);
+
+  window.addEventListener('mousemove', (e) => {
+    if(!mode || !base || pending) return;
+    pending = true;
+    const dx = e.screenX - base.mx;
+    const dy = e.screenY - base.my;
+
+    let { x, y, w, h } = base;
+    if(mode.indexOf('e') >= 0) w = base.w + dx;
+    if(mode.indexOf('s') >= 0) h = base.h + dy;
+    if(mode.indexOf('w') >= 0) { w = base.w - dx; x = base.x + dx; }
+    if(mode.indexOf('n') >= 0) { h = base.h - dy; y = base.y + dy; }
+
+    VSACT.windowResize(x, y, w, h).then(() => { pending = false; });
+  }, true);
+
+  function end(){
+    mode = null;
+    base = null;
+    document.body.style.cursor = '';
+  }
+  window.addEventListener('mouseup', end, true);
+  window.addEventListener('blur', end);
+}
+
+
 function testNotify(kind){
   const key = 'web.notify.' + kind;
   const label = typeof t === 'function' ? t(key) : kind;
@@ -884,6 +969,7 @@ bindStaticSelects();
 function tryBindDrag(){
   if(typeof VSACT !== 'undefined' && VSACT.windowPos){
     bindTitlebarDrag();
+    bindEdgeResize();
     return true;
   }
   return false;

@@ -120,6 +120,20 @@ def main():
     except Exception as e:
         check("窗口操作可调用", False, repr(e))
 
+    print("\n[9] 拖边缩放的两个接口在")
+    check("有 window_rect", "def window_rect" in br)
+    check("有 window_resize", "def window_resize" in br)
+    # 撞到最小尺寸时必须补偿 x/y，否则从左边拖到最小后会整体平移
+    try:
+        seg = br[br.index("def window_resize"):]
+        seg = seg[:seg.index("def remove_folder")]
+        check("缩到最小会补偿 x/y",
+              "x += (w - min_w)" in seg.replace(" ", " ")
+              or "x += (w - min_w)" in seg,
+              "不补偿的话窗口会整体漂移")
+    except Exception as e:
+        check("能定位 window_resize 方法体", False, repr(e))
+
     print("\n" + "=" * 56)
     print("结果：通过 %d　失败 %d" % (PASS, FAIL))
     print("=" * 56)

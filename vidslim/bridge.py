@@ -890,6 +890,63 @@ class Bridge:
         except Exception:
             return {"ok": False}
 
+    def window_rect(self) -> Dict[str, Any]:
+        """
+        窗口的位置和大小（屏幕坐标，含边框）。
+
+        拖边缩放的基准值：按下时取一次，之后按鼠标位移增量算新尺寸。
+        不能用 pywebview 的 window.width/height —— 无边框窗口上它算的是
+        客户区，和 SetWindowPos 要的外部尺寸差一圈（踩过）。
+        """
+        try:
+            hwnd = self._hwnd()
+            if not hwnd:
+                return {"ok": False}
+            import ctypes
+            r = (ctypes.c_long * 4)()
+            ctypes.windll.user32.GetWindowRect(hwnd, ctypes.byref(r))
+            return {"ok": True,
+                    "x": int(r[0]), "y": int(r[1]),
+                    "w": int(r[2] - r[0]), "h": int(r[3] - r[1])}
+        except Exception:
+            return {"ok": False}
+
+    def window_resize(self, x: int, y: int, w: int, h: int) -> Dict[str, Any]:
+        """
+        把窗口摆到 (x, y)、尺寸改成 w×h。拖边缩放用。
+
+        和 window_move 一样走 SetWindowPos：pywebview 的 resize 会经过
+        WinForms 的 SizeFromClientSize，在无边框窗口上会多减一圈边框，
+        越拖越小（踩过）。
+        """
+        try:
+            hwnd = self._hwnd()
+            if not hwnd:
+                return {"ok": False}
+            import ctypes
+            min_w, min_h = config.MIN_WINDOW_W, config.MIN_WINDOW_H
+            w = int(w)
+            h = int(h)
+            x = int(x)
+            y = int(y)
+            # 撞到最小尺寸就把 x/y 补偿回来，让**右/下边缘停在原地**。
+            # 不补偿的话：从左边往右拖到最小之后继续拖，前端算出的 x 还在增大，
+            # 窗口会整体往右平移，看起来是"拖边变成了拖动整个窗口"（踩过）。
+            if w < min_w:
+                x += (w - min_w)      # w 小于下限，差值负，x 往回补
+                w = min_w
+            if h < min_h:
+                y += (h - min_h)
+                h = min_h
+            SWP_NOZORDER = 0x0004
+            SWP_NOACTIVATE = 0x0010
+            ctypes.windll.user32.SetWindowPos(
+                hwnd, 0, x, y, w, h,
+                SWP_NOZORDER | SWP_NOACTIVATE)
+            return {"ok": True}
+        except Exception:
+            return {"ok": False}
+
     def remove_folder(self, path: str) -> Dict[str, Any]:
         """
         移除一条路径。草稿和队列都要清。
