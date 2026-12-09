@@ -137,6 +137,9 @@ class Bridge:
         self.engine = engine
         self._autoshutdown = autoshutdown
         self._window = None
+        # 主窗口句柄。attach_window 里填，这里是兜底初值 ——
+        # win_toggle_max / win_is_maximized 会用到，不能等到那时才存在。
+        self._win_hwnd = 0
         self._dirty = threading.Event()
         self._stop = threading.Event()
         self._pusher: Optional[threading.Thread] = None
@@ -1951,10 +1954,27 @@ class Bridge:
         最大化 / 还原。返回当前是否最大化，供界面切换按钮图标。
 
         不用 toggle_fullscreen：那是全屏（盖住任务栏），与"最大化"不是一回事。
+
+        **不能用 self._window.state 判断当前状态**：我们接管了 WM_NCCALCSIZE
+        之后，pywebview 记录的状态和系统真实状态会脱节 —— 表现为最大化一次
+        之后就再也还原不了（按钮点了只会在"最大化"上重复），从托盘重新
+        显示时也带着错的状态（踩过）。
+        改成直接问系统 IsZoomed，那是唯一可靠的依据。
         """
         if not self._window:
             return {"ok": False, "maximized": False}
         try:
+            hwnd = getattr(self, "_win_hwnd", 0) or self._find_main_hwnd()
+            if hwnd:
+                user32 = ctypes.windll.user32
+                SW_MAXIMIZE, SW_RESTORE = 3, 9
+                if user32.IsZoomed(ctypes.c_void_p(hwnd)):
+                    user32.ShowWindow(ctypes.c_void_p(hwnd), SW_RESTORE)
+                    return {"ok": True, "maximized": False}
+                user32.ShowWindow(ctypes.c_void_p(hwnd), SW_MAXIMIZE)
+                return {"ok": True, "maximized": True}
+
+            # 拿不到句柄才退回 pywebview 的接口
             state = self._window.state
             if state == "maximized":
                 self._window.restore()
@@ -1963,6 +1983,51 @@ class Bridge:
             return {"ok": True, "maximized": True}
         except Exception:
             logger.warn("maximize failed: " + traceback.format_exc(limit=2))
+            return {"ok": False, "maximized": False}
+
+    def _find_main_hwnd(self) -> int:
+        """按标题 + 可见 + 宽度找主窗口（托盘窗口同名，靠尺寸区分）。"""
+        try:
+            import ctypes
+            u = ctypes.windll.user32
+            best = []
+            WNDENUMPROC = ctypes.WINFUNCTYPE(
+                ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p)
+
+            def cb(h, _):
+                buf = ctypes.create_unicode_buffer(256)
+                u.GetWindowTextW(h, buf, 256)
+                if buf.value != config.APP_NAME or not u.IsWindowVisible(h):
+                    return 1
+                r = (ctypes.c_long * 4)()
+                u.GetWindowRect(h, ctypes.byref(r))
+                if r[2] - r[0] >= 400:
+                    best.append((r[2] - r[0], h))
+                return 1
+
+            u.EnumWindows(WNDENUMPROC(cb), 0)
+            if best:
+                best.sort(reverse=True)
+                self._win_hwnd = int(best[0][1])
+                return self._win_hwnd
+        except Exception:
+            pass
+        return 0
+
+    def win_is_maximized(self) -> Dict[str, Any]:
+        """
+        当前是否最大化。界面在显示 / 从托盘恢复后要重新问一次，
+        否则按钮图标会停在错的状态（踩过）。
+        """
+        try:
+            import ctypes
+            hwnd = getattr(self, "_win_hwnd", 0) or self._find_main_hwnd()
+            if hwnd:
+                return {"ok": True, "maximized": bool(
+                    ctypes.windll.user32.IsZoomed(ctypes.c_void_p(hwnd)))}
+            return {"ok": True,
+                    "maximized": self._window.state == "maximized"}
+        except Exception:
             return {"ok": False, "maximized": False}
 
     def win_close(self) -> Dict[str, Any]:

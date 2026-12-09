@@ -2124,11 +2124,28 @@
     winMinimize: function () { return call('win_minimize'); },
     winToggleMax: function () {
       return call('win_toggle_max').then(r => {
-        const btn = document.getElementById('btn-max');
-        if (btn && r) btn.textContent = r.maximized ? '❐' : '▢';
+        if (r) syncMaxButton(r.maximized);
       });
     },
     winClose: function () { return call('win_close'); }
+  };
+
+  /* 最大化按钮的图标要跟着**真实状态**走。
+     不能只在点击后切换：窗口从托盘重新显示、被系统快捷键改了状态时，
+     按钮会停在错的图标上（踩过：显示"最大化"图标但窗口已经最大化了）。 */
+  function syncMaxButton(maximized) {
+    const btn = document.getElementById('btn-max');
+    if (!btn) return;
+    btn.textContent = maximized ? '❐' : '▢';
+    btn.title = maximized ? t('win.restore') : t('win.maximize');
+  }
+  window.syncMaxButton = syncMaxButton;
+
+  /* 主动问一次后端当前状态 */
+  window.refreshMaxButton = function () {
+    return call('win_is_maximized').then(r => {
+      if (r && r.ok) syncMaxButton(r.maximized);
+    }).catch(() => {});
   };
 
   /* 极简提示条：3 秒后自己消失 */
@@ -2160,6 +2177,9 @@
     // 一份内存集合）的遗留 —— 现在勾选存在队列任务上，初始化时清掉
     // 等于"一启动就全部取消勾选"，会被算成 0 条待执行（踩过）。
     refreshRules();
+    // 启动时问一次窗口状态，让最大化按钮的图标对上 ——
+    // 上次退出时是最大化的，启动会恢复成最大化，图标不能还画着"最大化"。
+    window.refreshMaxButton();
   }
 
   function whenReady() {

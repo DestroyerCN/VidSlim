@@ -437,7 +437,24 @@ class WebApp:
         try:
             if self.window:
                 self.window.show()
-                self.window.restore()
+                # 这里**不能**无条件 restore()：它的本意是从"最小化"恢复，
+                # 但会把"最大化"也一并还原掉 —— 表现为从托盘打开后窗口
+                # 变成原来大小，而界面按钮还画着"最大化"的图标（踩过）。
+                # 只在最小化时才还原。
+                try:
+                    import ctypes
+                    hwnd = getattr(self.bridge, "_win_hwnd", 0)
+                    if hwnd and ctypes.windll.user32.IsIconic(
+                            ctypes.c_void_p(hwnd)):
+                        self.window.restore()
+                except Exception:
+                    pass
+                # 窗口重新显示后，把最大化按钮的图标同步成真实状态
+                try:
+                    self.window.evaluate_js(
+                        "window.refreshMaxButton && window.refreshMaxButton()")
+                except Exception:
+                    pass
         except Exception:
             pass
 

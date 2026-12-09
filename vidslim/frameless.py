@@ -56,9 +56,18 @@ SWP_FRAMECHANGED = 0x0020
 
 WVR_REDRAW = 0x0300
 
-# 收多少像素。1 = 视觉上几乎看不到线；给 1px 是为了让系统仍认得出
-# 边缘热区（完全返回 0 也能收掉，但热区会彻底消失，拖边缩不回来）。
-BORDER_PX = 1
+# 收多少像素。
+#
+# **必须保持 0。** 曾经设成 1（想让系统保留 1px 缩放热区），实测有两个后果：
+#   1. 每次「最大化 -> 还原」窗口缩小 2px，反复几次越用越小。
+#      原因是 WinForms 的 Form.SizeFromClientSize 按默认边框度量反算窗口尺寸，
+#      我们改过 rgrc 之后它对不上，误差每次累积。
+#   2. 那个 1px 热区其实也保不住 —— WebView2 承载在子窗口里，
+#      会替整个客户区应答命中测试，父窗口收不到边缘的位置查询。
+#
+# 设成 0 之后：非客户区 0x0、尺寸零漂移、四周不再有深灰带。
+# 视觉上边缘那一道浅线是 background_color 与页面色的过渡，不是系统边框。
+BORDER_PX = 0
 
 # 挂在窗口过程上的回调。必须住在这里保住引用，见上文约束 2。
 _subclass_proc = None
@@ -152,8 +161,9 @@ def _make_proc():
                     mmi.ptMaxSize.y = h
                     mmi.ptMaxPosition.x = mi.rcWork.left - mi.rcMonitor.left
                     mmi.ptMaxPosition.y = mi.rcWork.top - mi.rcMonitor.top
-                    mmi.ptMaxTrackSize.x = w
-                    mmi.ptMaxTrackSize.y = h
+                    # **不要设 ptMaxTrackSize**。它是"拖拽能拉到多大"的上限，
+                    # 等于工作区的话，SW_RESTORE 会按这个约束重算尺寸，
+                    # 每次还原都比原来小 2px（正好两个 1px 收边），越用越小。
                     return 0
         except Exception:
             logger.warn("frameless proc failed: "

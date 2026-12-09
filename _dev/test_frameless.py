@@ -50,7 +50,10 @@ def main():
     check("GWL_STYLE = -16", F.GWL_STYLE == -16)
     check("WS_THICKFRAME = 0x40000", F.WS_THICKFRAME == 0x00040000)
     check("WVR_REDRAW = 0x300", F.WVR_REDRAW == 0x0300)
-    check("收边宽度是 1px", F.BORDER_PX == 1, F.BORDER_PX)
+    # 必须是 0：设成 1 会让每次最大化/还原缩小 2px（WinForms 按默认边框
+    # 度量反算尺寸，改过 rgrc 后对不上，误差累积，踩过）
+    check("收边宽度是 0（不能是 1，否则还原会漂移）", F.BORDER_PX == 0,
+          "当前 " + str(F.BORDER_PX))
 
     print("\n[2] 回调对象必须保住引用（否则 GC 后一碰就崩）")
     check("有模块级变量持有回调", re.search(
