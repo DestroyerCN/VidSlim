@@ -945,6 +945,41 @@ class Bridge:
                 if "n" in mode:
                     y += (h - min_h)
                 h = min_h
+
+            # 拖顶边往上、或拖左边往左时，窗口会被推出屏幕。
+            # Windows 虽然会挡住一部分，但**尺寸已经按越界的值算好了**，
+            # 表现为窗口一边被卡住、一边继续拉长（用户截图里就是界面
+            # 只画在上半、下半全空，而且拉不回来）。
+            # 所以必须在提交前把位置夹进工作区，**并按夹紧后的位置反算尺寸**。
+            if "n" in mode or "w" in mode:
+                monitor = ctypes.windll.user32.MonitorFromWindow(
+                    ctypes.c_void_p(hwnd), 2)      # 2 = MONITOR_DEFAULTTONEAREST
+
+                class _RECT(ctypes.Structure):
+                    _fields_ = [("left", ctypes.c_long), ("top", ctypes.c_long),
+                                ("right", ctypes.c_long), ("bottom", ctypes.c_long)]
+
+                class _MI(ctypes.Structure):
+                    _fields_ = [("cbSize", ctypes.c_ulong), ("rcMonitor", _RECT),
+                                ("rcWork", _RECT), ("dwFlags", ctypes.c_ulong)]
+
+                mi = _MI()
+                mi.cbSize = ctypes.sizeof(_MI)
+                if ctypes.windll.user32.GetMonitorInfoW(
+                        ctypes.c_void_p(monitor), ctypes.byref(mi)):
+                    if "n" in mode and y < mi.rcWork.top:
+                        # 顶边顶到工作区上沿：高度收缩同样的量，下边缘不动
+                        h -= (mi.rcWork.top - y)
+                        y = mi.rcWork.top
+                    if "w" in mode and x < mi.rcWork.left:
+                        w -= (mi.rcWork.left - x)
+                        x = mi.rcWork.left
+                    # 夹完可能反而小于下限了，再兜一次
+                    if w < min_w:
+                        w = min_w
+                    if h < min_h:
+                        h = min_h
+
             SWP_NOZORDER = 0x0004
             SWP_NOACTIVATE = 0x0010
             ctypes.windll.user32.SetWindowPos(

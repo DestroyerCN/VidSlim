@@ -656,13 +656,21 @@ function bindEdgeResize(){
     e.preventDefault();
   }, true);
 
-  /* 一帧只发一次 SetWindowPos。
-     以前是"请求返回前不发新的"，IPC 一快就变成每个 mousemove 都发一次，
-     每次 SetWindowPos 都会触发一次完整重排 + 重绘 —— 拖起来整窗闪。
-     现在攒到下一帧统一发，而且和上次发过的矩形一样就跳过。 */
+  /* 一帧只发一次 SetWindowPos，并且**等上一次返回再发下一次**。
+     两个约束缺一不可：
+       - 只做 rAF：IPC 异步，连续几帧的请求会堆在管道里，窗口按乱序
+         落地，看起来就是闪 + 抖。
+       - 只做「等返回」：IPC 一快就退化成每个 mousemove 都发一次。
+     合起来：攒到下一帧取最新坐标，上一次没回来就先压着，回来立刻补发。
+     拖顶边时 y 和 h 同时变，最容易暴露这个乱序问题（用户只报顶边闪）。 */
+  let inFlight = false;
+  let queued = false;
+
   function flush(){
     rafId = 0;
     if(!mode || !base || !latest) return;
+    if(inFlight){ queued = true; return; }
+
     const dx = latest.sx - base.mx;
     const dy = latest.sy - base.my;
 
@@ -676,7 +684,13 @@ function bindEdgeResize(){
     if(sig === lastSent) return;     // 这一帧没动，不打扰窗口
     lastSent = sig;
 
-    VSACT.windowResize(x, y, w, h, mode);
+    inFlight = true;
+    queued = false;
+    VSACT.windowResize(x, y, w, h, mode).then(() => {
+      inFlight = false;
+      // 拖动中被压住的最后一帧，回来立刻补上
+      if(queued && mode && !rafId) rafId = requestAnimationFrame(flush);
+    });
   }
 
   window.addEventListener('mousemove', (e) => {
@@ -691,6 +705,7 @@ function bindEdgeResize(){
     base = null;
     latest = null;
     lastSent = '';
+    queued = false;      // inFlight 不重置：那个请求还在路上，回来会自己清
     document.body.style.cursor = '';
   }
   window.addEventListener('mouseup', end, true);
