@@ -485,6 +485,64 @@
       const box = el.querySelector('.select-box span');
       if (box) box.textContent = hit.textContent;
     });
+
+    // 输出位置：互斥单选 + 目标目录（只读显示）
+    renderOutputMode(rule);
+  }
+
+  /* 输出位置：源文件夹 / 指定目录 二选一 */
+  function renderOutputMode(rule) {
+    const mode = rule.output_mode === 'custom' ? 'custom' : 'source';
+    document.querySelectorAll('#rule-output-mode input[name="rule-output"]')
+      .forEach(inp => { inp.checked = (inp.value === mode); });
+    const row = document.getElementById('rule-output-dir-row');
+    if (row) row.classList.toggle('show', mode === 'custom');
+    const text = document.getElementById('rule-output-dir');
+    if (text) {
+      const dir = rule.output_dir || '';
+      text.textContent = dir || t('rules.output.none');
+      text.title = dir;
+      text.classList.toggle('is-empty', !dir);
+    }
+  }
+
+  function bindOutputMode() {
+    const box = document.getElementById('rule-output-mode');
+    if (box && !box.dataset.bound) {
+      box.dataset.bound = '1';
+      box.addEventListener('change', function (e) {
+        const inp = e.target.closest('input[name="rule-output"]');
+        if (!inp) return;
+        // 选「指定目录」但还没选过路径：先让用户挑，挑完再一起提交，
+        // 不先写一个空目录进规则（后端会把空的退回 source，白写一次）
+        if (inp.value === 'custom' && !(RULE_STATE.rule || {}).output_dir) {
+          pickOutputDir();
+          return;
+        }
+        window.applyRuleField('output_mode', inp.value);
+      });
+    }
+    const browse = document.getElementById('rule-output-browse');
+    if (browse && !browse.dataset.bound) {
+      browse.dataset.bound = '1';
+      browse.addEventListener('click', pickOutputDir);
+    }
+  }
+
+  /* 选目录 → 存盘。取消选择时把单选取回原来那项 */
+  function pickOutputDir() {
+    const prev = (RULE_STATE.rule || {}).output_mode || 'source';
+    const back = function () {
+      document.querySelectorAll('#rule-output-mode input[name="rule-output"]')
+        .forEach(inp => { inp.checked = (inp.value === prev); });
+      renderOutputMode(RULE_STATE.rule || {});
+    };
+    call('pick_output_dir').then(r => {
+      if (!r || !r.ok || !r.path) { back(); return; }
+      // 选到目录 = 自动切到「指定目录」模式，两件事一起存
+      window.applyRuleField('output_dir', r.path);
+      window.applyRuleField('output_mode', 'custom');
+    }).catch(back);
   }
 
   /* 编码器：三态徽标 + 逐个说明 + 不支持时的红色选中态 */
@@ -2058,6 +2116,7 @@
     bindAbout();
     bindSubPick();
     bindInfoDots();
+    bindOutputMode();
     // 先取词表再渲染，否则首屏会先闪一下中文
     call('settings').then(cfg => {
       if (!cfg) return;

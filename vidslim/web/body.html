@@ -465,6 +465,27 @@
               </div>
             </div>
             <div class="group-card">
+              <h3 data-i18n="rules.output">输出位置</h3>
+              <!-- 单选用圆形（radio），与"多选布尔值用方形"的行业惯例一致 -->
+              <div class="radio-list" id="rule-output-mode">
+                <label class="radio-row">
+                  <span class="radio"><input type="radio" name="rule-output" value="source" checked><span class="radio-dot"></span></span>
+                  <span class="meta"><span class="radio-title" data-i18n="rules.output.source">输出到源文件夹</span><span class="sub-hint" data-i18n="rules.output.source_hint">在每个源文件夹下创建 vsOutput</span></span>
+                </label>
+                <label class="radio-row">
+                  <span class="radio"><input type="radio" name="rule-output" value="custom"><span class="radio-dot"></span></span>
+                  <span class="meta"><span class="radio-title" data-i18n="rules.output.custom">输出到指定目录</span><span class="sub-hint" data-i18n="rules.output.custom_hint">在该目录下创建 vsOutput 存放成品</span></span>
+                </label>
+              </div>
+              <div class="form-row output-dir-row" id="rule-output-dir-row">
+                <div class="label" data-i18n="rules.output.dir">目标目录</div>
+                <div class="path-pick">
+                  <div class="path-pick-text" id="rule-output-dir"></div>
+                  <button class="btn btn-xs" id="rule-output-browse" data-i18n="rules.output.browse">选择</button>
+                </div>
+              </div>
+            </div>
+            <div class="group-card">
               <h3 data-i18n="rules.gates">跳过与保留条件</h3>
               <div class="form-row"><div class="label"><span data-i18n="rules.skip_action">跳过处理</span><span class="info-dot" data-tip="tip.skip_action"><svg class="i i-xs"><use href="#i-info"/></svg></span></div>
                 <div class="select" data-select data-key="skip_action"><div class="select-box"><span data-i18n="state.skipped">跳过</span><span class="chev">▼</span></div>

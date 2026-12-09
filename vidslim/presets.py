@@ -69,6 +69,8 @@ CHANNEL_MODES = ("stereo", "keep")
 SUBTITLE_MODES = ("mov_text", "drop")
 # 判定跳过时输出目录里放什么（每条规则各自独立）
 SKIP_ACTIONS = ("skip", "copy", "remux")
+# 成品放哪：压在源文件夹（默认）还是指定目录下再建 vsOutput
+OUTPUT_MODES = ("source", "custom")
 # "burn"（烧进画面）暂不开放：它要把字幕先抽成文件再压进画面，
 # 等于重编码一次、字幕边缘会糊，而且 libass 在打包版里不一定可用。
 # 见到就降级成内封并提示，绝不静默当成已生效。
@@ -219,6 +221,14 @@ class Rule:
     sample_duration: float = 20.0
     sample_positions: List[float] = field(default_factory=lambda: [0.15, 0.85])
     coarse: bool = True
+
+    # ---- 输出位置 ----
+    # 压在源文件夹（默认，和改造前一致）还是压到指定目录。
+    # 指定目录下会**再建一层 OUTPUT_DIR_NAME**（vsOutput），
+    # 不直接把成品摊在用户选的那个目录里 —— 那个目录可能是桌面或下载区。
+    # 每条规则各存一份，换规则就换输出位置。
+    output_mode: str = "source"    # source / custom
+    output_dir: str = ""           # 仅 output_mode == "custom" 时生效
 
     # ---- 校验与失败 ----
     # 注意：没有"画质打分下限"这个字段。VMAF 目前只记录分数、写进报告，
@@ -556,6 +566,23 @@ def sanitize(rule: Rule) -> Tuple[Rule, List[str]]:
     if retries != rule.retries:
         note("失败重试", rule.retries, retries)
         rule.retries = retries
+
+    # 输出位置。选了 custom 但目录是空的/不存在 → 退回 source，
+    # 否则压缩时会因为目标目录不存在直接失败（用户只会看到"全部失败"）。
+    if rule.output_mode not in OUTPUT_MODES:
+        note("输出位置", rule.output_mode, "source")
+        rule.output_mode = "source"
+    if rule.output_mode == "custom":
+        d = (rule.output_dir or "").strip()
+        if not d or not os.path.isdir(d):
+            if d:
+                note("输出目录", d, "（不存在，已退回源文件夹）")
+            rule.output_mode = "source"
+            rule.output_dir = ""
+        else:
+            rule.output_dir = d
+    else:
+        rule.output_dir = ""
 
     # 这两个是"不给选项"的固定项，被手改回来也要按规矩走
     if rule.preset not in ("p1", "p2", "p3", "p4", "p5", "p6", "p7"):

@@ -121,6 +121,7 @@ _RULE_EDITABLE = {
     "audio_bitrate", "audio_channels", "subtitle",
     "skip_factor", "min_saving", "skip_action",
     "vmaf_every", "retries",
+    "output_mode", "output_dir",
 }
 
 
@@ -443,6 +444,37 @@ class Bridge:
             paths = [str(result)] if result else []
         return {"paths": paths, "path": paths[0] if paths else ""}
 
+    def pick_output_dir(self) -> Dict[str, Any]:
+        """
+        给「输出到指定目录」挑一个目录。**单选**。
+
+        和 pick_folder 分开是因为语义不同：那个是往队列里加路径，
+        这个是选成品存放位置，多选没有意义。
+        返回 {"ok": bool, "path": str}；用户取消时 ok=False。
+        """
+        if not self._window:
+            return {"ok": False, "path": ""}
+        try:
+            wv = __import__("webview")
+            kind = getattr(getattr(wv, "FileDialog", None), "FOLDER", None)
+            if kind is None:
+                kind = wv.FOLDER_DIALOG
+            result = self._window.create_file_dialog(
+                kind, allow_multiple=False)
+        except Exception:
+            logger.warn("pick_output_dir 失败: "
+                        + traceback.format_exc(limit=2))
+            return {"ok": False, "path": ""}
+        if not result:
+            return {"ok": False, "path": ""}
+        if isinstance(result, (list, tuple)):
+            path = str(result[0]) if result else ""
+        else:
+            path = str(result)
+        if not path or not os.path.isdir(path):
+            return {"ok": False, "path": ""}
+        return {"ok": True, "path": os.path.abspath(path)}
+
     def probe_subdirs(self, path: str) -> Dict[str, Any]:
         """
         选中文件夹后判断要不要弹"选择子目录"的窗口。
@@ -527,7 +559,18 @@ class Bridge:
             return {"ok": False}
         target = path
         if kind == "output":
-            out = os.path.join(path, config.OUTPUT_DIR_NAME)
+            # 输出目录可能不在路径下面（规则选了指定目录），
+            # 所以先问引擎这条路径的 job —— 它有 out_dir 属性。
+            out = ""
+            try:
+                for job in self.engine.jobs:
+                    if job.path == path:
+                        out = job.out_dir
+                        break
+            except Exception:
+                out = ""
+            if not out:
+                out = os.path.join(path, config.OUTPUT_DIR_NAME)
             if os.path.isdir(out):
                 target = out
         if not os.path.isdir(target):

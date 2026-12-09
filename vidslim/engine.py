@@ -295,6 +295,19 @@ class FolderJob:
 
     @property
     def out_dir(self) -> str:
+        """
+        成品目录。
+
+        规则选了「指定目录」时，在用户那个目录下**再建一层 vsOutput**，
+        不把成品直接摊在所选目录里 —— 那个目录可能是桌面、下载区，
+        摊一地很难收。两种模式的目录名一致，用户看着也统一。
+        规则还没绑定（扫描前）时按源文件夹处理。
+        """
+        rule = self.rule
+        if getattr(rule, "output_mode", "source") == "custom":
+            base = (getattr(rule, "output_dir", "") or "").strip()
+            if base:
+                return os.path.join(base, config.OUTPUT_DIR_NAME)
         return os.path.join(self.path, config.OUTPUT_DIR_NAME)
 
     @property

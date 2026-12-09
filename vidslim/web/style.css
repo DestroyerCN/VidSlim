@@ -573,6 +573,56 @@ tr.sub-row.collapsed{display:none}
 .seg button.active{background:var(--accent);color:var(--on-accent);font-weight:600}
 .input{height:36px;border:1px solid var(--border);background:var(--card);border-radius:var(--radius-sm);padding:0 12px;font-size:13px;color:var(--text);width:100%}
 .input:focus{outline:none;border-color:var(--accent)}
+/* ---- 单选列表（圆形） ----
+   互斥选项用圆点复选样式用方形，是桌面软件的通行约定：
+   圆点 = 选一个，方框 = 可以同时勾多个。两者不能混用。 */
+.radio-list{display:flex;flex-direction:column;gap:2px}
+.radio-row{
+  display:flex;align-items:center;gap:10px;padding:9px 10px;
+  border-radius:var(--radius-sm);cursor:pointer;
+}
+.radio-row:hover{background:var(--lift-2)}
+/* 标题与说明上下两行，和开关那组同一套排法 */
+.radio-row .meta{
+  flex:1 1 auto;min-width:0;
+  display:flex;flex-direction:column;gap:3px;
+}
+.radio-row .radio-title{font-size:13px;color:var(--text)}
+.radio-row .sub-hint{font-size:11.5px;color:var(--text-3);line-height:1.5}
+.radio{position:relative;width:16px;height:16px;flex:none;display:inline-block}
+.radio input{
+  position:absolute;inset:0;width:100%;height:100%;margin:0;
+  opacity:0;cursor:pointer;
+}
+/* 圆环 + 实心点：未选是空心圈，选中是圈内一个点 */
+.radio-dot{
+  position:absolute;inset:0;border-radius:50%;
+  border:1.5px solid var(--lift-ring-hover);
+  transition:border-color .12s;
+  pointer-events:none;
+}
+.radio-dot::after{
+  content:"";position:absolute;inset:3px;border-radius:50%;
+  background:var(--accent);transform:scale(0);
+  transition:transform .12s;
+}
+.radio input:checked + .radio-dot{border-color:var(--accent)}
+.radio input:checked + .radio-dot::after{transform:scale(1)}
+.radio input:focus-visible + .radio-dot{outline:2px solid var(--accent);outline-offset:2px}
+
+/* 目录选择行：左边只读路径，右边按钮 */
+.path-pick{display:flex;align-items:center;gap:8px;min-width:0}
+.path-pick-text{
+  flex:1;min-width:0;height:26px;line-height:26px;padding:0 9px;
+  background:var(--panel);border:1px solid var(--border);border-radius:6px;
+  font-size:12px;color:var(--text);white-space:nowrap;
+  overflow:hidden;text-overflow:ellipsis;
+}
+.path-pick-text.is-empty{color:var(--text-3)}
+/* 选了「源文件夹」时整行收起，跟单项互斥关系一致 */
+.output-dir-row{display:none}
+.output-dir-row.show{display:grid}
+
 /* 自定义配色：色块按钮 + 恢复按钮 */
 .color-field{display:flex;align-items:center;gap:8px}
 .color-chip{
@@ -1093,25 +1143,36 @@ tr.sub-row.collapsed{display:none}
 .queue-row.unchecked{opacity:.5}
 .queue-row.unchecked:hover{opacity:.75}
 
-/* ---- 圆形勾选点 ----
-   不用 <input type=checkbox>：原生框做不出"实心圆点"，而开关样式
-   又像布尔开关、不像"选中"。自己画一个更贴合队列的语义。 */
+/* ---- 方形勾选框 ----
+   多选布尔值用方形，与"互斥单选用圆点"分开 —— 这是桌面软件约定。
+   不用 <input type=checkbox>：原生框的配色不完全跟主题走，
+   深色下会露出系统蓝；自绘能和其他控件统一。 */
 .pick{
+  position:relative;
   width:18px;height:18px;padding:0;border:0;background:none;
   display:inline-flex;align-items:center;justify-content:center;
-  cursor:pointer;border-radius:50%;vertical-align:middle;
+  cursor:pointer;border-radius:6px;vertical-align:middle;
 }
 .pick svg{width:16px;height:16px;display:block}
 .pick .pick-ring{
   fill:none;stroke:var(--lift-ring);stroke-width:1.4;
-  transition:stroke .12s;
+  transition:stroke .12s,fill .12s;
 }
-.pick .pick-dot{fill:var(--accent);opacity:0;transition:opacity .12s}
+.pick .pick-tick{
+  fill:none;stroke:var(--on-accent);stroke-width:1.9;
+  stroke-linecap:round;stroke-linejoin:round;
+  opacity:0;transition:opacity .12s;
+}
 .pick:hover .pick-ring{stroke:var(--lift-ring-hover)}
-.pick.on .pick-ring{stroke:var(--accent)}
-.pick.on .pick-dot{opacity:1}
-/* 部分选中：点小一点、半透明，和"全选"区分开 */
-.pick.half .pick-dot{opacity:.55;transform:scale(.55);transform-origin:center}
+.pick.on .pick-ring{stroke:var(--accent);fill:var(--accent)}
+.pick.on .pick-tick{opacity:1}
+/* 部分选中（全选框）：实心底 + 一条短横，和"全选"区分开 */
+.pick.half .pick-ring{stroke:var(--accent);fill:var(--accent)}
+.pick.half .pick-tick{display:none}
+.pick.half::after{
+  content:"";position:absolute;width:7px;height:1.9px;border-radius:1px;
+  background:var(--on-accent);
+}
 .pick[disabled]{opacity:.3;cursor:default}
 
 /* ---- 删除按钮：常态是垃圾桶图标，点了才变红色「确认」 ----

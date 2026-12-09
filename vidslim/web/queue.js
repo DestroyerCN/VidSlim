@@ -404,8 +404,8 @@
         ' role="checkbox" aria-checked="' +
         (allOn ? 'true' : (some ? 'mixed' : 'false')) + '">' +
         '<svg viewBox="0 0 16 16" aria-hidden="true">' +
-        '<circle cx="8" cy="8" r="7" class="pick-ring"/>' +
-        '<circle cx="8" cy="8" r="4" class="pick-dot"/></svg></button>';
+        '<rect x="1.2" y="1.2" width="13.6" height="13.6" rx="3" class="pick-ring"/>' +
+        '<path d="M4.6 8.2 L7 10.6 L11.6 5.4" class="pick-tick"/></svg></button>';
       var allBtn = allCell.querySelector('.pick-all');
       allBtn.addEventListener('click', function () {
         var want = !allOn;
@@ -452,9 +452,10 @@
     var sortable = !isDone && !isRunning && !isStale;
     var checked = v.checked !== false;
 
-    // ---- 勾选：圆形选择点 ----
-    // 用按钮自绘而不是 <input type=checkbox>：原生框在深色主题下没法做成
-    // 圆形实心点，而 "左右开关" 那个样式又像布尔开关、不像"选中"。
+    // ---- 勾选：方形勾选框 ----
+    // 多选、布尔值 → 方形，这是桌面软件通行约定（圆形/圆点留给与它互斥的单选）。
+    // 仍用按钮自绘：原生 checkbox 的颜色没法完全跟着主题走，
+    // 深色主题下会露出系统蓝。
     var dot;
     if (isDone) {
       dot = '<span class="dim">\u2014</span>';
@@ -464,8 +465,8 @@
         (isRunning ? ' disabled' : '') +
         ' role="checkbox" aria-checked="' + (checked ? 'true' : 'false') + '">' +
         '<svg viewBox="0 0 16 16" aria-hidden="true">' +
-        '<circle cx="8" cy="8" r="7" class="pick-ring"/>' +
-        '<circle cx="8" cy="8" r="4" class="pick-dot"/></svg></button>';
+        '<rect x="1.2" y="1.2" width="13.6" height="13.6" rx="3" class="pick-ring"/>' +
+        '<path d="M4.6 8.2 L7 10.6 L11.6 5.4" class="pick-tick"/></svg></button>';
     }
 
     // ---- 抓手：放在压缩规则左边（用户要求这个位置试手感） ----
