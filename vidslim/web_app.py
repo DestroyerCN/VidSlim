@@ -220,12 +220,25 @@ class WebApp:
             raise RuntimeError(
                 f"界面文件缺失：{INDEX}\n请先运行 _dev/web_build.py 生成。")
 
+        # 窗口几何：上次关在哪就用哪，判断不可用（换显示器、分辨率变了、
+        # 窗口跑到屏幕外）就回退到主屏居中。见 wingeom.resolve。
+        try:
+            from . import wingeom
+            geo = wingeom.resolve(wingeom.load()) or wingeom.centered_default()
+        except Exception:
+            from . import wingeom
+            geo = (100, 100, config.WEB_WINDOW_W, config.WEB_WINDOW_H)
+        gx, gy, gw, gh = geo
+        self._geom = geo
+
         self.window = webview.create_window(
             "VidSlim",
             url=INDEX,
             js_api=self.bridge,
-            width=config.WEB_WINDOW_W,
-            height=config.WEB_WINDOW_H,
+            width=gw,
+            height=gh,
+            x=gx,
+            y=gy,
             min_size=(config.MIN_WINDOW_W, config.MIN_WINDOW_H),
             background_color=self._startup_bg_color(),
             text_select=False,
@@ -250,6 +263,10 @@ class WebApp:
         except Exception:
             logger.warn("frameless hook failed: "
                         + traceback.format_exc(limit=2))
+
+        # 位置和大小在 on_loaded 里用 SetWindowPos 再定一次，见
+        # _apply_geometry。这里放 before_show 不行 —— 那时窗口还没真正
+        # 显示，SetWindowPos 会被随后的显示流程覆盖掉（踩过）。
 
         # 关窗口时不退出，隐藏到托盘（和老 Tk 版一致）。
         # 只在 main() 里开启：测试会自己 create_window 并 destroy，
@@ -325,6 +342,8 @@ class WebApp:
         logger.boot_mark("page loaded")
         for step in (self.enable_resize,
                      lambda: self.bridge.attach_window(self),
+                     # 位置校正必须在 attach_window 之后：那时才拿得到主窗口句柄
+                     self._apply_geometry,
                      self.bridge.push_now,
                      self.bridge.start_push,
                      self.bridge.maybe_resume_on_start):
@@ -534,8 +553,69 @@ class WebApp:
         except Exception:
             logger.warn("tray pause failed")
 
+    def _apply_geometry(self) -> None:
+        """
+        把 create_window 的尺寸精确落到 Windows 的外部矩形上。
+
+        见 create_window 里的说明：create_window 按客户区算，
+        我们要的是 GetWindowRect 那个外部尺寸，两者在无边框窗口上
+        也差一圈边框。这里用 SetWindowPos 直接给定 x/y/w/h。
+        """
+        try:
+            geo = getattr(self, "_geom", None)
+            if not geo:
+                return
+            hwnd = self.bridge._hwnd() if self.bridge else 0
+            if not hwnd:
+                return
+            import ctypes
+            u32 = ctypes.windll.user32
+            SWP_NOZORDER = 0x0004
+            SWP_NOACTIVATE = 0x0010
+            gx, gy, gw, gh = geo
+            u32.SetWindowPos(ctypes.c_void_p(hwnd), None,
+                             int(gx), int(gy), int(gw), int(gh),
+                             SWP_NOZORDER | SWP_NOACTIVATE)
+        except Exception:
+            pass
+
+    def _remember_geometry(self) -> None:
+        """
+        退出前把窗口位置和大小记下来，下次开在同一处。
+
+        用 Win32 的 GetWindowRect 而不是 pywebview 的 width/height：
+        无边框窗口上后者算的是客户区，和我们 create_window 时传的外部
+        尺寸差一圈（见 bridge.window_rect 的说明）。
+
+        最大化时不记 —— 记下来的是"最大化那块屏的尺寸"，下次还原出来
+        就是个占满屏幕的普通窗口，比不记还怪。这时候保留上一次的值。
+        """
+        try:
+            hwnd = self.bridge._hwnd() if self.bridge else 0
+            if not hwnd:
+                return
+            import ctypes
+            import ctypes.wintypes as wt
+            u32 = ctypes.windll.user32
+            if u32.IsZoomed(ctypes.c_void_p(hwnd)):
+                return
+            if u32.IsIconic(ctypes.c_void_p(hwnd)):
+                return
+            r = wt.RECT()
+            if not u32.GetWindowRect(ctypes.c_void_p(hwnd), ctypes.byref(r)):
+                return
+            from . import wingeom
+            wingeom.save(r.left, r.top,
+                         r.right - r.left, r.bottom - r.top)
+        except Exception:
+            try:
+                logger.warn("记住窗口几何失败")
+            except Exception:
+                pass
+
     def _do_quit(self) -> None:
         """托盘退出：先停托盘，再关窗口。"""
+        self._remember_geometry()
         try:
             if getattr(self, "_tray_stop", None):
                 self._tray_stop.set()
@@ -583,6 +663,7 @@ class WebApp:
         新进程抢占时判定出错（老版本踩过，详见开发记录的重启双窗口条目）。
         """
         self._shutdown_quietly_flag = True
+        self._remember_geometry()
         try:
             self._force_destroy = True
             if self.window:
