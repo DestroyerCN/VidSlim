@@ -253,6 +253,31 @@ def main():
         check("text-2 比 text-3 深至少 10 个百分点", p2 - p3 >= 10,
               "%d vs %d" % (p2, p3))
 
+    print("\n[外观设置改完要同步到设置快照]")
+    # 2026-12-10 用户报：启动时浅色，中途改成深色/自定义，一换语言又变回
+    # 启动时那个模式。根因是 LAST_CFG 只在启动时赋值一次，切语言时
+    # applyLanguage 拿它重跑 applySettingsToUi，改过的设置没同步回去就被覆盖了。
+    # 这条盯住"每个写入设置的地方都要回写快照"。
+    web = os.path.join(ROOT, "vidslim", "web")
+    src = {}
+    for name in ("app.js", "appearance.js", "bridge.js"):
+        with open(os.path.join(web, name), encoding="utf-8") as fh:
+            src[name] = fh.read()
+    check("bridge 暴露了 vsPatchCfg",
+          "window.vsPatchCfg = function" in src["bridge.js"])
+    check("主题存盘后同步快照",
+          "_patchCfg({theme: choice})" in src["appearance.js"])
+    check("自定义色存盘后同步快照",
+          'patch[key] = r.value' in src["appearance.js"])
+    check("恢复默认后同步快照",
+          "patch[key] = ''" in src["appearance.js"])
+    check("通用保存入口 applySetting 同步快照",
+          "window.vsPatchCfg(patch)" in src["app.js"])
+    # 外观模块拿不到 bridge 的私有 LAST_CFG，直写会是空操作 —— 盯住别退回去
+    check("appearance 不直接写 LAST_CFG",
+          "LAST_CFG.theme = choice" not in src["appearance.js"]
+          and "LAST_CFG[key]" not in src["appearance.js"])
+
     print("\n" + "=" * 56)
     print("结果：通过 %d　失败 %d" % (PASS, FAIL))
     print("=" * 56)

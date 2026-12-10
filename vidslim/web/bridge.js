@@ -130,6 +130,17 @@
   }
   window.applyLanguage = applyLanguage;
 
+  /* 让别的模块（appearance.js）把改过的设置回写到快照上。
+     LAST_CFG 是这个 IIFE 里的私有变量，外部拿不到 —— 但切语言时
+     applyLanguage 会拿它重跑 applySettingsToUi，所以只要改过任何一项
+     设置，就必须同步进来。否则切一次语言就把刚改的东西回退成
+     启动时那份（用户 2026-12-10 报：启动时浅色，改过主题后切语言
+     又变回浅色）。 */
+  window.vsPatchCfg = function (patch) {
+    if (!LAST_CFG || !patch) return;
+    Object.keys(patch).forEach(function (k) { LAST_CFG[k] = patch[k]; });
+  };
+
   function parseArgs(spec) {
     if (!spec) return null;
     const out = {};

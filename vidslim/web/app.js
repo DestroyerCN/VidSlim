@@ -743,6 +743,16 @@ function applySetting(key, value, label){
       notify(typeof t === 'function' ? t('web.setting.not_saved') : '设置未保存', 'err');
       return;
     }
+    /* 写回 bridge 那份设置快照。
+       切语言时 applyLanguage 会拿快照重跑 applySettingsToUi，不同步的话
+       切一次语言就把这边刚改的值回退成启动时那份（用户 2026-12-10 报的
+       "变回启动时的模式"就是这个）。用 res.value 而不是 value ——
+       后端会做校验和归一化，存的可能不是原样传过去的值。 */
+    if(typeof window.vsPatchCfg === 'function'){
+      var patch = {};
+      patch[key] = (res.value !== undefined ? res.value : value);
+      window.vsPatchCfg(patch);
+    }
     // 语言：整份词表重新取一次，当场换文字，不需要重启。
     // 提示语要用**切换后的语言**写，不能用切换前那句。
     if(key === 'language'){

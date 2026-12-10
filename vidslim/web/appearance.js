@@ -21,6 +21,14 @@
     return VSACT.saveSetting(key, value);
   }
 
+  /* 设置改成功后，把新值写回 bridge 那份快照。
+     LAST_CFG 是 bridge 的私有变量，切语言时它会被拿来重跑
+     applySettingsToUi —— 不同步的话，切一次语言就把刚改的外观
+     回退成启动时那份（用户 2026-12-10 报的那个"变回启动时的模式"）。 */
+  function _patchCfg(patch) {
+    if (typeof window.vsPatchCfg === 'function') window.vsPatchCfg(patch);
+  }
+
   function norm(v) {
     v = (v || '').trim();
     if (!HEX.test(v)) return '';
@@ -111,7 +119,14 @@
         if (!r || !r.ok) {
           window.VSTheme.preview(prev);
           syncThemeSeg(prev);
+          return;
         }
+        /* 存成功了要把这份快照同步过去。
+           LAST_CFG 是启动时那一份，切语言时 applyLanguage 会拿它重跑
+           applySettingsToUi —— 不同步的话，界面会回到"启动时的主题"
+           （用户 2026-12-10 报：启动时浅色，切语言又变回浅色，
+           即使中途改过别的模式）。 */
+        _patchCfg({theme: choice});
       }).catch(function () {
         window.VSTheme.preview(prev);
         syncThemeSeg(prev);
@@ -221,6 +236,11 @@
     call('set_setting', key, hex).then(function (r) {
       if (r && r.ok) {
         syncChip(POP_KIND, r.value || '');
+        /* 同步到快照 —— 否则切语言时 applySettingsToUi 拿旧快照
+           重跑一遍，刚选的颜色会被回退成启动时那份（同 theme 那个坑）。 */
+        var patch = {};
+        patch[key] = r.value || '';
+        _patchCfg(patch);
         if (r.value) {
           var rgb = hexToRgb(r.value);
           var hsv = rgbToHsv(rgb[0], rgb[1], rgb[2]);
@@ -382,7 +402,14 @@
       else window.VSTheme.previewColors(undefined, undefined, '');
       syncChip(kind, '');
       closePop();
-      call('set_setting', key, '');
+      call('set_setting', key, '').then(function (r) {
+        // 同上：清空也要同步，否则切语言会把刚清掉的颜色又装回去
+        if (r && r.ok) {
+          var patch = {};
+          patch[key] = '';
+          _patchCfg(patch);
+        }
+      });
     });
   }
 

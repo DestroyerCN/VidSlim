@@ -11,6 +11,49 @@ Each entry records what changed, why, and what it affects.
 
 ---
 
+## 2026-12-10 切语言会回退成「启动时的外观」（23:20）
+
+**现象**（用户澄清后的准确描述）：不是"变浅色"，是**变回启动时那个模式**。
+启动时是浅色，改过主题或自定义色之后一换语言，就退回浅色；启动时是
+自定义，换语言就退回启动时那份自定义。
+
+### 根因
+
+`bridge.js` 里的 `LAST_CFG` 是**启动那一刻的设置快照**，只在 `loadInitial()`
+赋值一次。而 `applyLanguage()` 结尾会拿它重跑一遍：
+
+```js
+LAST_CFG.language = LANG;
+applySettingsToUi(LAST_CFG);   // 用的是启动时的 theme/custom_bg
+```
+
+中途改过主题时，`appearance.js` 只调了后端 `set_setting`，**没有回写快照**。
+于是切一次语言，`Theme.apply(LAST_CFG)` 就把 `themeChoice` 设回启动时的值。
+
+### 修法
+
+`LAST_CFG` 是 bridge 的私有变量，别的模块拿不到，所以加一个写入口：
+
+```js
+window.vsPatchCfg = function (patch) {
+  if (!LAST_CFG || !patch) return;
+  Object.keys(patch).forEach(k => { LAST_CFG[k] = patch[k]; });
+};
+```
+
+三个写设置的地方全部同步过去：
+
+1. `appearance.js` 主题切换存盘成功后 → `_patchCfg({theme: choice})`
+2. `appearance.js` 自定义色提交 / 恢复默认 → `_patchCfg({[key]: 值})`
+3. `app.js` 的 `applySetting()`（下拉框、开关的通用入口）→ 用 `res.value`
+   回写（后端会做校验和归一化，存的可能不是原样传过去的值）
+
+第 3 条顺带修好了编码器、并发数等所有下拉项的同款问题。
+
+`test_theme.py` 加 6 项盯住这条链路，撤掉任一处同步会立刻 FAIL。
+
+---
+
 ## 2026-12-10 托盘状态行置顶 + 自定义色记忆加固（23:10）
 
 ### 托盘菜单
