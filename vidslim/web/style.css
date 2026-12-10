@@ -32,8 +32,13 @@
      次级文字还是灰的"这种割裂。 */
   --text-source:#e9ebef;
   --text:var(--text-source);
-  --text-2:color-mix(in srgb, var(--text-source) 62%, var(--bg-base));
-  --text-3:color-mix(in srgb, var(--text-source) 40%, var(--bg-base));
+  /* 次级两档的混合比例。深色背景上 62/40 看着合适；
+     浅色背景要更深（见下方 light 块）—— 同样是 40%，
+     白底上的灰比黑底上的灰"淡得多"，这是人眼对亮底更敏感导致的。 */
+  --text-2-mix:62%;
+  --text-3-mix:40%;
+  --text-2:color-mix(in srgb, var(--text-source) var(--text-2-mix), var(--bg-base));
+  --text-3:color-mix(in srgb, var(--text-source) var(--text-3-mix), var(--bg-base));
 
   /* ---- 状态三色：功能语义，不参与换色 ---- */
   --ok:#34c77b;
@@ -121,6 +126,16 @@
 
   /* 只改主文字色，次级两档由它掺背景算出来 */
   --text-source:#1a1c21;
+
+  /* 浅色底上的次级文字要更深，否则"靠色"看不清。
+     起因（2026-12-10）：说明文字、表头、底栏、空状态提示都发灰，
+     量了一下 text-3 对比度只有 2.46:1，连大字号标准（3:1）都不到。
+     调成 66/82 之后三档是 15.6 : 9.1 : 5.3，层级差还在，
+     最低那档也过了正文标准（4.5:1）。
+     参看淘宝/京东的做法：正文用深灰、辅助文字也在 5:1 以上，
+     层级靠**字号和字重**区分，不是靠把颜色调淡。 */
+  --text-2-mix:82%;
+  --text-3-mix:66%;
 
   /* 状态色在白底上要更深一档，否则细小的状态点看不出颜色 */
   --ok:#1d9e5f;
@@ -259,7 +274,9 @@ body{
 .btn.primary:hover{background:var(--accent-hover);border-color:var(--accent-hover)}
 .btn.ghost{background:transparent}
 .btn.danger-soft{color:var(--err)}
-.btn:disabled{opacity:.42;cursor:not-allowed}
+/* 禁用态：opacity .42 时浅色模式下文字几乎糊进底色（"删除"按钮尤其明显），
+   提到 .55 —— 仍然一眼看出不可点，但字能认出来 */
+.btn:disabled{opacity:.55;cursor:not-allowed}
 .btn.sm{height:28px;padding:0 10px;font-size:12px}
 .btn-group{display:flex;gap:8px;align-items:center}
 .view-head .sep-v{width:1px;height:20px;background:var(--border-soft);margin:0 4px}

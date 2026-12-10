@@ -107,6 +107,46 @@ def lum(c):
     return sum(c) / 3 if c else None
 
 
+def _light_vars(css):
+    """
+    从 style.css 里抠出 `:root[data-theme="light"]` 那一块的变量。
+
+    只认 `--key:#rrggbb;` 和 `--key:N%;` 两种形式 —— 够用，也不至于
+    要引入 CSS 解析器。`var(...)` 引用一律跳过。
+    """
+    import re
+    m = re.search(r':root\[data-theme="light"\]\s*\{(.*?)\n\}', css, re.S)
+    body = m.group(1) if m else ""
+    out = {}
+    for k, v in re.findall(r'(--[\w-]+)\s*:\s*([^;]+);', body):
+        v = v.strip()
+        if v.startswith("#") and len(v) == 7:
+            out[k[2:]] = v
+        elif re.fullmatch(r'\d+(\.\d+)?%', v):
+            out[k[2:]] = v
+    return out
+
+
+def _mix(fg_hex, bg_hex, pct):
+    """模拟 color-mix(in srgb, fg pct%, bg)。"""
+    f = [int(fg_hex[i:i + 2], 16) for i in (1, 3, 5)]
+    b = [int(bg_hex[i:i + 2], 16) for i in (1, 3, 5)]
+    return [round(f[i] * pct / 100 + b[i] * (1 - pct / 100)) for i in range(3)]
+
+
+def _contrast(fg_rgb, bg_hex):
+    """WCAG 对比度。"""
+    def _lum(c):
+        v = c / 255
+        return v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4
+    b = [int(bg_hex[i:i + 2], 16) for i in (1, 3, 5)]
+    l1 = 0.2126 * _lum(fg_rgb[0]) + 0.7152 * _lum(fg_rgb[1]) + 0.0722 * _lum(fg_rgb[2])
+    l2 = 0.2126 * _lum(b[0]) + 0.7152 * _lum(b[1]) + 0.0722 * _lum(b[2])
+    if l1 < l2:
+        l1, l2 = l2, l1
+    return (l1 + 0.05) / (l2 + 0.05)
+
+
 def main():
     print("[1] 深色模式（默认，应与改造前一致）")
     d = run_probe("dark")
@@ -192,6 +232,26 @@ def main():
     check("用 ~ 选到轨道", "input:checked ~ .switch-track" in css)
     check("圆点位移也用 ~",
           "input:checked ~ .switch-track .switch-knob" in css)
+
+    print("\n[浅色模式文字对比度]")
+    # 2026-12-10：浅色模式下 text-3 只有 2.46:1，说明文字/表头/底栏都"靠色"。
+    # 这里按同样公式复算，防止以后调颜色又掉回去。
+    # 标准：正文 4.5:1（WCAG AA），次级文字放宽到 4.0:1（字号偏小但可读）。
+    light = _light_vars(css)
+    check("取到浅色模式的底色", light.get("bg-base") is not None, light.keys())
+    check("取到浅色模式的文字色", light.get("text-source") is not None)
+    if light.get("bg-base") and light.get("text-source"):
+        bg, src = light["bg-base"], light["text-source"]
+        for key, floor in (("text-2-mix", 4.5), ("text-3-mix", 4.0)):
+            pct = float(light.get(key, "0%").rstrip("%"))
+            c = _contrast(_mix(src, bg, pct), bg)
+            check("%s(%d%%) 对比度 >= %.1f:1" % (key, pct, floor),
+                  c >= floor, "%.2f:1" % c)
+        # 三档之间要留层级差，不能挤成一片
+        p2 = float(light.get("text-2-mix", "100%").rstrip("%"))
+        p3 = float(light.get("text-3-mix", "0%").rstrip("%"))
+        check("text-2 比 text-3 深至少 10 个百分点", p2 - p3 >= 10,
+              "%d vs %d" % (p2, p3))
 
     print("\n" + "=" * 56)
     print("结果：通过 %d　失败 %d" % (PASS, FAIL))
