@@ -946,18 +946,18 @@
       </div>
       <span class="spacer"></span>
       <div class="shutdown-ctl">
-        <!-- 顺序：文字 -> ⓘ提示 -> 控件（用户 2026-12-10 要求）。
-             文字放进 label 里、排在 input 之后，`~ .switch-label`
-             的配色规则照旧生效；ⓘ 在 label 外面，不会被包成点击区。 -->
+        <!-- 顺序：文字 -> ⓘ -> 轨道。
+             input/文字/轨道 必须同在一个 label 里当兄弟，勾选态的
+             `input:checked ~ .switch-track` 才生效。ⓘ 放在 label 内
+             纯为排版自然，点击它不会切开关 —— 事件里拦住（见 app.js
+             的 shutdownInfo 绑定）。 -->
         <label class="switch">
           <input type="checkbox" id="opt-shutdown">
           <span class="switch-label" data-i18n="bottom.auto_shutdown">完成后关机</span>
-        </label>
-        <span class="info-dot" id="shutdown-info" role="button" tabindex="0">
-          <svg class="i i-xs"><use href="#i-info"/></svg>
-          <div class="info-pop" id="shutdown-pop" data-i18n="bottom.auto_shutdown_hint">仅本次任务生效，全部任务结束后自动关机。</div>
-        </span>
-        <label class="switch" for="opt-shutdown">
+          <span class="info-dot" id="shutdown-info" role="button" tabindex="0">
+            <svg class="i i-xs"><use href="#i-info"/></svg>
+            <div class="info-pop" id="shutdown-pop" data-i18n="bottom.auto_shutdown_hint">仅本次任务生效，全部任务结束后自动关机。</div>
+          </span>
           <span class="switch-track"><span class="switch-knob"></span></span>
         </label>
       </div>

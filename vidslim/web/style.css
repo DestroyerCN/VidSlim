@@ -1473,6 +1473,8 @@ tr.sub-row.collapsed{display:none}
 }
 #sd-ok:hover{color:var(--text-2);background:var(--card-2)}
 
+/* 关机开关：文字 -> ⓘ -> 轨道（ⓘ 在 label 内参与排版，
+   点击它不切开关由 app.js 拦住） */
 .shutdown-ctl{position:relative;display:flex;align-items:center;gap:5px}
 
 /* 开关：轨道 34×18，滑块 14。开是品牌蓝，关是灰 */
@@ -1488,10 +1490,12 @@ tr.sub-row.collapsed{display:none}
   position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;
   background:var(--knob);transition:transform .18s;
 }
-.switch input:checked + .switch-track{background:var(--accent)}
-.switch input:checked + .switch-track .switch-knob{transform:translateX(14px)}
+/* 用 ~ 而不是 +：底栏那个开关的文字和 ⓘ 都插在 input 和轨道之间，
+   相邻兄弟选择器会够不到轨道，表现为点了没视觉变化（踩过）。 */
+.switch input:checked ~ .switch-track{background:var(--accent)}
+.switch input:checked ~ .switch-track .switch-knob{transform:translateX(14px)}
 /* 键盘聚焦时给个可见焦点，鼠标点不给外圈 */
-.switch input:focus-visible + .switch-track{outline:2px solid var(--accent);outline-offset:2px}
+.switch input:focus-visible ~ .switch-track{outline:2px solid var(--accent);outline-offset:2px}
 .switch-label{font-size:12px;color:var(--text-2);white-space:nowrap}
 .switch input:checked ~ .switch-label{color:var(--text)}
 

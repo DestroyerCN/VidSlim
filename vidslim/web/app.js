@@ -476,6 +476,7 @@ function bindStaticSelects(){
       if(!wasOpen) openSelect(sel);
     });
   });
+
   // 静态下拉的选项：**事件委托**，挂在 document 上。
   // 不能逐个 addEventListener —— 菜单打开时会被移到 body 下（见 adoptMenu），
   // 那时 opt 已经不在 .select 里了，直接绑的监听器对不上下一次打开的那份
@@ -1010,6 +1011,16 @@ function sumSize(list){
    启动
    ============================================================ */
 bindStaticSelects();
+
+/* 「完成后关机」旁边那个 ⓘ 在 label 里（排版需要），但点它不该切换开关。
+   在捕获阶段拦下点击，别让它走到 label 的默认行为。 */
+document.addEventListener('click', function (e) {
+  if (!e.target.closest) return;
+  if (e.target.closest('.shutdown-ctl .info-dot')) {
+    e.preventDefault();
+    e.stopPropagation();
+  }
+}, true);
 /* 标题栏拖动要等 VSACT 就绪。bridge.js 在 app.js 之后加载，
    这里直接调会被"VSACT 未定义"的守卫挡掉（踩过），
    所以挂到 pywebviewready 上。 */

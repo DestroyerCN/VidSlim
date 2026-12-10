@@ -180,6 +180,19 @@ def main():
     cc, _ = runtime.sanitize(runtime.RuntimeConfig(theme="rainbow"))
     check("非法 theme 回退 dark", cc.theme == "dark", cc.theme)
 
+    print("\n[开关的勾选态选择器]")
+    # input 和 .switch-track 之间可能插了别的元素（底栏的 ⓘ、文字），
+    # 用相邻兄弟选择器 `+` 就够不到轨道 —— 表现为点了没视觉变化，
+    # 但 change 事件照常触发、后端状态是对的，所以很难发现（踩过）。
+    css = open(os.path.join(ROOT, "vidslim", "web", "style.css"),
+               encoding="utf-8").read()
+    check("无 input:checked + .switch-track",
+          "input:checked + .switch-track" not in css,
+          "必须用 ~ 才能穿过中间元素")
+    check("用 ~ 选到轨道", "input:checked ~ .switch-track" in css)
+    check("圆点位移也用 ~",
+          "input:checked ~ .switch-track .switch-knob" in css)
+
     print("\n" + "=" * 56)
     print("结果：通过 %d　失败 %d" % (PASS, FAIL))
     print("=" * 56)
