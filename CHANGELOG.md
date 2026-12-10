@@ -11,6 +11,50 @@ Each entry records what changed, why, and what it affects.
 
 ---
 
+## 2026-12-10 托盘状态行置顶 + 自定义色记忆加固（23:10）
+
+### 托盘菜单
+
+状态行从「显示主界面」下面移到最上面，并加一条分隔线：
+
+```
+空闲中          <- 只读
+─────────────
+显示主界面
+开始压缩
+暂停 / 继续
+─────────────
+退出
+```
+
+### 自定义色记忆（theme.js）
+
+`applyCustomColors` 原来是无条件覆盖 STASH：
+
+```js
+STASH = {bg: bg || '', accent: accent || '', text: text || ''};
+```
+
+后果：任何一次带着空 `custom_bg` 的 `apply()` 都会把「用户存过的自定义色」
+永久洗掉，之后切回「自定义」也恢复不了。改成**传了才覆盖**，清空走
+独立的 `reset` 参数（取色器的「恢复默认」用它）。
+
+`Theme.apply` 里写 localStorage 也改成缓存 STASH 的实际值，不再写 `cfg`
+里的空串 —— 否则重启后 `bootstrapFromCache` 读出来只剩空。
+### 关于「切语言后界面变浅色」
+
+用户反馈：任何主题模式下切语言都会变成浅色模式。排查了 6 处代码路径
+（`applyLanguage` / `applySettingsToUi` / `LAST_CFG` / `renderLanguageSelect`
+/ `syncThemeSeg` / `resolveMode`），都没找到确凿根因；加了运行时诊断
+（`applyMode` 变化追踪 + 切语言前后快照写日志），用户复测**未复现**。
+
+诊断代码已撤除。上面那两处 STASH 加固是排查过程中发现的真实缺陷，
+保留。**这个问题暂时挂起，等再次复现时再查**——届时的做法是：把
+`applyMode` 里的变化追踪加回去，它带上调用栈，能直接指出是哪一行把
+mode 改成了 light。
+
+---
+
 ## 2026-12-10 浅色模式文字对比度（22:45）
 
 浅色模式下说明文字、表头、底栏、空状态提示都发灰。量了一下：`--text-3`

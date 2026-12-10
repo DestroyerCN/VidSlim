@@ -426,11 +426,14 @@ class WebApp:
             return
 
         menu = pystray.Menu(
-            pystray.MenuItem(i18n.t("tray.show"), self._tray_show,
-                             default=True),
-            # 状态行：只读，不可点击。文本由 _tray_status_text 现算 ——
+            # 状态行放最上面（用户 2026-12-10 要求）：一眼能看到现在在干什么，
+            # 而不是夹在「显示主界面」和「开始压缩」之间像条分割线。
+            # 只读，不可点击。文本由 _tray_status_text 现算 ——
             # pystray 每次弹菜单都会调一次 text，所以不用自己刷新。
             pystray.MenuItem(self._tray_status_text, None, enabled=False),
+            pystray.Menu.SEPARATOR,
+            pystray.MenuItem(i18n.t("tray.show"), self._tray_show,
+                             default=True),
             pystray.MenuItem(i18n.t("toolbar.start"), self._tray_start),
             pystray.MenuItem(i18n.t("tray.pause"), self._tray_pause),
             pystray.Menu.SEPARATOR,

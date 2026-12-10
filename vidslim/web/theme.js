@@ -68,9 +68,21 @@
      **只有 custom 模式下才真正写入** —— 自定义色和深浅并列，
      选了深色/浅色/跟随系统时自定义配色应当完全不生效（界面上也置灰），
      否则用户会看到"我明明选了深色，背景却被自定义色改了"。 */
-  function applyCustomColors(bg, accent, text) {
+  function applyCustomColors(bg, accent, text, reset) {
     var root = document.documentElement;
-    STASH = {bg: bg || '', accent: accent || '', text: text || ''};
+    /* STASH 记的是"用户存过的自定义色"，切到别的模式时也要能拿回来。
+       所以**传了才覆盖，传空串不清空** —— 原来是无条件赋空，
+       后果：任何一次带着空 custom_bg 的 apply()（比如切语言时
+       applySettingsToUi 用的是不含自定义色的快照）都会把 STASH 洗掉，
+       之后切回"自定义"就恢复不了，界面看起来像被重置了。
+       真要清空（用户点"恢复默认"）走 reset=true 那条路径。 */
+    if (reset) {
+      STASH = {bg: '', accent: '', text: ''};
+    } else {
+      if (bg) STASH.bg = bg;
+      if (accent) STASH.accent = accent;
+      if (text) STASH.text = text;
+    }
 
     var active = (root.dataset.themeChoice || 'dark') === 'custom';
     var c = active ? STASH : {bg: '', accent: '', text: ''};
@@ -108,14 +120,19 @@
       if (!cfg) return;
       var choice = cfg.theme || 'dark';
       document.documentElement.dataset.themeChoice = choice;
+      /* 自定义色先归位再算明暗。顺序不能反：applyCustomColors 里要读
+         themeChoice 判断"当前是不是自定义模式"，而 resolveMode() 又要读
+         它写好的 customBg。 */
       applyCustomColors(cfg.custom_bg || '', cfg.custom_accent || '',
                         cfg.custom_text || '');
       applyMode();
       try {
         localStorage.setItem(THEME_KEY, choice);
-        localStorage.setItem(BG_KEY, cfg.custom_bg || '');
-        localStorage.setItem(ACCENT_KEY, cfg.custom_accent || '');
-        localStorage.setItem(TEXT_KEY, cfg.custom_text || '');
+        /* 缓存也要跟着写完整。原来这里写的是 cfg 里的值（可能为空串），
+           下次 bootstrapFromCache 读出来就只剩空 —— 表现为重启后自定义色丢失。 */
+        if (STASH.bg) localStorage.setItem(BG_KEY, STASH.bg);
+        if (STASH.accent) localStorage.setItem(ACCENT_KEY, STASH.accent);
+        if (STASH.text) localStorage.setItem(TEXT_KEY, STASH.text);
       } catch (e) { /* 隐私模式写不进去，不影响使用 */ }
     },
 
@@ -153,6 +170,12 @@
        传 undefined 表示"该项不变"，传空串表示"清掉"。 */
     previewColors: function (bg, accent, text) {
       var cur = Theme.colors();
+      /* 传空串 = 这一项要清掉（取色器里的"恢复默认"）。
+         applyCustomColors 现在不会因为收到空串就清 STASH，
+         所以这里先把要清的那几项从 STASH 里摘掉，再让它整体重算。 */
+      if (bg === '') STASH.bg = '';
+      if (accent === '') STASH.accent = '';
+      if (text === '') STASH.text = '';
       applyCustomColors(bg === undefined ? cur.bg : (bg || ''),
                         accent === undefined ? cur.accent : (accent || ''),
                         text === undefined ? cur.text : (text || ''));
