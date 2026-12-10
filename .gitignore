@@ -66,6 +66,7 @@ __pycache__/
 /queue.json
 /state.json
 /state.json.bak-*
+/window.json
 /cache.json
 
 # ---------- docs/ 里只留 Markdown ----------
