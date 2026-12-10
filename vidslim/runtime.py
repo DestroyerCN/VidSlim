@@ -143,13 +143,22 @@ class RuntimeConfig:
                 f"{self.probe_concurrency}/{self.sample_concurrency}")
 
     def to_dict(self) -> Dict[str, Any]:
-        return asdict(self)
+        d = asdict(self)
+        # 「完成后关机」不进配置文件。
+        # 它是一次性授权（"这一批压完帮我关机"），不是长期偏好：
+        # 存下来就会跨启动残留，用户开着它手动关了程序，下次启动
+        # 等于授权被悄悄延续 —— 违背"每次都要用户当下手点"的前提。
+        # 所以每次启动都从 False 开始，这里也不往外写。
+        d.pop("auto_shutdown", None)
+        return d
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "RuntimeConfig":
         """只取认识的字段，缺的用默认值 —— 手改 JSON 漏字段不会炸。"""
         known = set(cls.__dataclass_fields__)
         kwargs = {k: v for k, v in (data or {}).items() if k in known}
+        # 老版本可能把 auto_shutdown 存进过文件，读回来一律当关
+        kwargs["auto_shutdown"] = False
         return cls(**kwargs)
 
 

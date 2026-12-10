@@ -195,6 +195,17 @@ check("老 encoder 被忽略并提示",
       any("编码器" in n and "忽略" in n for n in notes), str(notes))
 
 # --------------------------------------------------------------------------
+# 「完成后关机」不进配置文件：它是一次性授权，不是长期偏好。
+# 存下来会跨启动残留，用户开着它手动关了程序，下次启动等于授权被
+# 悄悄延续 —— 违背"每次都要用户当下手点"的前提。
+_rc = runtime.RuntimeConfig(auto_shutdown=True)
+check("to_dict 不写出 auto_shutdown",
+      "auto_shutdown" not in _rc.to_dict(), str(_rc.to_dict().keys()))
+_rc2 = runtime.RuntimeConfig.from_dict({"auto_shutdown": True, "encoder": "av1"})
+check("老文件里的 auto_shutdown 读回来是关", _rc2.auto_shutdown is False)
+check("其它字段照常读", _rc2.encoder == "av1", _rc2.encoder)
+
+# --------------------------------------------------------------------------
 shutil.rmtree(WORK, ignore_errors=True)
 print(f"\n结果：通过 {PASS}　失败 {FAIL}")
 sys.exit(1 if FAIL else 0)

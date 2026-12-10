@@ -11,6 +11,27 @@ Each entry records what changed, why, and what it affects.
 
 ---
 
+## 2026-12-10「完成后关机」不再持久化（22:10）
+
+这个开关原本走 `engine.set_auto_shutdown()` → `runtime.save()`，状态会写进
+`runtime.json` 跨启动残留。问题在于它**不是长期偏好**：
+
+> 它保存的是「这一批压完帮我关机」的一次性授权。用户开着它把程序手动关掉，
+> 下次启动要是还开着，等于授权被悄悄延续了，违背「每次都得用户当下手点」
+> 这个前提。
+
+两处收口：
+
+1. `RuntimeConfig.to_dict()` 不再写出 `auto_shutdown`
+2. `from_dict()` 读回来一律强制 `False`（兼容旧文件里已经有这个键的情况）
+
+另外 `WebApp.__init__` 启动时兜一次内存，并把旧版本留在 `runtime.json` 里的
+那个键清掉（只在确实存在时写一次盘，常态下零开销）。
+
+`test_runtime.py` 加了 3 项检查。
+
+---
+
 ## 2026-12-10 托盘状态行 + 底栏关机开关移位（21:40）
 
 ### 托盘菜单加一行只读状态

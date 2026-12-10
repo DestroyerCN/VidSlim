@@ -120,6 +120,33 @@ def _alert(title: str, text: str) -> None:
 class WebApp:
     def __init__(self) -> None:
         self.engine = engine_mod.Engine()
+
+        # 「完成后关机」每次启动都必须从关开始。
+        #
+        # 它保存的是"这一批压完帮我关机"的一次性授权，不是长期偏好 ——
+        # 用户开着它把程序手动关掉，下次启动要是还开着，就等于授权被
+        # 悄悄延续了，违背"每次都得出于用户当下意愿"这个前提。
+        #
+        # 只改内存。另外把旧版本留在 runtime.json 里的那个键清掉 ——
+        # 它读回来已被强制成 False（见 RuntimeConfig.from_dict），
+        # 但留在文件里会让人误以为这项是持久化的。只在确实存在时写一次，
+        # 常态下不产生任何写盘。
+        try:
+            if self.engine.run.auto_shutdown:
+                self.engine.run.auto_shutdown = False
+            stale = False
+            try:
+                import json as _json
+                with open(self.engine.runtime.path, "r",
+                          encoding="utf-8") as _fh:
+                    stale = "auto_shutdown" in (_json.load(_fh) or {})
+            except Exception:
+                stale = False
+            if stale:
+                self.engine.runtime.save()
+        except Exception:
+            pass
+
         # 老版本的路径列表搬进草稿区。队列化之后路径不再是"加了就跑"，
         # 用户要重新选规则、重新加入队列。
         try:
