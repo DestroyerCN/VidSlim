@@ -944,21 +944,25 @@
         <span class="hw-item"><span data-i18n="hw.disk_write">磁盘写</span> <b id="hw-io">—</b></span>
         <span class="hw-item"><span data-i18n="hw.speed">倍速</span> <b id="hw-speed">—</b></span>
       </div>
-      <span class="spacer"></span>
+      <!-- 关机开关跟在硬件信息后面，不推到右端（用户 2026-12-10 要求）：
+           右端只有它一个，孤零零地贴在边上，视觉上像被隔离出来的一块 -->
       <div class="shutdown-ctl">
-        <!-- 先字后控件，与设置页的开关保持一致（用户 2026-12-10 要求）。
-             文字仍放在 label 内、排在 input 之后，这样
-             `.switch input:checked ~ .switch-label` 的配色规则继续生效。 -->
-        <label class="switch">
-          <input type="checkbox" id="opt-shutdown">
-          <span class="switch-label" data-i18n="bottom.auto_shutdown">完成后关机</span>
-          <span class="switch-track"><span class="switch-knob"></span></span>
-        </label>
+        <!-- 顺序：文字 -> ⓘ提示 -> 控件（用户 2026-12-10 要求）。
+             ⓘ 夹在中间，所以文字和开关不能共用一个 label（label 会把
+             中间的内容也包成点击区）。改成文字用 for= 关联到开关，
+             点击效果等价，ⓘ 也不会被误触。 -->
+        <label class="switch-label" for="opt-shutdown"
+               data-i18n="bottom.auto_shutdown">完成后关机</label>
         <span class="info-dot" id="shutdown-info" role="button" tabindex="0">
           <svg class="i i-xs"><use href="#i-info"/></svg>
           <div class="info-pop" id="shutdown-pop" data-i18n="bottom.auto_shutdown_hint">仅本次任务生效，全部任务结束后自动关机。</div>
         </span>
+        <label class="switch" for="opt-shutdown">
+          <input type="checkbox" id="opt-shutdown">
+          <span class="switch-track"><span class="switch-knob"></span></span>
+        </label>
       </div>
+      <span class="spacer"></span>
     </footer>
 
     <!-- 自动关机倒计时：居中浮窗，不是底栏的小胶囊。

@@ -85,6 +85,9 @@ ZH_CN = {
     "menu.remove": "移除此路径",
 
     # ---------------- 托盘 ----------------
+    "tray.status.idle": "空闲中",
+    "tray.status.paused": "已暂停",
+    "tray.status.progress": "{done}/{total}",
     "tray.show": "显示主界面",
     "tray.pause": "暂停 / 继续",
     "tray.quit": "退出",
@@ -1033,6 +1036,9 @@ ZH_TW = {
     "menu.open_logs": "開啟記錄目錄",
     "menu.remove": "移除此路徑",
 
+    "tray.status.idle": "閒置中",
+    "tray.status.paused": "已暫停",
+    "tray.status.progress": "{done}/{total}",
     "tray.show": "顯示主視窗",
     "tray.pause": "暫停 / 繼續",
     "tray.quit": "結束",
@@ -1964,6 +1970,9 @@ EN = {
     "menu.open_logs": "Open log folder",
     "menu.remove": "Remove this folder",
 
+    "tray.status.idle": "Idle",
+    "tray.status.paused": "Paused",
+    "tray.status.progress": "{done}/{total}",
     "tray.show": "Show window",
     "tray.pause": "Pause / Resume",
     "tray.quit": "Quit",
@@ -3063,6 +3072,9 @@ JA = {
     "menu.view_subdirs": 'サブフォルダを表示',
     "menu.open_logs": 'ログフォルダを開く',
     "menu.remove": 'このフォルダを削除',
+    "tray.status.idle": '待機中',
+    "tray.status.paused": '一時停止中',
+    "tray.status.progress": "{done}/{total}",
     "tray.show": 'メイン画面を表示',
     "tray.pause": '一時停止 / 再開',
     "tray.quit": '終了',

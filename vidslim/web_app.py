@@ -382,6 +382,9 @@ class WebApp:
         menu = pystray.Menu(
             pystray.MenuItem(i18n.t("tray.show"), self._tray_show,
                              default=True),
+            # 状态行：只读，不可点击。文本由 _tray_status_text 现算 ——
+            # pystray 每次弹菜单都会调一次 text，所以不用自己刷新。
+            pystray.MenuItem(self._tray_status_text, None, enabled=False),
             pystray.MenuItem(i18n.t("toolbar.start"), self._tray_start),
             pystray.MenuItem(i18n.t("tray.pause"), self._tray_pause),
             pystray.Menu.SEPARATOR,
@@ -394,6 +397,35 @@ class WebApp:
             th.start()
         except Exception:
             logger.warn("托盘启动失败: " + traceback.format_exc(limit=2))
+
+    def _tray_status_text(self, *_a) -> str:
+        """
+        托盘菜单里那行只读状态的文本，每次弹菜单时现算。
+
+        三种情况：
+          已暂停        引擎处于暂停
+          空闲中        没有任务在跑（做完、没开始、或者停了）
+          X/Y           正在压，X 是已完成（含失败），Y 是总数
+
+        **不主动定时刷新**：菜单是弹出的，弹出那一刻取的就是最新值，
+        再挂个定时器纯属浪费（用户 2026-12-10 明确不需要）。
+        """
+        try:
+            snap = self.engine.snapshot()
+        except Exception:
+            return i18n.t("tray.status.idle")
+        try:
+            if snap.get("paused"):
+                return i18n.t("tray.status.paused")
+            if not snap.get("running"):
+                return i18n.t("tray.status.idle")
+            total = int(snap.get("total") or 0)
+            done = int(snap.get("done") or 0) + int(snap.get("failed") or 0)
+            if total <= 0:
+                return i18n.t("tray.status.idle")
+            return i18n.t("tray.status.progress", done=done, total=total)
+        except Exception:
+            return i18n.t("tray.status.idle")
 
     def _run_tray(self) -> None:
         """

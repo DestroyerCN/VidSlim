@@ -1473,7 +1473,9 @@ tr.sub-row.collapsed{display:none}
 }
 #sd-ok:hover{color:var(--text-2);background:var(--card-2)}
 
-.shutdown-ctl{position:relative;display:flex;align-items:center;gap:5px}
+.shutdown-ctl{position:relative;display:flex;align-items:center;gap:5px;
+  /* 跟在硬件信息后面，和"倍速"那项拉开一点，免得看成一组的第 5 项 */
+  margin-left:10px;padding-left:14px;border-left:1px solid var(--border-soft)}
 
 /* 开关：轨道 34×18，滑块 14。开是品牌蓝，关是灰 */
 .switch{display:flex;align-items:center;gap:7px;cursor:pointer;user-select:none}
@@ -1492,8 +1494,14 @@ tr.sub-row.collapsed{display:none}
 .switch input:checked + .switch-track .switch-knob{transform:translateX(14px)}
 /* 键盘聚焦时给个可见焦点，鼠标点不给外圈 */
 .switch input:focus-visible + .switch-track{outline:2px solid var(--accent);outline-offset:2px}
-.switch-label{font-size:12px;color:var(--text-2);white-space:nowrap}
+.switch-label{font-size:12px;color:var(--text-2);white-space:nowrap;
+  cursor:pointer}
+/* 勾选后文字变深。
+   - 设置页的开关：文字和 input 在同一个 label 里，用兄弟选择器
+   - 底栏的关机开关：文字和开关是两个并列 label（中间夹着 ⓘ），
+     兄弟选择器够不着，改成从容器往下找 */
 .switch input:checked ~ .switch-label{color:var(--text)}
+.shutdown-ctl:has(input:checked) .switch-label{color:var(--text)}
 
 /* ⓘ 小图标：只用来看说明，不占点击目标 */
 .info-dot{
