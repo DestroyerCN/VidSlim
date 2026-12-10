@@ -294,6 +294,8 @@ class WebApp:
         以前 enable_resize 里一个 logger.info 写错，连托盘和缩放
         一起没了（踩过）。
         """
+        # 用户能看到的"界面出现"大致就是这一刻（DOM 已就绪、首屏可绘制）
+        logger.boot_mark("page loaded")
         for step in (self.enable_resize,
                      lambda: self.bridge.attach_window(self),
                      self.bridge.push_now,
@@ -629,6 +631,7 @@ def main() -> int:
     # 两个实例会抢同一份 state.json 和同一个输出目录。
     # 必须在导入 pywebview / .NET 之前把主线程设成 STA，否则 WebView2 初始化失败。
     _ensure_sta()
+    logger.boot_mark("sta ready")
 
     guard = single.SingleInstance()
     if not guard.acquire():
@@ -641,13 +644,18 @@ def main() -> int:
         return 0
 
     crash_log = logger.init("web")
+    logger.boot_mark("logger ready")
 
     app = WebApp()
     app._want_tray = True   # 真正运行时才装托盘
+    logger.boot_mark("app constructed")
+
     # 必须早于 create_window：WebView2 初始化之后再建托盘会失败
     app.setup_tray()
+    logger.boot_mark("tray ready")
     try:
         app.create_window()
+        logger.boot_mark("window created")
     except Exception as exc:
         logger.exception(exc, where="web init")
         guard.close()

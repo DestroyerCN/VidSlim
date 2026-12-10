@@ -396,12 +396,18 @@ class _Logger:
         必须在**确认本进程是主实例之后**调用，否则第二个实例会把
         session.log 冲掉。
         """
-        try:
-            os.makedirs(LOG_DIR, exist_ok=True)
-        except OSError:
-            return None
+        # 目录通常已存在，先 isdir 探一下，避免每次启动都走一遍 makedirs。
+        # 实测 makedirs(exist_ok=True) 在这台机器上要 1.3 秒（安全软件对
+        # AppData 下的目录访问做实时扫描），而 isdir 是个纯查询、几乎零成本。
+        if not os.path.isdir(LOG_DIR):
+            try:
+                os.makedirs(LOG_DIR, exist_ok=True)
+            except OSError:
+                return None
+        boot_mark("log dir ready")
 
         crash_file = self._detect_and_archive()
+        boot_mark("crash scan done")
 
         try:
             # 每次启动重写覆盖：上一轮若是闪退已经归档，正常退出则无需保留。
@@ -422,6 +428,7 @@ class _Logger:
         self._enabled = True
         self._started_at = time.time()
         self._write_header(mode)
+        boot_mark("header written")
 
         # 立刻写一次心跳（干净标记为 false）。
         # 不能等到第一次脉搏（5 秒后）才写 —— 否则进程在启动 5 秒内就崩的话，
@@ -435,11 +442,28 @@ class _Logger:
 
         self._install_hooks()
         atexit.register(self.shutdown, reason="atexit")
+        boot_mark("hooks installed")
 
         self._start_threads()
+        boot_mark("threads started")
         if crash_file:
             self.event("last run crashed", file=os.path.basename(crash_file))
+        # 把 logger 就绪之前攒下的启动计时点补写进来
+        _flush_boot_marks()
         return crash_file
+
+    def _fill_gpu_label(self) -> None:
+        """后台查 GPU 名称并补写一行（nvidia-smi 慢，见 _write_header）。"""
+        try:
+            name = _gpu_name()
+            self._gpu_label = name
+            if name:
+                self.line("INFO", f"GPU={name}")
+            else:
+                self.line("INFO",
+                          "GPU=nvidia-smi not found (GPU stats will not be recorded)")
+        except Exception:
+            pass
 
     def shutdown(self, reason: str = "normal exit") -> None:
         """正常退出：打标记 + 停线程 + 关句柄。"""
@@ -469,6 +493,15 @@ class _Logger:
         读心跳：存在且没有 clean 标记 → 上次是闪退，把 session.log 归档。
 
         归档槽位 01~30 循环使用：没满就顺延，满了就覆盖 mtime 最早的。
+
+        **归档动作放到后台线程做。** 里面要跑 `wevtutil` 查 Windows 事件
+        日志（拿崩溃模块名和异常代码），实测要 3~4 秒 —— 放在启动路径上
+        会直接拖慢"双击到界面出现"，而这只是给下次排查用的材料，
+        完全没必要挡在用户面前。
+
+        代价：本次启动期间 session.log 会被暂存到内存（见 _deferred_crash），
+        等后台线程写完再删；如果这期间又崩了，上一轮那份还在内存里，
+        由 shutdown 兜底补写。
         """
         try:
             with open(HEARTBEAT_FILE, "r", encoding="utf-8") as fh:
@@ -479,20 +512,38 @@ class _Logger:
         if beat.get("clean"):
             return None
 
-        # 心跳还在说明上次没走到正常退出流程 —— 判定闪退
+        # 判定闪退：把归档交给后台线程。
+        # **旧日志必须在开新文件之前同步读走** —— 紧接着 init 会用 "w"
+        # 打开 SESSION_LOG（清空），后台线程那时再去读就是空文件了。
+        prev_log = b""
+        if os.path.isfile(SESSION_LOG):
+            try:
+                with open(SESSION_LOG, "rb") as fh:
+                    prev_log = fh.read()
+            except OSError:
+                prev_log = b""
         slots = self._crash_slots()
         slot = self._pick_slot(slots)
-
         crash_path = os.path.join(LOG_DIR, f"crash_{slot:02d}.log")
         try:
-            if os.path.isfile(SESSION_LOG):
-                self._compose_crash_log(crash_path, beat)
-                os.remove(SESSION_LOG)
-            else:
-                self._compose_crash_log(crash_path, beat)
-        except OSError:
-            return None
+            import threading as _th
+            _th.Thread(target=self._archive_in_background,
+                       args=(crash_path, beat, prev_log), daemon=True,
+                       name="crash-archive").start()
+        except Exception:
+            pass
         return crash_path
+
+    def _archive_in_background(self, crash_path: str, beat: Dict[str, Any],
+                               prev_log: bytes) -> None:
+        """后台把上一轮日志拼成档案（慢在 wevtutil，见 _detect_and_archive）。"""
+        try:
+            self._compose_crash_log(crash_path, beat, prev_log)
+            # **不要在这里删 SESSION_LOG。** 主线程紧接着会用 "w" 打开它
+            # 开始记本轮日志，后台线程这一删会把新一轮的开头抹掉。
+            # 旧内容已经进档案了，让 "w" 自然覆盖即可。
+        except Exception:
+            pass
 
     def _crash_verdict(self, beat: Dict[str, Any]) -> str:
         """
@@ -549,8 +600,15 @@ class _Logger:
         # 满了：覆盖最早的
         return min(used, key=lambda k: used[k])
 
-    def _compose_crash_log(self, crash_path: str, beat: Dict[str, Any]) -> None:
-        """把上一轮日志 + 心跳 + Windows 事件日志拼成一份闪退档案。"""
+    def _compose_crash_log(self, crash_path: str, beat: Dict[str, Any],
+                           prev_log: bytes = b"") -> None:
+        """
+        把上一轮日志 + 心跳 + Windows 事件日志拼成一份闪退档案。
+
+        prev_log 是**上一轮** session.log 的内容，由调用方在覆盖前读好传进来。
+        不能在这里直接打开 SESSION_LOG：归档跑在后台线程，那时本轮日志
+        已经开始往里写了，读到的会是新一轮的内容。
+        """
         with open(crash_path, "w", encoding="utf-8", errors="replace") as out:
             out.write("=" * 78 + "\n")
             out.write(f"VidSlim crash archive  slot crash_{os.path.basename(crash_path)[6:-4]}\n")
@@ -583,10 +641,10 @@ class _Logger:
             out.write("=" * 78 + "\n")
             out.write("[Full log of that run] (newest lines at the end)\n")
             out.write("=" * 78 + "\n\n")
-            try:
-                with open(SESSION_LOG, "r", encoding="utf-8", errors="replace") as src:
-                    out.write(self._strip_inherited(src.read()))
-            except OSError:
+            if prev_log:
+                out.write(self._strip_inherited(
+                    prev_log.decode("utf-8", "replace")))
+            else:
                 out.write("(previous session log not found)\n")
 
     # 新一轮会话开头会带一两行"上次运行是闪退 file=crash_NN.log"。归档时
@@ -768,11 +826,14 @@ class _Logger:
         if mem:
             self.line("INFO", f"RAM={mem['total_gb']:.1f} GB (avail {mem['avail_gb']:.1f} GB)")
 
-        self._gpu_label = _gpu_name()
-        if self._gpu_label:
-            self.line("INFO", f"GPU={self._gpu_label}")
-        else:
-            self.line("INFO", "GPU=nvidia-smi not found (GPU stats will not be recorded)")
+        # GPU 名称放到后台线程查：nvidia-smi 要起子进程，实测 ~1 秒，
+        # 而它只是会话头里的一行材料，没必要挡在"双击到界面出现"的路上。
+        try:
+            import threading as _th
+            _th.Thread(target=self._fill_gpu_label, daemon=True,
+                       name="gpu-name").start()
+        except Exception:
+            pass
 
         try:
             self.line("INFO", f"ffmpeg={config.FFMPEG}")
@@ -1103,6 +1164,101 @@ def res_snapshot() -> Dict[str, Any]:
 
 def init(mode: str = "gui") -> Optional[str]:
     return _log.init(mode)
+
+
+# ---------------------------------------------------------------- 启动计时
+#
+# 用来量"双击快捷方式到界面出现"这一段花在哪。
+# 起点取**进程创建时刻**（GetProcessTimes 读内核记录），不是 Python 起来的
+# 那一刻 —— 解释器初始化和 import 也要花时间，从 Python 起算会把它们漏掉。
+_boot_t0 = None
+_boot_pending = []      # logger 还没初始化时的计时点，等 init 之后补写
+
+
+def boot_mark(label: str) -> None:
+    """
+    记一个启动阶段耗时（毫秒，相对进程创建）。
+
+    只在启动路径上调，正常运行时不要用。写进日志 INFO 行，格式：
+        [boot] <label>  <ms>ms
+
+    logger 初始化之前的计时点先存在内存里 —— 早期阶段（解释器启动、
+    import）恰恰是最花时间的部分，不能因为日志还没开就丢掉。
+    """
+    global _boot_t0
+    try:
+        import time as _t
+        if _boot_t0 is None:
+            _boot_t0 = _proc_create_time()
+            # 拿不到进程创建时间就退回"第一次调用的时刻"，差值仅供参考
+            if _boot_t0 is None:
+                _boot_t0 = _t.perf_counter()
+        ms = int((_t.perf_counter() - _boot_t0) * 1000)
+        _boot_pending.append((label, ms))
+        _flush_boot_marks()
+    except Exception:
+        pass
+
+
+def _flush_boot_marks() -> None:
+    """把攒着的计时点写进日志；logger 没就绪时什么也不做。"""
+    global _boot_pending
+    if not _boot_pending:
+        return
+    try:
+        # _log 定义在本模块末尾（1133 行附近），启动早期还不存在 ——
+        # 用 globals() 探一下，别直接引用（否则 NameError 被外层吞掉，
+        # 计时点会静默丢失）
+        lg = globals().get("_log")
+        if lg is None or not getattr(lg, "_fh", None):
+            return
+        for label, ms in _boot_pending:
+            try:
+                lg.event(f"[boot] {label}  {ms}ms")
+            except Exception:
+                pass
+        _boot_pending = []
+    except Exception:
+        pass
+
+
+def _proc_create_time():
+    """
+    本进程的创建时刻，转成 perf_counter 的同一时间基。
+
+    用 GetProcessTimes 拿内核记录的创建时间（100ns 单位，FILETIME），
+    再和当前时刻相减得到"已经跑了多久"，最后反推成 perf_counter 的基准点。
+    这样算出来的耗时才包含 Python 解释器启动那一段。
+    """
+    try:
+        import ctypes
+        import ctypes.wintypes as wt
+        import time as _t
+
+        class FILETIME(ctypes.Structure):
+            _fields_ = [("dwLowDateTime", wt.DWORD),
+                        ("dwHighDateTime", wt.DWORD)]
+
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.GetCurrentProcess.restype = wt.HANDLE
+        k32.GetProcessTimes.argtypes = [wt.HANDLE] + \
+            [ctypes.POINTER(FILETIME)] * 4
+        k32.GetProcessTimes.restype = wt.BOOL
+
+        c = FILETIME(); e = FILETIME(); k = FILETIME(); u = FILETIME()
+        if not k32.GetProcessTimes(k32.GetCurrentProcess(),
+                                   ctypes.byref(c), ctypes.byref(e),
+                                   ctypes.byref(k), ctypes.byref(u)):
+            return None
+        created = (c.dwHighDateTime << 32) | c.dwLowDateTime   # 100ns since 1601
+        # 换算成"距今多少秒"：需要当前系统时间做同口径的 FILETIME
+        now_ft = int((_t.time() + 11644473600) * 10_000_000)
+        age = (now_ft - created) / 10_000_000
+        if age < 0 or age > 600:      # 明显不合理就放弃
+            return None
+        return _t.perf_counter() - age
+    except Exception:
+        return None
 
 
 def shutdown(reason: str = "normal exit") -> None:

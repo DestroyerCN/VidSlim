@@ -11,6 +11,57 @@ Each entry records what changed, why, and what it affects.
 
 ---
 
+## 2026-12-10 启动提速 4.07s -> 2.9s + 底栏开关先字后控件（21:20）
+
+### 启动耗时
+
+用户实测「双击到界面出现」约 3.76 秒，要求优化。先加了分段计时
+（`logger.boot_mark()`，起点取 `GetProcessTimes` 的进程创建时刻，
+不是 Python 起来那一刻 —— 解释器启动那段也要算进去）。
+
+**首轮数据**：
+
+```
+entry              482ms
+imported web_app   522ms
+sta ready          523ms
+logger ready      4583ms   <-- 瓶颈
+window created    4630ms
+page loaded       5840ms
+```
+
+定位到三个纯阻塞项，全部挪走或提速：
+
+| 项 | 原因 | 处理 |
+| --- | --- | --- |
+| 单实例探端口 1.35s | 无监听时 Windows 等到超时而非立刻拒绝，`attempts=2` + 间隔 0.35s 叠加 | 新增 `_port_listening()`：非阻塞 connect + `select` 50ms 探针，无监听 63ms 返回 |
+| 闪退归档 1.4s | 内部跑 `wevtutil` 查 Windows 事件日志 | 整个归档挪到后台线程，旧日志在开新文件前同步读走 |
+| GPU 名称 1.0s | `nvidia-smi` 子进程 | 挪到后台线程，查完补写一行 |
+
+**优化后**：
+
+```
+entry              480ms
+sta ready          521ms
+log dir ready      574ms   （原 1905）
+logger ready      1531ms   （原 4583）
+window created    1577ms   （原 4630）
+page loaded       3089ms   （原 4071）
+```
+
+**总耗时 4071ms -> 2908~3089ms，约快 1 秒（24%）。**
+
+剩下的 `header written` ~950ms 是打开日志文件被安全软件实时扫描，
+代码层消不掉，不再折腾。
+
+### 底栏「完成后关机」开关
+
+按用户要求改成**先字后控件**，与设置页的开关一致。文字仍放在 `<label>`
+内、排在 `<input>` 之后，这样 `.switch input:checked ~ .switch-label`
+的配色规则继续生效。
+
+---
+
 ## 2026-12-09 无边框窗口四周 8px 黑带 -> 1px（23:25）
 
 ### 问题

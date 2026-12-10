@@ -16,6 +16,7 @@
 （退化成允许开多个），绝不会把用户挡在门外打不开程序。
 """
 
+import errno
 import os
 import socket
 import sys
@@ -29,8 +30,13 @@ HANDSHAKE = b"VIDSLIM/SHOW\n"
 ACK = b"VIDSLIM/OK\n"
 # 实测：连一个**没有监听**的本地端口时，Windows 给的是超时而不是立即拒绝，
 # 所以这个值直接决定"没有实例在跑"时的启动开销（× 尝试次数）。
-# 压到 0.5 秒 —— 有实例时连接是立刻成功的，不需要等这么久。
+# 只留给"确实有实例、正在握手"的情况，正常回复是毫秒级的。
 _CONNECT_TIMEOUT = 0.5
+
+# 端口探针的超时。**必须远小于 _CONNECT_TIMEOUT**：
+# 它的唯一任务是回答"有没有人在听"，没人听时 Windows 会一直等到超时
+# 而不是立刻拒绝，所以这个值就是"没有实例时白等的时长"。
+_PROBE_TIMEOUT = 0.05
 
 # 重启交接：父进程 spawn 子进程时塞进环境变量的是**它自己的 PID**。
 # 子进程看到这个变量就先等父进程真的消失，再去抢端口 ——
@@ -187,15 +193,51 @@ class SingleInstance:
         """
         连上已有实例并请它显示窗口。返回是否确认是"自己人"。
 
-        试两次是为了覆盖"前一个实例刚双击、还没监听完"的窗口期；
-        没有实例时连接会被立刻拒绝，多试一次几乎不增加启动开销。
+        试两次是为了覆盖"前一个实例刚双击、还没监听完"的窗口期。
+
+        **但"没有实例"这个最常见的情况必须走快路径。** 直接
+        `create_connection` 在没人监听时可能不是被立刻拒绝，而是等到
+        timeout —— 两次尝试加上中间的 sleep，最坏 0.5+0.35+0.5 = 1.35 秒，
+        全部摊在启动路径上（实测正好是这个数，白等一秒多）。
+        所以先探端口在不在监听，不在就直接返回，根本不建连接。
         """
+        if not self._port_listening():
+            return False
         for index in range(max(1, attempts)):
             if self._notify_once():
                 return True
             if index < attempts - 1:
                 time.sleep(0.35)
         return False
+
+    def _port_listening(self) -> bool:
+        """
+        端口上有没有人在监听。几毫秒就返回。
+
+        用**非阻塞 connect**：没有监听者时 Windows 会一直等到超时而不是
+        立刻拒绝（见 _CONNECT_TIMEOUT 的注释），阻塞调用会白等一整秒。
+        非阻塞下 connect 立刻抛 WSAEWOULDBLOCK，再用 select 极短地等，
+        有监听才会变成可写。
+        """
+        try:
+            sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            try:
+                sock.setblocking(False)
+                err = sock.connect_ex(("127.0.0.1", self.port))
+                if err == 0:
+                    return True
+                # WSAEWOULDBLOCK(10035) / EINPROGRESS：连接在进行中，
+                # 用 select 看它会不会很快变成可写（有监听才可能）
+                if err not in (errno.EWOULDBLOCK, errno.EINPROGRESS,
+                               10035):
+                    return False
+                import select
+                _, writable, _ = select.select([], [sock], [], _PROBE_TIMEOUT)
+                return bool(writable)
+            finally:
+                sock.close()
+        except OSError:
+            return False
 
     def _notify_once(self) -> bool:
         try:

@@ -29,7 +29,16 @@ def _run_gui() -> int:
     tkinter 版本已于 2026-12-05 完全移除（源码、测试、兼容入口一并删除）。
     早先的 `VIDSLIM_UI=legacy` 环境变量也随之失效，不再有任何效果。
     """
+    # 启动计时的第一个点：解释器已经起来、包还没导入。
+    # 只用来看"import 花了多久"，失败不影响启动。
+    try:
+        from vidslim import logger as _lg
+        _lg.boot_mark("entry")
+    except Exception:
+        _lg = None
     from vidslim.web_app import main as app_main
+    if _lg is not None:
+        _lg.boot_mark("imported web_app")
     return app_main()
 
 

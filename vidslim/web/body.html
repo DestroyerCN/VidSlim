@@ -946,10 +946,13 @@
       </div>
       <span class="spacer"></span>
       <div class="shutdown-ctl">
+        <!-- 先字后控件，与设置页的开关保持一致（用户 2026-12-10 要求）。
+             文字仍放在 label 内、排在 input 之后，这样
+             `.switch input:checked ~ .switch-label` 的配色规则继续生效。 -->
         <label class="switch">
           <input type="checkbox" id="opt-shutdown">
-          <span class="switch-track"><span class="switch-knob"></span></span>
           <span class="switch-label" data-i18n="bottom.auto_shutdown">完成后关机</span>
+          <span class="switch-track"><span class="switch-knob"></span></span>
         </label>
         <span class="info-dot" id="shutdown-info" role="button" tabindex="0">
           <svg class="i i-xs"><use href="#i-info"/></svg>
