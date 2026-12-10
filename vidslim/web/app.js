@@ -194,7 +194,12 @@ function renderReportList(){
     const failTxt = er
       ? t('web.report.fail', { n: `<b style="color:var(--err)">${er}</b>` })
       : t('web.report.fail', { n: 0 });
-    return `<div class="rrow" onclick="openReport('${p.id}')">
+    /* 路径放 data-id，不拼进 onclick。
+       内联 onclick="openReport('${p.id}')" 会把 Windows 路径里的
+       反斜杠当 JS 转义符吃掉：'G:\Videos\folder-c' 求值成 'G:Videos\u0002D'，
+       DATA.find 永远匹配不上 → 点了没反应（踩过，用户 2026-12-10 报）。
+       事件委托挂在容器上，id 从 dataset 取，原样传递不经任何转义。 */
+    return `<div class="rrow" data-report-id="${escapeHtml(p.id)}">
       <span class="rpath">${escapeHtml(p.path)}</span>
       <span class="rmeta">${t('web.report.files', { n: p.files.length })}</span>
       <span class="rmeta">${t('web.report.ok', { n: `<b style="color:var(--ok)">${ok}</b>` })}</span>
@@ -203,10 +208,34 @@ function renderReportList(){
       <span class="rarrow">›</span>
     </div>`;
   }).join('');
+
+  /* 点行进详情。委托挂在 #rlist 上（只挂一次），
+     这样列表重绘多少次都不用重绑。 */
+  if (!box.dataset.clickBound) {
+    box.dataset.clickBound = '1';
+    box.addEventListener('click', function (e) {
+      var row = e.target.closest && e.target.closest('.rrow[data-report-id]');
+      if (!row) return;
+      openReport(row.dataset.reportId || row.getAttribute('data-report-id'));
+    });
+  }
 }
 
 /* 从右键 / 列表进入单路径详情 */
 function openReport(id){
+  try {
+    _openReportInner(id);
+  } catch (e) {
+    /* 详情页任何一步抛异常都不能静默 —— 表现是"点了没反应"，
+       用户以为按钮坏了。把错误摆出来，至少能定位。 */
+    if (typeof notify === 'function') {
+      notify('打开报告失败：' + (e && e.message ? e.message : e), 'err');
+    }
+    if (window.console) console.error('[openReport]', e);
+  }
+}
+
+function _openReportInner(id){
   const p = DATA.find(x=>x.id===id);
   if(!p) return;
   reportFor = id;
@@ -822,6 +851,9 @@ function applySettingsToUi(cfg){
     window.VSAppearance.apply(cfg);
   }
 
+  // 调试工具：整块的显示/隐藏（config.DEBUG_TOOLS 控制）
+  applyDebugToolsUI(cfg);
+
   // 数据清理的条数
   const counts = cfg.data_counts || {};
   const rows = document.querySelectorAll('#sec-clean .check-row');
@@ -880,6 +912,59 @@ function cleanCount(){
   // 未勾选任何类型时按钮不可点，避免误触
   const btn = document.getElementById('btn-clean');
   if(btn) btn.disabled = n === 0;
+}
+
+/* ============================================================
+   调试工具
+   —— config.DEBUG_TOOLS 关掉后，侧栏跳转项和板块一起不显示。
+      判据来自后端 settings().debug_tools，不是前端写死的常量，
+      所以改一行 config.py 就够了，不用重新 build 前端。
+   ============================================================ */
+function applyDebugToolsUI(cfg){
+  const on = !!(cfg && cfg.debug_tools);
+  const nav = document.getElementById('nav-debug');
+  const sec = document.getElementById('sec-debug');
+  if(nav) nav.style.display = on ? '' : 'none';
+  if(sec) sec.style.display = on ? '' : 'none';
+  if(on) refreshDebugStatus();
+}
+
+function refreshDebugStatus(){
+  if(typeof VSACT === 'undefined' || !VSACT.debugInfo) return;
+  VSACT.debugInfo().then(r=>{
+    const el = document.getElementById('debug-status');
+    if(!el) return;
+    if(!r || !r.enabled){ el.textContent = ''; return; }
+    el.textContent = r.count
+      ? ('当前有 ' + r.count + ' 条假报告')
+      : '当前没有假报告';
+    const btn = document.getElementById('btn-debug-clear');
+    if(btn) btn.disabled = !r.count;
+  });
+}
+
+function debugMake(){
+  if(typeof VSACT === 'undefined' || !VSACT.debugMakeReport) return;
+  VSACT.debugMakeReport().then(r=>{
+    if(r && r.ok){
+      notify('已生成 ' + r.count + ' 条假报告，去「处理报告」看看', 'ok');
+      refreshDebugStatus();
+    } else {
+      notify((r && r.message) || '生成失败', 'err');
+    }
+  });
+}
+
+function debugClear(){
+  if(typeof VSACT === 'undefined' || !VSACT.debugClearReport) return;
+  VSACT.debugClearReport().then(r=>{
+    if(r && r.ok){
+      notify(r.count ? ('已清除 ' + r.count + ' 条假报告') : '没有假报告可清', 'ok');
+      refreshDebugStatus();
+    } else {
+      notify((r && r.message) || '清除失败', 'err');
+    }
+  });
 }
 
 /* 清理按钮：原型阶段只做样子，不真删数据 */

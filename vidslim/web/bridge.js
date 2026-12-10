@@ -2125,6 +2125,11 @@
       return call('report_rows', path, taskId || '');
     },
 
+    /* ---- 调试工具（config.DEBUG_TOOLS 关掉后整块界面消失）---- */
+    debugInfo: function () { return call('debug_info'); },
+    debugMakeReport: function () { return call('debug_make_report'); },
+    debugClearReport: function () { return call('debug_clear_report'); },
+
     loadSettings: function () { return call('settings'); },
 
     /* ---- 压缩规则页 ---- */

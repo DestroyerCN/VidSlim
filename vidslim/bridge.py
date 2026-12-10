@@ -1814,6 +1814,50 @@ class Bridge:
 
     # ---- 报告 --------------------------------------------------------
 
+    # ---- 调试工具（config.DEBUG_TOOLS 关掉后界面上整块消失）----
+    #
+    # 假任务只活在内存里，不写 state.json / cache.json —— 验前端不能把
+    # 用户真实的处理记录搞脏。见 debugtools.py 开头的说明。
+
+    def debug_make_report(self) -> Dict[str, Any]:
+        """造一批假任务装进引擎。返回装了几条。"""
+        from . import debugtools
+        if not debugtools.enabled():
+            return {"ok": False, "message": "调试工具已关闭"}
+        try:
+            n = debugtools.install(self.engine)
+            self._mark_dirty()
+            logger.event("debug fake jobs installed", count=n)
+            return {"ok": True, "count": n}
+        except Exception:
+            logger.warn("debug_make_report failed: "
+                        + traceback.format_exc(limit=3))
+            return {"ok": False, "message": "生成失败"}
+
+    def debug_clear_report(self) -> Dict[str, Any]:
+        """清掉之前造的假任务。真实任务不受影响。"""
+        from . import debugtools
+        if not debugtools.enabled():
+            return {"ok": False, "message": "调试工具已关闭"}
+        try:
+            n = debugtools.clear(self.engine)
+            self._mark_dirty()
+            logger.event("debug fake jobs cleared", count=n)
+            return {"ok": True, "count": n}
+        except Exception:
+            logger.warn("debug_clear_report failed: "
+                        + traceback.format_exc(limit=3))
+            return {"ok": False, "message": "清除失败"}
+
+    def debug_info(self) -> Dict[str, Any]:
+        """界面用：调试工具是否可用 + 当前有几条假任务。"""
+        from . import debugtools
+        if not debugtools.enabled():
+            return {"enabled": False, "count": 0}
+        n = sum(1 for j in self.engine.jobs
+                if str(getattr(j, "path", "")).startswith(debugtools.FAKE_ROOT))
+        return {"enabled": True, "count": n}
+
     def report_rows(self, path: str, task_id: str = "") -> Dict[str, Any]:
         """
         某条路径的文件级明细，给报告页用。
@@ -1891,6 +1935,8 @@ class Bridge:
             "app_dir": config.APP_DIR,
             "output_dir_name": config.OUTPUT_DIR_NAME,
             "data_counts": counts,
+            # 调试工具是否显示。关掉后前端整块不渲染（连侧栏跳转都没有）
+            "debug_tools": bool(getattr(config, "DEBUG_TOOLS", False)),
         }
 
     @staticmethod

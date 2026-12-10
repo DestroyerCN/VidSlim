@@ -11,6 +11,62 @@ Each entry records what changed, why, and what it affects.
 
 ---
 
+## 2026-12-10 报告详情点不开 + 调试工具（23:55）
+
+### 报告详情点不开（真 bug）
+
+内联 onclick 传 Windows 路径会把反斜杠当 JS 转义符吃掉：
+
+```
+后端给的 id : "G:\Videos\folder-c"
+onclick 源码 : openReport('G:\Videos\folder-c')
+JS 实际收到 : "G:Videos\u0002D"     ← \毛 丢反斜杠，\2 变控制字符
+```
+
+`DATA.find(x => x.id === id)` 拿这个畸形 id 比对，永远匹配不上，直接
+`return` —— **点了完全没反应，连报错都没有**。
+
+改成 data 属性 + 事件委托，路径不经 JS 字符串转义：
+
+```js
+return `<div class="rrow" data-report-id="${escapeHtml(p.id)}">`;
+```
+
+`escapeHtml` 只转 `& < > " '`，不动反斜杠，路径原样往返（已验证）。
+
+`app.js` 的 `pickRule('${p.id}',...)` 是同款写法，但它是死代码
+（任务队列已由 queue.js 接管，那边用的是 `data-draft-rule` 属性），没动。
+
+### 调试工具（新）
+
+设置页「数据清理」后面加一块，造一批假任务验前端。
+
+**只活在内存里**（`engine.jobs`），不写 `state.json` / `cache.json` ——
+验前端不能把真实处理记录搞脏。进程退出就没了。
+
+假数据有硬约束（报告页直接读这些值，填错会一眼假）：
+
+| 约束 | 防的现象 |
+| --- | --- |
+| `processed` = 成功 + 跳过 | 详情页"未完成"警告永远挂着 |
+| 成功的 `src_size > out_size > 0` | 体积节省算成负数 |
+| 跳过的 `out_size = 0` 且有 note | 和真实跳过不一致 |
+| 失败的必须有 `stage` / `detail` | 报告里"失败"那栏是空的 |
+
+5 条路径：混合成片（8 文件 5成2跳1败）、全部成功、多数跳过、多个失败、
+单文件 —— 覆盖列表页各种排版。
+
+固定 seed，每次生成的数一样，方便比对截图。连点两次不会翻倍
+（按 `Z:\__VidSlim_调试样例` 前缀识别并先清后装）。
+
+**单独管理的开关**：`config.DEBUG_TOOLS`。改成 `False` 后侧栏跳转项和整个
+板块都不渲染，界面上没有任何残留；代码和数据都留着，改回来就能用。
+判据来自后端 `settings().debug_tools`，所以**改 config 不用重新 build 前端**。
+
+`_dev/test_debugtools.py` 74 项，重点验假数据的逻辑自洽和"不碰真实任务"。
+
+---
+
 ## 2026-12-10 切语言会回退成「启动时的外观」（23:20）
 
 **现象**（用户澄清后的准确描述）：不是"变浅色"，是**变回启动时那个模式**。

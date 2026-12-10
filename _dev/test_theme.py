@@ -253,6 +253,25 @@ def main():
         check("text-2 比 text-3 深至少 10 个百分点", p2 - p3 >= 10,
               "%d vs %d" % (p2, p3))
 
+    print("\n[路径不能拼进内联 onclick]")
+    # 2026-12-10 用户报"报告点不开"：路径被拼进 onclick="openReport('G:\Videos\folder-c')"，
+    # JS 解析字符串字面量时把 \毛 吃成 毛、\2 吃成 \u0002，DATA.find 匹配不上，
+    # 于是静默 return —— 点了完全没反应，连报错都没有。
+    # 正确做法是放 data-* 属性（HTML 属性不解析转义），靠事件委托取。
+    app_src = open(os.path.join(ROOT, "vidslim", "web", "app.js"),
+                   encoding="utf-8").read()
+    # 先剥掉块注释和行注释，只查真正执行的代码 ——
+    # 注释里会引用旧写法做说明，不剥掉会误判。
+    import re as _re
+    code_only = _re.sub(r"/\*.*?\*/", "", app_src, flags=_re.S)
+    code_only = _re.sub(r"(?m)^\s*//.*$", "", code_only)
+    check("报告行不用内联 onclick 传路径",
+          'onclick="openReport(' not in code_only)
+    check("报告行把 id 放 data-report-id",
+          'data-report-id="${escapeHtml(p.id)}"' in app_src)
+    check("有点击委托读 dataset",
+          "data-report-id]" in app_src and ".dataset.reportId" in app_src)
+
     print("\n[外观设置改完要同步到设置快照]")
     # 2026-12-10 用户报：启动时浅色，中途改成深色/自定义，一换语言又变回
     # 启动时那个模式。根因是 LAST_CFG 只在启动时赋值一次，切语言时

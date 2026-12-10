@@ -563,6 +563,8 @@
             <div class="n-item" data-sec="sec-ui" onclick="scrollToSec('sec-ui')"><svg class="i i-sm"><use href="#i-layout"/></svg><span data-i18n="web.settings.ui">界面</span></div>
             <div class="n-item" data-sec="sec-appearance" onclick="scrollToSec('sec-appearance')"><svg class="i i-sm"><use href="#i-appearance"/></svg><span data-i18n="web.settings.appearance">外观</span></div>
             <div class="n-item" data-sec="sec-clean" onclick="scrollToSec('sec-clean')"><svg class="i i-sm"><use href="#i-clean"/></svg><span data-i18n="settings.tab.data">数据清理</span></div>
+            <!-- 调试工具：config.DEBUG_TOOLS=False 时由 JS 隐藏（连同下面的板块） -->
+            <div class="n-item" data-sec="sec-debug" id="nav-debug" style="display:none" onclick="scrollToSec('sec-debug')"><svg class="i i-sm"><use href="#i-bug"/></svg><span>调试工具</span></div>
           </div>
 
           <!-- 右侧：所有设置在同一页，按标题分段 -->
@@ -758,6 +760,28 @@
                   <span data-i18n="settings.data.open_folder">打开日志文件夹</span>
                 </button>
                 <button class="btn danger-soft" id="btn-clean" disabled onclick="doClean()" data-i18n="web.settings.clean.go">清理所选数据</button>
+              </div>
+            </section>
+
+            <!-- ============ 调试工具 ============
+                 config.DEBUG_TOOLS = False 时整块不渲染（连侧栏跳转项一起）。
+                 见 vidslim/debugtools.py 与 config.py 的说明。 -->
+            <section class="set-sec" id="sec-debug" style="display:none">
+              <div class="sec-title"><svg class="i"><use href="#i-bug"/></svg><span>调试工具</span></div>
+              <div class="notice">造一批假任务来验前端（报告详情、状态徽章、进度）。<b>只活在内存里</b>，不写任何真实记录，关掉软件就没了。发布版会整块隐藏。</div>
+              <div class="group-card" style="padding:14px 18px">
+                <div class="clean-foot" style="padding:0">
+                  <span class="empty-tip" id="debug-status" style="padding:0">当前没有假报告</span>
+                  <span class="spacer"></span>
+                  <button class="btn" id="btn-debug-clear" type="button" onclick="debugClear()">
+                    <svg class="i i-xs"><use href="#i-trash"/></svg>
+                    <span>清除假报告</span>
+                  </button>
+                  <button class="btn" id="btn-debug-make" type="button" onclick="debugMake()">
+                    <svg class="i i-xs"><use href="#i-report"/></svg>
+                    <span>生成一批假报告</span>
+                  </button>
+                </div>
               </div>
             </section>
           </div>
