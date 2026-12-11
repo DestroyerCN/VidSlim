@@ -349,13 +349,22 @@ class FolderJob:
 
     @property
     def skip_count(self) -> int:
-        """与 encode_count 同口径：扫描阶段是计划值，跑完是实际跳过数。"""
+        """
+        「已跳过」列：体积达标不压的 + 以前压过成品还在的。
+
+        两者对用户是同一件事 —— **这次不需要动它**。分开展示会让
+        「文件总数 - 可压缩 - 跳过」剩下一个说不清去向的数：用户看到
+        5 / 0 / 4，会问"还有一个文件去哪了"（2026-12-11 报的）。
+        合起来算，三个数就能对上。
+
+        口径与 encode_count 对称：扫描阶段是计划值，跑完是实际跳过数。
+        """
         if self.status == "done":
             return sum(1 for t in self.tasks if t.status == Status.SKIPPED)
-        # 同 encode_count：已完成的不能再算成"待跳过"。
-        # 跳过数 = 明确跳过 + 计划跳过中还没跑的
         return sum(1 for t in self.tasks
                    if t.status == Status.SKIPPED
+                   # 以前压过、成品还在：复用成 DONE，同样"这次不用动"
+                   or t.status == Status.DONE
                    or (t.status == Status.PENDING
                        and t.plan and not t.plan.will_encode))
 
@@ -496,6 +505,10 @@ class Engine:
         self.started_at = 0.0
         self.done_count = 0
         self.saved_bytes = 0
+        # 本批次计划处理多少个文件。进度条按"本批次"算：
+        # 复用的成品和历史跳过不该算进本次进度，否则一点开始就显示 91%
+        # （2026-12-11 用户提的）。start() 时按 pending 数量填。
+        self.batch_total = 0
 
     # ==================================================================
     # 规则（预设）
@@ -1682,6 +1695,10 @@ class Engine:
             self.done_count = 0
             self.saved_bytes = 0
             self._vmaf_counter = 0
+            # 进度条的分母 = 本批次真要处理的文件数（含计划跳过的）。
+            # 用 pending 的长度：这是"这一轮打算过一遍"的全部文件，
+            # 不含已经复用的成品和历史完成记录。
+            self.batch_total = len(pending)
 
         # 恢复出来的暂停：批次已就绪（扫描完、任务在列表里），但仍挂着不动，
         # 等用户点「继续压缩」。选完路径不该自己开跑。
@@ -2032,6 +2049,10 @@ class Engine:
             if task.status in (Status.DONE, Status.SKIPPED):
                 self.done_count += 1
                 self.saved_bytes += task.saved_bytes
+            elif task.status == Status.FAILED:
+                # 失败也算"本批次处理完了一个"——进度条按批次算的话，
+                # 不算失败会让进度永远停在 90% 这种地方
+                self.done_count += 1
 
             # 写完成记录（成功/跳过/失败都记，失败的不算完成）
             if task.status in (Status.DONE, Status.SKIPPED):
@@ -2721,7 +2742,14 @@ class Engine:
 
             elapsed = self.elapsed_seconds()
             total_count = len(all_tasks)
-            progress = (done + failed) / total_count if total_count else 0.0
+            # 进度条按**本批次**算，不按"全部任务"：
+            # all_tasks 里混着复用的成品和历史完成记录，一点开始就显示
+            # 91% 会让人以为跑了一大半（2026-12-11 用户提的）。
+            # 没跑过（batch_total=0）就 0%，跑完按实际处理数收尾。
+            if self.batch_total:
+                progress = min(1.0, self.done_count / self.batch_total)
+            else:
+                progress = 0.0
 
             # 剩余时间：按已完成任务的实际速度滚动修正
             eta = self._estimate_remaining(all_tasks, elapsed, done + failed)
@@ -2734,7 +2762,11 @@ class Engine:
                 "totals": totals,
                 "done": done,
                 "failed": failed,
-                "total": total_count,
+                # total = 本批次要处理的文件数（不是全部任务数）。
+                # 进度条那一行显示的是"done/total"，用全量会让用户
+                # 在没开始时就看到 49/54（2026-12-11 改）
+                "total": self.batch_total or total_count,
+                "batch_done": self.done_count,
                 "progress": progress,
                 "elapsed": elapsed,
                 "eta": eta,

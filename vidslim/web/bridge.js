@@ -1099,8 +1099,11 @@
       count.innerHTML =
         `${t('web.tasks.summary_total')} <b>${paths}</b> ${t('web.tasks.summary_paths')} · <b>${files}</b> ${t('web.tasks.summary_files')}`;
     }
+    /* 「可压缩」直接用后端给的 encode，**不要用 files - skip 去减**：
+       复用的成品既不在 skip 里、也不是待压，一减就被算成"要压"，
+       于是界面显示"可压缩 1"、点开始却什么都不发生（2026-12-11 踩过）。 */
     set('strip-encode', q
-      ? Math.max(0, (q.files || 0) - (q.skip || 0))
+      ? (q.encode || 0)
       : (totals.encode || 0));
     set('strip-skip', q ? (q.skip || 0) : (totals.skip || 0));
     set('strip-duration', totals.duration || '—');

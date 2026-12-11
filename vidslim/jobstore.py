@@ -24,6 +24,8 @@ import uuid
 from dataclasses import asdict, dataclass, field
 from typing import Any, Dict, List, Optional
 
+from . import config, logger
+
 # 任务状态
 PENDING = "pending"       # 已扫完，排队中
 RUNNING = "running"       # 正在处理（锁定）
@@ -99,14 +101,47 @@ class JobStore:
     """
 
     def __init__(self, path: Optional[str] = None):
-        self.path = path or os.path.join(
-            os.path.dirname(os.path.abspath(__file__)), "..", "queue.json")
+        self.path = path or os.path.join(config.APP_DIR, "queue.json")
         self.path = os.path.abspath(self.path)
         self._lock = threading.RLock()
         self.drafts: List[Draft] = []
         self.tasks: List[QueueTask] = []
         self.load_notes: List[str] = []
+        self._migrate_legacy_location()
         self.load()
+
+    def _migrate_legacy_location(self) -> None:
+        r"""
+        把打包后错位到 `_internal\` 的队列挪回程序根目录。
+
+        早期用 `__file__/../queue.json` 定位。源码态时 `__file__` 在
+        `<root>\vidslim\`，上溯一层正好是程序根（对的）；但打包后
+        `__file__` 在 `<root>\_internal\vidslim\`，于是队列存在
+        `<root>\_internal\queue.json`。用户看到的后果是**每次升级队列就没了**
+        —— 升级会整个替换 _internal（2026-12-11 查出来的）。
+
+        不能只算 `__file__/..`：源码态它和目标路径相同，等于没检查。
+        直接看那个已知的错位位置。
+        """
+        candidates = [
+            # 打包后的错位位置：<root>\_internal\queue.json
+            os.path.join(config.APP_DIR, "_internal", "queue.json"),
+            # 源码态用 __file__ 上溯（正常不会命中，留着兜底）
+            os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                         "..", "queue.json"),
+        ]
+        if os.path.isfile(self.path):
+            return          # 现在的位置有文件，以它为准
+        for legacy in candidates:
+            legacy = os.path.abspath(legacy)
+            if legacy == self.path or not os.path.isfile(legacy):
+                continue
+            try:
+                os.replace(legacy, self.path)
+                self.load_notes.append("队列文件已从旧位置迁移：%s" % legacy)
+                return
+            except OSError:
+                pass
 
     # ---- 存取 ----
 
@@ -148,13 +183,32 @@ class JobStore:
         }
 
     def save(self) -> bool:
+        """
+        落盘。返回是否成功。
+
+        **失败必须记日志**：这里原来只 `except OSError: return False`，
+        静默吞掉之后出现过一个很难查的现象 —— 任务在内存里建好了、
+        界面也显示了，但 queue.json 一直是旧的，重启就全没了
+        （2026-12-11）。现在把异常类型和原因都打出来。
+        """
         try:
             tmp = self.path + ".tmp"
             with open(tmp, "w", encoding="utf-8") as fh:
                 json.dump(self.to_dict(), fh, ensure_ascii=False, indent=1)
             os.replace(tmp, self.path)
             return True
-        except OSError:
+        except Exception as exc:
+            # 顺手把队列内容的字段类型也记一笔：序列化失败基本只有一个原因
+            # —— 某个字段塞了 json 不认识的对象，光看异常看不出是哪个
+            try:
+                logger.warn(
+                    "queue save failed",
+                    err="%s: %s" % (type(exc).__name__, exc),
+                    path=self.path,
+                    tasks=len(self.tasks),
+                    drafts=len(self.drafts))
+            except Exception:
+                pass
             return False
 
     # ---- 草稿 ----

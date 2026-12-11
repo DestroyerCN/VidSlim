@@ -318,8 +318,10 @@ class Bridge:
                 "eta": _human_eta(totals.get("estimated_seconds", 0)),
             },
             "progress": {
-                "done": done,
-                "total": total_files,
+                # 按**本批次**算：engine 的 batch_done / total 都是批次口径。
+                # 用全量会让用户没开始就看到 49/54（2026-12-11 改）
+                "done": raw.get("batch_done", 0),
+                "total": raw.get("total", 0),
                 "failed": raw.get("failed", 0),
                 "percent": int(round(progress * 100)),
             },
@@ -1081,6 +1083,13 @@ class Bridge:
         path = job.path
         if job.status == "error" or not job.tasks:
             # 扫失败：回到没扫的状态，用户可以重来
+            # 这里退回草稿是静默的，界面只看到"正在创建…"消失了、
+            # 路径还留在草稿区。把原因记下来，否则只能靠猜
+            logger.warn("enqueue aborted",
+                        path=logger.short(path),
+                        status=job.status,
+                        tasks=len(job.tasks),
+                        error=(job.error or "-"))
             store.set_draft_state(path, jobstore.DRAFT_IDLE)
             store.save()
             self._mark_dirty()
@@ -1088,12 +1097,19 @@ class Bridge:
 
         task = store.add_task(path, job.rule_id, rule.name if rule else "")
         if task is None:
+            logger.warn("enqueue add_task returned None",
+                        path=logger.short(path),
+                        has_task=store.has_task_for(path),
+                        queued=len(store.tasks))
             store.set_draft_state(path, jobstore.DRAFT_IDLE)
             store.save()
             return
         # 摘要 + 指纹：任务行直接显示，不用展开；指纹用于开工前复核
         task.file_count = len(job.tasks)
-        task.skip_count = sum(1 for t in job.tasks if not t.will_encode)
+        # 用 job.skip_count 而不是自己数 plan.will_encode —— 必须是同一个口径。
+        # 复用的成品 status 是 DONE、plan.will_encode 才是 True，自己数会漏掉它，
+        # 界面上就出现 files=5 / skip=4、差一个说不清去向（2026-12-11）。
+        task.skip_count = job.skip_count
         task.total_bytes = sum(t.src_size for t in job.tasks)
         # 预估节省：源大小 - 预估产物大小（在 plan 里）。跳过的文件不产生
         # 节省，但也不算负数 —— 用 max(0) 兜住。
@@ -1295,6 +1311,10 @@ class Bridge:
                 "state": t.state,
                 "checked": getattr(t, "checked", True),
                 "file_count": t.file_count,
+                # 「可压缩」按 job 的实际状态算，不用 file_count - skip_count：
+                # 复用的成品既不算跳过也不算待压，减法会把它算成"要压"
+                # （2026-12-11 用户看到"可压缩 1"、点开始却无反应就是这个）
+                "encode_count": job.encode_count if job else 0,
                 "skip_count": t.skip_count,
                 "total_bytes": t.total_bytes,
                 "est_saved_bytes": t.est_saved_bytes,
@@ -1314,6 +1334,15 @@ class Bridge:
         # 数进去会和用户看到的"待执行 N"对不上（用户反馈过）。
         # 正在跑的那条无论勾没勾都要算 —— 它确实在跑。
         waiting = [t for t in pend + run if getattr(t, "checked", True)]
+
+        # 路径 → job 的索引。下面「可压缩」要按 job 的文件状态算，
+        # 每个任务都去 jobs 里线性找一遍没必要（几十条任务 × 几十个路径）。
+        job_by_path = {j.path: j for j in self.engine.jobs}
+
+        def _encode_of(t):
+            job = job_by_path.get(t.path)
+            return job.encode_count if job else 0
+
         return {
             "drafts": [draft_view(d) for d in store.drafts],
             "tasks": [task_view(t) for t in store.tasks],
@@ -1323,6 +1352,12 @@ class Bridge:
                 "paths_all": len(pend) + len(run),
                 "files": sum(t.file_count for t in waiting),
                 "skip": sum(t.skip_count for t in waiting),
+                # 「可压缩」必须由任务对应的 job 按文件状态算。
+                # 注意 t 是 QueueTask（队列记录），只有 file_count / skip_count
+                # 这些扫描时存下的摘要，**没有 encode_count** ——
+                # 直接写 t.encode_count 会 AttributeError（2026-12-11 踩过，
+                # 表现为界面卡在"正在创建…"，因为整份快照抛异常了）。
+                "encode": sum(_encode_of(t) for t in waiting),
                 "size": _human_size(sum(t.total_bytes for t in waiting)),
                 "estimated": _human_size(
                     sum(t.total_bytes - t.est_saved_bytes for t in waiting)),
@@ -1962,6 +1997,82 @@ class Bridge:
         except Exception:
             return {"ok": False, "message": "清理失败"}
 
+    def _report_from_state(self, path: str) -> Dict[str, Any]:
+        """
+        引擎里没有这个 path 时，用 state.json 的完成记录拼一份报告。
+
+        场景：任务已完成、软件重启过。queue.json 把任务恢复了，但
+        `engine.jobs` 是内存对象，重启后是空的。这时用户点「查看报告」
+        必须还能看到上次的结果 —— 报告的价值就在于"回头看"。
+
+        局限：state 里只存了汇总（action / 体积 / 备注），没有每条文件的
+        编码耗时和失败阶段，这些字段留空而不是编造。
+        """
+        # 用 '\\' 而不是 os.sep：这个项目的路径全是 Windows 形式（存盘时
+        # 就是这么写的），而 os.sep 取决于**当前运行环境的**系统 ——
+        # 在非 Windows 上跑测试时它会是 '/'，前缀就永远匹配不上
+        # （2026-12-11 踩过，表现为报告页空着）。
+        sep = "\\"
+        base = path.rstrip("\\/")
+        prefix = (base + sep).lower()
+        rows = []
+        ok = sk = er = 0
+        # completed 是 {完整文件路径: 记录}。加锁快照一份再遍历，
+        # 扫描/处理线程可能同时在改它
+        try:
+            store = self.engine.state
+            with store._lock:
+                recs = list(store.completed.items())
+        except Exception:
+            recs = []
+
+        for src, rec in recs:
+            # 只取直接子文件，别把子目录的文件算进来
+            if not str(src).lower().startswith(prefix):
+                continue
+            rest = str(src)[len(base) + 1:]
+            if sep in rest or "/" in rest:
+                continue
+
+            action = (rec.get("action") or "")
+            if action == "encoded":
+                state, ok = "ok", ok + 1
+            elif action == "failed":
+                state, er = "err", er + 1
+            elif action == "skipped":
+                state, sk = "skip", sk + 1
+            else:
+                continue
+
+            out_size = int(rec.get("out_size") or 0)
+            rows.append({
+                "name": os.path.basename(src),
+                "state": state,
+                # 源体积直接从记录取，不用再探盘（文件可能已经不在了）
+                "size": _human_size(int(rec.get("src_size") or 0)),
+                "out_size": _human_size(out_size) if out_size else "—",
+                "elapsed": "—",       # state 里没存耗时，不编
+                "error": rec.get("note") or "",
+                "detail": "",
+                "when": rec.get("when") or "",
+            })
+
+        if not rows:
+            return {"ok": False, "files": [], "summary": {},
+                    "reason": "no_record"}
+
+        # 按记录时间倒序，最近处理的排在前面
+        rows.sort(key=lambda r: r.get("when") or "", reverse=True)
+        return {
+            "ok": True,
+            "files": rows,
+            "summary": {"total": len(rows), "ok": ok, "skip": sk, "err": er},
+            "path": path,
+            # 这些记录都是终态，没有"还在跑"的文件
+            "finished": True,
+            "from_state": True,
+        }
+
     def report_rows(self, path: str, task_id: str = "") -> Dict[str, Any]:
         """
         某条路径的文件级明细，给报告页用。
@@ -1971,7 +2082,11 @@ class Bridge:
         """
         job = next((j for j in self.engine.jobs if j.path == path), None)
         if not job:
-            return {"ok": False, "files": [], "summary": {}}
+            # 引擎里没有这条路径（重启后 queue.json 恢复了任务，但 jobs
+            # 是内存对象，没重建）。这时从 state.json 的完成记录凑一份报告，
+            # 否则「查看报告」返回 ok:false，前端静默什么都不显示 ——
+            # 看起来就是"按钮点不了"（2026-12-11 用户报的）。
+            return self._report_from_state(path)
 
         rows = []
         ok = sk = er = 0

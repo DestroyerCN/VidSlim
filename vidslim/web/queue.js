@@ -333,6 +333,16 @@
     var wrap = document.getElementById('queue-grid');
     if (!tbody) return;
 
+    // 表头文案跟着页签走。放在这里而不是只放 switchQueueTab：
+    // 页面重载、语言切换后都会重新渲染，靠 switchQueueTab 会漏掉，
+    // 表头就退回到静态的「预计节省」。
+    var savedTh = document.getElementById('qg-col-saved');
+    if (savedTh) {
+      savedTh.textContent = (state.tab === 'done')
+        ? t('web.queue.col_saved_actual')
+        : t('web.queue.col_saved');
+    }
+
     var list = currentList();
     if (!list.length) {
       tbody.innerHTML = '';
@@ -479,17 +489,23 @@
         '</svg></span>'
       : '<span class="grip disabled"></span>';
 
-    // ---- 三个数字列（表头写含义，行内只留值） ----
-    var filesCell, skipCell, savedCell;
+    // ---- 四个数字列（表头写含义，行内只留值） ----
+    // 「可压缩」必须由后端按任务状态给，不能用 file_count - skip_count 去减：
+    // 复用的成品既不在 skip 里、也不是待压，一减就被算成"要压"（2026-12-11 踩过）
+    var filesCell, encodeCell, skipCell, savedCell;
     if (isDone) {
       filesCell = v.done_count || 0;
+      encodeCell = '\u2014';
       skipCell = '\u2014';
       savedCell = fmtBytes(v.saved_bytes);
     } else {
       filesCell = v.file_count || 0;
+      encodeCell = v.encode_count || 0;
       skipCell = v.skip_count || 0;
       savedCell = fmtBytes(v.est_saved_bytes);
     }
+    // 一个可压的都没有：整行结果就是"无事可做"，这些数字列标灰
+    var allSkipped = !isDone && v.file_count > 0 && !v.encode_count;
     // 跳过数等于文件数时整体结果没有可压的，标灰让人一眼看出
     var allSkipped = !isDone && v.file_count > 0 && v.skip_count >= v.file_count;
     var failedTag = (isDone && v.failed_count)
@@ -528,6 +544,7 @@
       esc(v.rule_name || '') + '</span></div>' +
       '<div class="c num' + (allSkipped ? ' dim' : '') + '">' + filesCell +
       failedTag + '</div>' +
+      '<div class="c num' + (allSkipped ? ' dim' : '') + '">' + encodeCell + '</div>' +
       '<div class="c num' + (allSkipped ? ' dim' : '') + '">' + skipCell + '</div>' +
       '<div class="c num' + (allSkipped ? ' dim' : '') + '">' + savedCell + '</div>' +
       '<div class="c"><span class="' + st.cls + '">' + esc(stText) + '</span></div>' +
@@ -595,6 +612,15 @@
     document.querySelectorAll('.qtab').forEach(function (b) {
       b.classList.toggle('active', b.dataset.tab === tab);
     });
+    // 表头跟着页签变：待执行讲「预计」，已完成讲「实际」。
+    // 已完成的行用的是 saved_bytes（真实节省），表头必须跟着说清楚，
+    // 否则会让人以为那还是个估算值。
+    var savedTh = document.getElementById('qg-col-saved');
+    if (savedTh) {
+      savedTh.textContent = (tab === 'done')
+        ? t('web.queue.col_saved_actual')
+        : t('web.queue.col_saved');
+    }
     // 页签切换要重绘：签名没变的话平时不会重建 DOM
     renderTasks();
   };

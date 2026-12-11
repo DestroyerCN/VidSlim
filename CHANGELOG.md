@@ -11,6 +11,125 @@ Each entry records what changed, why, and what it affects.
 
 ---
 
+## 2026-12-11 队列"每次重启就没了"：存到了会被覆盖的地方（22:50）
+
+### 症状
+
+用户反复遇到"加进队列的任务，重启软件后没了"，只能每次都重新加。
+界面一切正常，没有任何报错。
+
+### 排查
+
+调试通道记录到 23 次 `enqueue_draft` **全部返回 `{"ok": true}`**，
+快照也是 `tasks=3 pending=3 drafts=0` —— 内存里确实建成了。
+
+但 `./queue.json` 停在几小时前。翻文件时间戳才发现：
+
+```
+_internal\queue.json     6028 字节   22:45:56   ← 真正在写的
+./queue.json      27 字节              ← 没人读的孤儿
+```
+
+### 根因
+
+```python
+os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "queue.json")
+```
+
+- **源码态**：`__file__` 在 `<root>\vidslim\`，上溯一层 = 程序根 ✅
+- **打包后**：`__file__` 在 `<root>\_internal\vidslim\`，上溯一层 = **`_internal\`** ❌
+
+队列存进 `_internal\queue.json`。**而升级时整个 `_internal` 会被替换掉**
+—— 这就是"每次升级任务都没了"的真正原因。不是没保存，是存在了一个
+必然被覆盖的地方。
+
+### 修法
+
+**① 路径改用 `config.APP_DIR`**（exe 所在目录，和其他数据文件一致）
+
+**② 一次性迁移**：启动时若根目录没有队列、而 `_internal\queue.json` 存在，
+自动搬过来。目标存在时不覆盖（用户当前在用的优先）。
+
+**③ 队列摘要的 skip_count 口径统一**
+
+```python
+# 原来：自己数 plan.will_encode —— 漏掉复用成品
+task.skip_count = sum(1 for t in job.tasks if not t.will_encode)
+# 现在：用 job.skip_count，同一套算法
+task.skip_count = job.skip_count
+```
+
+这解释了界面 `files=5 / skip=4` 差一个的问题：库里存的是旧的错误值，
+重新加入任务会更新。
+
+**④ `save()` 不再静默失败**
+
+原来是 `except OSError: return False` —— 但 `json.dump` 失败抛的是
+`TypeError`，根本抓不住。现在 `except Exception` 并记日志。
+
+### 教训
+
+我用 `open(..., 'w')` 直接往 `queue.json` 写了个空结构来测可写性，
+结果它落在程序根目录，成了"孤儿文件"，还差点让迁移逻辑跳过。**测文件
+可写性应该用临时文件，不要碰真实数据文件。**
+
+---
+
+## 2026-12-11 队列表格拆三列 + 进度条按批次（22:30）
+
+### 「可压缩」的假数字（真 bug，与上一轮同源）
+
+上一轮修了 `engine.encode_count`，但**队列页顶部那条统计根本不看它**：
+
+```js
+// bridge.js 旧写法
+set('strip-encode', q ? Math.max(0, (q.files || 0) - (q.skip || 0)) : ...)
+```
+
+`54 - 53 = 1`。那个 1 是**复用的成品** —— 它既不在 skip 里、也不是待压，
+一减就被算成"要压"。用户看到"可压缩 1"，点开始却什么都不发生。
+
+修法：后端补 `encode` 字段，前端直接用，禁止减法。
+
+```python
+"encode": sum(t.encode_count for t in waiting),
+```
+
+```js
+set('strip-encode', q ? (q.encode || 0) : (totals.encode || 0));
+```
+
+### 任务队列表格：2 列拆 3 列
+
+用户要求把「文件」拆成三项，看得更清楚：
+
+```
+原来：文件(5)  跳过(4)              → 5-4=1 会让人以为有 1 个要压
+现在：文件总数(5)  可压缩(0)  已跳过(4) → 一眼看出没事可做
+```
+
+- `task_view` 新增 `encode_count`，由 `job.encode_count` 给（按状态算，非减法）
+- 「可压缩」为 0 时三列一起标灰 —— 整行结果就是"无事可做"
+- `grid-template-columns` 从 10 列扩到 11 列（数字列 58/58/54）
+- 四种语言补 `col_files_all` / `col_encode`
+
+### 进度条改成按本批次
+
+```
+原来：(全部已完成 + 全部跳过) / 全部文件 → 没点开始就显示 49/54 = 91%
+现在：本批次已处理 / 本批次应处理        → 没点开始 = 0%
+```
+
+新增 `engine.batch_total`，`start()` 时按本轮 `pending` 数量填。
+`done_count` 原来只算 DONE/SKIPPED，**失败的不算**，会让进度永远卡在 90%
+那种地方 —— 一并改成失败也计入（它确实处理完了，只是结果不好）。
+
+`snapshot()` 的 `total` 和 `bridge.progress.done` 都改用批次口径。
+
+`_dev/test_counters.py` 从 8 项增到 14 项，锁住"不许用 files - skip"。
+
+---
+
 ## 2026-12-11 任务"无法开始"：界面数字与真实状态脱节（22:15）
 
 ### 现象

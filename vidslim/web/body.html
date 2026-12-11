@@ -311,9 +311,12 @@
             <div data-i18n="web.queue.col_path">路径</div>
             <div></div>
             <div class="c" data-i18n="web.nav.rules">压缩规则</div>
-            <div class="c" data-i18n="web.queue.col_files">文件</div>
-            <div class="c" data-i18n="web.queue.col_skip">跳过</div>
-            <div class="c" data-i18n="web.queue.col_saved">预计节省</div>
+            <div class="c" data-i18n="web.queue.col_files_all">文件总数</div>
+            <div class="c" data-i18n="web.queue.col_encode">可压缩</div>
+            <div class="c" data-i18n="web.queue.col_skip">已跳过</div>
+            <!-- 表头跟着页签变：待执行是「预计节省」，已完成是「实际节省」。
+                 由 queue.js 的 switchQueueTab 改文案。 -->
+            <div class="c" id="qg-col-saved" data-i18n="web.queue.col_saved">预计节省</div>
             <div class="c" data-i18n="web.tasks.col_status">状态</div>
             <div class="c"></div>
           </div>

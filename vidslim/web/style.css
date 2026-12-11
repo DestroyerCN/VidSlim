@@ -1138,7 +1138,10 @@ tr.sub-row.collapsed{display:none}
   /* 最后一列给足宽度：删除按钮变「确认」时要放得下两个字，
    英文 Sure? 更宽。列宽不够就会盖住左边「状态」列（踩过）。
    96px 可以容下大部分语言，更长的靠 ellipsis。 */
-  grid-template-columns:34px 30px minmax(0,1fr) 28px 96px 54px 54px 92px 68px 96px;
+  /* 列顺序：勾选 / # / 路径 / 抓手 / 规则 / 文件总数 / 可压缩 / 已跳过
+     / 预计节省 / 状态 / 操作
+     数字列三列各 54px，原来只有两列（文件、跳过）。 */
+  grid-template-columns:34px 30px minmax(0,1fr) 28px 96px 58px 58px 54px 92px 68px 96px;
   align-items:center;
 }
 /* 表头行高不高于内容行 */

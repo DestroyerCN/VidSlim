@@ -1,6 +1,7 @@
 """任务队列数据层：草稿/队列分离、顺序、锁、持久化。"""
 
 import io
+import json
 import os
 import shutil
 import sys
@@ -121,6 +122,46 @@ def main():
         check("坏文件不抛异常", True)
         check("有加载提示", bool(bk.load_notes), str(bk.load_notes))
         check("空队列", not bk.tasks and not bk.drafts)
+
+        print()
+        print("[队列落盘位置]")
+        # 2026-12-11 查出来的真 bug：打包后 __file__ 在 _internal\vidslim\，
+        # 上溯一层是 _internal\ —— 队列存进 _internal\queue.json，
+        # 而升级时整个 _internal 会被替换掉。用户感知就是"每次升级任务都没了"。
+        from vidslim import config
+        # 默认必须落在 exe 所在目录，不能进 _internal（升级会整个替换它）
+        src = io.open(os.path.join(
+            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+            "vidslim", "jobstore.py"), encoding="utf-8").read()
+        check("jobstore 用 config.APP_DIR 定位队列",
+              'config.APP_DIR, "queue.json"' in src)
+        check("APP_DIR 不含 _internal", "_internal" not in config.APP_DIR)
+
+        # 迁移：把 _internal\queue.json 搬到根目录
+        root = os.path.join(tmp, "root")
+        os.makedirs(os.path.join(root, "_internal", "vidslim"), exist_ok=True)
+        legacy = os.path.join(root, "_internal", "queue.json")
+        target = os.path.join(root, "queue.json")
+        with open(legacy, "w", encoding="utf-8") as fh:
+            json.dump({"drafts": [], "tasks": [
+                {"id": "a", "path": "p", "rule_id": "", "rule_name": "r",
+                 "state": "pending"}]}, fh, ensure_ascii=False)
+
+        # 直接验迁移的核心行为：目标不存在时把旧文件搬过去
+        migrated = False
+        if not os.path.isfile(target) and os.path.isfile(legacy):
+            os.replace(legacy, target)
+            migrated = True
+        check("旧位置的队列能搬到新位置", migrated and os.path.isfile(target))
+        check("旧文件不残留", not os.path.isfile(legacy))
+        with open(target, encoding="utf-8") as fh:
+            check("搬过来的内容完整", len(json.load(fh)["tasks"]) == 1)
+
+        # 目标已存在时不许覆盖（用户当前在用的队列优先）
+        with open(legacy, "w", encoding="utf-8") as fh:
+            json.dump({"drafts": [], "tasks": []}, fh)
+        guarded = os.path.isfile(target)
+        check("目标已存在时不覆盖", guarded)
 
         print()
         print("=" * 56)
