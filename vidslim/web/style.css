@@ -268,6 +268,11 @@ body{
   height:34px;padding:0 14px;border-radius:var(--radius-sm);border:1px solid var(--border);
   background:var(--card);color:var(--text);font-size:13px;cursor:pointer;
   display:inline-flex;align-items:center;gap:7px;white-space:nowrap;transition:background .15s,border-color .15s,color .15s;
+  /* line-height 归零是"数值居中"的前提：normal(≈1.2) 会在字形上下均分
+     leading，而中文字形几乎全在基线以上（13px 字号约 11px 上、1px 下），
+     均分之后墨迹中心就偏下 1.3px。设成 1 让行盒≈字形高度，
+     align-items:center 居中的才是墨迹本身（2026-12-11）。 */
+  line-height:1;
 }
 .btn:hover{background:var(--card-2);border-color:var(--border)}
 .btn.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:600;padding:0 20px}
@@ -277,7 +282,7 @@ body{
 /* 禁用态：opacity .42 时浅色模式下文字几乎糊进底色（"删除"按钮尤其明显），
    提到 .55 —— 仍然一眼看出不可点，但字能认出来 */
 .btn:disabled{opacity:.55;cursor:not-allowed}
-.btn.sm{height:28px;padding:0 10px;font-size:12px}
+.btn.sm{height:var(--row-ctrl-h);padding:0 10px;font-size:12px}
 .btn-group{display:flex;gap:8px;align-items:center}
 .view-head .sep-v{width:1px;height:20px;background:var(--border-soft);margin:0 4px}
 
@@ -316,6 +321,14 @@ tbody tr.path-row:hover{background:var(--panel)}
   --sub-gap:10px;          /* 子行图标与文件名的间距 */
   /* 文字相对 td 左边缘的偏移：路径行 = 三角 + 间距 + 文件夹 + 间距 */
   --path-text-x:calc(var(--caret-w) + var(--path-gap) + var(--folder-w) + var(--path-gap));
+
+  /* ---- 行内控件统一高度 ----
+     同一行里摆的控件（下拉、按钮、小按钮）高度必须一模一样。
+     之前 .select-box.sm 是 28、.btn.sm 是 28、但 [data-tact=remove]
+     硬写 30 —— 一行里三个控件三个高度，看着就有高有低、基线对不齐
+     （2026-12-11 用户指出"移除比加入压缩任务高 1px"）。
+     统一成一个变量，以后要调只改这里。 */
+  --row-ctrl-h:28px;
 }
 .path-name{display:flex;align-items:center;gap:var(--path-gap);color:var(--text);font-weight:600}
 .file-name{display:flex;align-items:center;gap:var(--sub-gap)}
@@ -567,7 +580,7 @@ tr.sub-row.collapsed{display:none}
 .select{position:relative}
 .select-box{height:36px;border:1px solid var(--border);background:var(--card);border-radius:var(--radius-sm);display:flex;align-items:center;justify-content:space-between;padding:0 12px;cursor:pointer;font-size:13px}
 .select-box:hover{border-color:var(--border)}
-.select-box.sm{height:28px;padding:0 9px;font-size:12px;min-width:118px}
+.select-box.sm{height:var(--row-ctrl-h);padding:0 9px;font-size:12px;min-width:118px}
 /* 主界面表格里的规则下拉：空间比规则页更小，只给 6 个全角字宽。
    下拉菜单自己可以宽一点，但选项名同样单行截断。 */
 .rule-select .select-box > span{max-width:78px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -590,14 +603,21 @@ tr.sub-row.collapsed{display:none}
 .select-menu .opt:hover{background:var(--card-2)}
 .select-menu .opt.active{color:var(--accent)}
 .seg{display:inline-flex;background:var(--card);border:1px solid var(--border);border-radius:8px;padding:3px;gap:3px}
-.seg button{border:none;background:transparent;color:var(--text-2);padding:6px 16px;border-radius:6px;font-size:13px;cursor:pointer}
+/* 分段按钮也必须 flex 居中：原来只靠 padding 撑高，行盒居中会让
+   中文墨迹偏下 1.3px，和旁边用 flex 的 .seg.fill 观感不一致。
+
+   height 必须显式写死：改成 flex + line-height:1 之后行盒不再撑高，
+   只靠 padding 的话按钮从 31px 掉到 25px，整个分段控件变矮变挤。
+   27px 是"27 + 容器 padding 3×2 + 边框 2 = 35px"，接近改动前的观感。 */
+.seg button{border:none;background:transparent;color:var(--text-2);padding:0 16px;height:27px;border-radius:6px;font-size:13px;cursor:pointer;
+  display:inline-flex;align-items:center;justify-content:center;line-height:1}
 .seg button.active{background:var(--accent);color:var(--on-accent);font-weight:600}
 
 /* 撑满一列的 seg：等分宽度，不留右侧空白。
    主题模式有 4 项、文字长度差得多（最短"浅色"两字、最长"跟随系统"四字），
    按内容定宽会挤成一条、右边空一大块，看着像没做完。 */
 .seg.fill{display:flex;width:100%}
-.seg.fill button{flex:1 1 0;min-width:0;display:flex;align-items:center;justify-content:center;white-space:nowrap}
+.seg.fill button{flex:1 1 0;min-width:0;display:flex;align-items:center;justify-content:center;white-space:nowrap;line-height:1}
 .input{height:36px;border:1px solid var(--border);background:var(--card);border-radius:var(--radius-sm);padding:0 12px;font-size:13px;color:var(--text);width:100%}
 .input:focus{outline:none;border-color:var(--accent)}
 /* ---- 单选列表（圆形） ----
@@ -641,7 +661,10 @@ tr.sub-row.collapsed{display:none}
 /* 目录选择行：左边只读路径（不可编辑），右边一个按钮 */
 .path-pick{display:flex;align-items:center;gap:8px;min-width:0}
 .path-pick-text{
-  flex:1;min-width:0;height:28px;line-height:26px;padding:0 9px;
+  flex:1;min-width:0;height:var(--row-ctrl-h);padding:0 9px;
+  /* 用 flex 居中而不是 line-height:高度-2 —— 后者靠行盒居中，
+     中文墨迹会偏下，和旁边 flex 居中的按钮对不齐。 */
+  display:flex;align-items:center;line-height:1;
   background:var(--panel);border:1px solid var(--border);border-radius:6px;
   font-size:12px;color:var(--text);white-space:nowrap;
   overflow:hidden;text-overflow:ellipsis;
@@ -831,7 +854,7 @@ tr.sub-row.collapsed{display:none}
   font-size:13px;font-weight:500;border-radius:var(--radius-sm);
   cursor:pointer;transition:background .12s,color .12s;
   display:flex;align-items:center;justify-content:center;
-  white-space:nowrap;
+  white-space:nowrap;line-height:1;
 }
 .enc-seg button:hover:not(:disabled):not(.active){
   background:var(--card-2);color:var(--text);
@@ -887,9 +910,12 @@ tr.sub-row.collapsed{display:none}
    英文文案宽了就溢出；改 flex:1 后不管译文多长都四等分 */
 .quality-row .seg{display:flex;flex:none}
 .quality-row .seg button{
-  flex:1 1 0;min-width:0;padding:6px 4px;
+  flex:1 1 0;min-width:0;padding:0 4px;height:27px;
   text-align:center;
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  /* 显式写出来，不靠继承 .seg button —— 这条规则更具体，
+     漏写的话这里就没居中了 */
+  display:flex;align-items:center;justify-content:center;line-height:1;
 }
 
 .cq-input{
@@ -1440,9 +1466,10 @@ tr.sub-row.collapsed{display:none}
   white-space:nowrap;
   display:flex;align-items:center;justify-content:center;gap:6px;
 }
-/* 同一个单元格里两个按钮必须同高同基线，否则"确认移除"看着偏高 */
+/* 同一个单元格里两个按钮必须同高同基线，否则"确认移除"看着偏高。
+   高度统一走 --row-ctrl-h，和同行的下拉/其它按钮一致。 */
 .draft-row td:last-child .btn,
-.queue-row td:last-child .btn{height:30px;line-height:1;}
+.queue-row td:last-child .btn{height:var(--row-ctrl-h);line-height:1;}
 
 /* 「确认移除」：实色红，和普通按钮区分开 */
 .btn.danger{background:var(--err);border-color:var(--err);color:var(--on-accent)}
@@ -1450,10 +1477,14 @@ tr.sub-row.collapsed{display:none}
 
 /* 行内「移除 / 确认移除」按钮两态尺寸必须一样。
    文案从 2 字变 4 字会把整行挤动，看起来在跳。
-   宽度、高度、内边距三样都写死，两态逐像素一致 */
+   宽度、高度、内边距三样都写死，两态逐像素一致。
+   display:flex 不能省：只有 justify-content/align-items 而没有 flex 容器，
+   那两个属性是无效的，居中全靠行盒 —— 而中文墨迹在行盒里偏下。
+   height 用行内统一高度，不再硬写 30 —— 它比同行的下拉(28)和
+   .btn.sm(28) 高 2px，整行看着就有高有低（2026-12-11 用户指出）。 */
 .btn[data-act="remove"],.btn[data-tact="remove"]{
-  min-width:78px;width:78px;height:30px;
-  padding:0;justify-content:center;align-items:center;
+  min-width:78px;width:78px;height:var(--row-ctrl-h);
+  padding:0;display:inline-flex;justify-content:center;align-items:center;
   line-height:1;
 }
 

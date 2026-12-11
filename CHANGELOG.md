@@ -11,6 +11,78 @@ Each entry records what changed, why, and what it affects.
 
 ---
 
+## 2026-12-11 按钮文字居中 + 行内控件高度统一（23:15）
+
+用户连续指出两个界面问题，都是"数值上没对齐"：
+
+### ① 按钮里的中文看着偏下
+
+不是错觉。中文在 Microsoft YaHei / Noto Sans SC 下，13px 字号时
+**基线以上 11px、基线以下只有 1px** —— 中文字形几乎没有下伸部分。
+
+`line-height: normal`（≈1.2）会把这个差值上下均分，于是墨迹中心偏下
+1.3px。而 `align-items:center` 居中的是**行盒**，不是字形。
+
+实测（改前）：
+
+| 控件 | 上间距 | 下间距 | 墨迹偏差 |
+|---|---|---|---|
+| 开始压缩 | 9.5 | 7.5 | +1.3 偏下 |
+| 移除（line-height:1） | 6.5 | 6.5 | -1.0 偏上 |
+
+「移除」因为用了 `line-height:1`，方向反而反了。
+
+**修法：统一 flex 居中 + `line-height:1`**
+
+```css
+.btn                        { display:inline-flex; align-items:center; line-height:1; }
+.seg button                 { display:inline-flex; align-items:center;
+                              justify-content:center; line-height:1; }
+.seg.fill button            { line-height:1; }
+.btn[data-tact="remove"]    { display:inline-flex; line-height:1; }
+```
+
+`display:flex` 不能省：`.btn[data-tact="remove"]` 原来只有
+`justify-content/align-items` 而没有 flex 容器，那两个属性**完全无效**。
+
+改后所有控件 `gapTop === gapBot`，墨迹偏差统一为 -1.0px（字体本身
+的不对称，CSS 层面已到极限）。**统一之后下一步做视觉补偿只需一处调整。**
+
+顺手修：`.seg button` 改成 flex + line-height:1 后行盒不再撑高，按钮
+从 31px 掉到 25px，整个分段控件变矮变挤。显式写 `height:27px` 补回。
+
+### ② 同一行里三个控件三个高度
+
+```
+默认规则下拉      28px
+加入压缩任务      28px
+移除             30px   ← 高 2px，显得忽高忽低
+```
+
+30px 是早期为"确认/确认移除"两态尺寸一致时写死的，之后没跟着调。
+
+**修法：新增统一变量**
+
+```css
+:root { --row-ctrl-h: 28px; }   /* 行内控件统一高度 */
+```
+
+四处都指向它：`.btn.sm` / `.select-box.sm` / `.btn[data-tact=remove]` /
+`td:last-child .btn`。
+
+同时把 `.path-pick-text` 从 `line-height:26px` 改成 flex 居中 ——
+它旁边也是按钮，行盒居中会让中文偏下、对不齐。
+
+实测（改后）：三个控件 h=28 完全一致，**垂直中心最大差 0.00px**。
+
+### 测量方法上的一个坑
+
+第一版测试页忘了加 `*{box-sizing:border-box}`，测出下拉是 30px，
+差点误判成 border 撑高。补上全局重置后三者都是 28.00 —— 真实项目
+本来就没这个问题。**做像素测量必须带上项目的全局 reset。**
+
+---
+
 ## 2026-12-11 队列"每次重启就没了"：存到了会被覆盖的地方（22:50）
 
 ### 症状
