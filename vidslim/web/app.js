@@ -82,6 +82,8 @@ function activateView(id){
   // 切页后各容器位置全变了，悬浮滚动条要按新位置重算；
   // 隐藏掉的页面里 sync 会自动把浮条收起来。
   if(window.OverlayScroll) window.OverlayScroll.bindAll();
+  // 调试通道：页面切换打点（默认关着时是空函数）
+  if(window.VSDebugTap) window.VSDebugTap.view(id);
 }
 
 /* ============================================================

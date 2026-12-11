@@ -309,6 +309,30 @@
 
     // 报告页正开着的话，跟着刷新
     if (typeof reportFor !== 'undefined' && reportFor) refreshOpenReport();
+
+    /* 调试通道快照打点。只记关键变量 —— 整个 snap 几十 KB，
+       写进日志没法看。这里要的是"队列有几条、跑没跑、报没报错"。
+       默认关着时 VSDebugTap.snap 里第一句就 return，不做任何序列化。 */
+    if (window.VSDebugTap && window.VSDebugTap.snap) {
+      const q = snap.queue || {};
+      const qs = q.tasks || [];
+      const pend = qs.filter(t => t.state === 'pending').length;
+      // 当前视图从 DOM 读：没有全局变量记它，而 active 类就在那儿
+      const activeView = document.querySelector('.view.active');
+      window.VSDebugTap.snap({
+        view: activeView ? (activeView.id || '').replace('view-', '') : '',
+        running: !!snap.running,
+        paused: !!snap.paused,
+        jobs: (window.DATA || []).length,
+        drafts: (q.drafts || []).length,
+        tasks: qs.length,
+        pending: pend,
+        checked: qs.filter(t => t.checked).length,
+        firstPending: (qs.find(t => t.state === 'pending') || {}).path || '',
+        totals: snap.totals || {},
+        error: snap.error || ''
+      });
+    }
   }
 
   /* 规则改名。失败原因由后端给代码，这里翻译成当前语言 ——
@@ -1583,7 +1607,22 @@
   function call(method, ...args) {
     const a = api();
     if (!a || !a[method]) return Promise.resolve(null);
-    return a[method](...args).catch(err => {
+    /* 调试通道埋点：这里是所有后端方法的唯一入口，包一层就全覆盖。
+       默认关着时 tapStart 返回 0，下面几个 if 直接跳过，开销可以忽略。 */
+    const tap = (window.VSDebugTap && window.VSDebugTap.apiCall)
+      ? window.VSDebugTap : null;
+    const t0 = tap ? Date.now() : 0;
+    if (tap && method === 'debug_tap_push') {
+      /* 通道自己推事件这一步不打点，否则每 200ms 刷一条，
+         真问题会被自己的日志淹掉 */
+      return a[method](...args).catch(() => null);
+    }
+    return a[method](...args).then(res => {
+      if (tap) tap.apiCall(method, args, Date.now() - t0, true, res);
+      return res;
+    }).catch(err => {
+      if (tap) tap.apiCall(method, args, Date.now() - t0, false,
+                           String(err && err.message || err));
       console.error('[VS] ' + method + ' failed', err);
       return null;
     });

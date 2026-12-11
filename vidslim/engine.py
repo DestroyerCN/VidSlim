@@ -335,17 +335,29 @@ class FolderJob:
 
         两者会不同：计划要压的文件里有一部分压完发现省得太少（闸门 2），
         会改判成跳过。列表和报告必须同口径，否则数字对不上。
+
+        **必须排除已经有终态的文件**：复用输出目录里的成品时，
+        `plan.will_encode` 还是扫描时算的 True，但 status 已经改成
+        DONE/SKIPPED 了。只看 plan 的话，界面会一直显示"还有 N 个待压缩"，
+        点开始却什么都不发生（2026-12-11 用户报的"任务无法开始"就是这个）。
         """
         if self.status == "done":
             return sum(1 for t in self.tasks if t.status == Status.DONE)
-        return sum(1 for t in self.tasks if t.plan and t.plan.will_encode)
+        return sum(1 for t in self.tasks
+                   if t.plan and t.plan.will_encode
+                   and t.status == Status.PENDING)
 
     @property
     def skip_count(self) -> int:
         """与 encode_count 同口径：扫描阶段是计划值，跑完是实际跳过数。"""
         if self.status == "done":
             return sum(1 for t in self.tasks if t.status == Status.SKIPPED)
-        return sum(1 for t in self.tasks if t.plan and not t.plan.will_encode)
+        # 同 encode_count：已完成的不能再算成"待跳过"。
+        # 跳过数 = 明确跳过 + 计划跳过中还没跑的
+        return sum(1 for t in self.tasks
+                   if t.status == Status.SKIPPED
+                   or (t.status == Status.PENDING
+                       and t.plan and not t.plan.will_encode))
 
     @property
     def total_duration(self) -> float:
@@ -1612,6 +1624,10 @@ class Engine:
         """开始处理。paths 给出本批次允许的路径；不传则处理全部。"""
         with self._lock:
             if self._running:
+                try:
+                    logger.event("start rejected", reason="already_running")
+                except Exception:
+                    pass
                 return False
             # 暂停中还点了开始：先把暂停放行，否则派发线程起来就一直空转。
             hold = self._pause_evt.is_set()
@@ -1629,6 +1645,23 @@ class Engine:
             # 队列里待执行的任务可能还没扫描（tasks 为空），
             # 这时不要直接拒绝，交给上层提示"请先加入压缩任务"
             if not pending:
+                # 这里静默返回 False 会让界面"点了没反应"，什么都不显示。
+                # 把判断依据记下来，否则只能靠猜（2026-12-11 排查过一次）。
+                try:
+                    logger.event(
+                        "start rejected",
+                        reason="no_pending",
+                        batch=",".join(sorted(batch)) if batch else "(all)",
+                        jobs=len(self.jobs),
+                        detail="; ".join(
+                            "%s[%d files: %s]" % (
+                                os.path.basename(j.path) or j.path,
+                                len(j.tasks),
+                                ",".join(sorted({t.status for t in j.tasks})) or "-")
+                            for j in self.jobs
+                            if batch is None or j.path in batch) or "-")
+                except Exception:
+                    pass
                 return False
             self._batch_paths = batch
             # 锁定这条任务：执行期间它不能被移除、不能被调序。

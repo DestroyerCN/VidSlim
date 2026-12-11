@@ -27,6 +27,8 @@
   var CFG = null;          // 后端给的通道配置
   var QUEUE = [];          // 待推送的事件
   var LAST_DONE = '';      // 已执行完的指令 id，防止同一条被反复执行
+  var LAST_SNAP_KEY = '';  // 上一份快照的内容指纹，用来去重
+  var LAST_SNAP_AT = 0;    // 上一份快照的时间，用来兜底"心跳式"记录
   var pollTimer = null;
   var flushTimer = null;
   var installed = false;
@@ -193,6 +195,48 @@
         QUEUE.length = 0;
         if (flushTimer) { clearTimeout(flushTimer); flushTimer = null; }
       }
+    },
+
+    /* 后端调用打点。由 bridge.js 的 call() 调用 —— 那里是所有
+       api 方法的唯一入口，包一层就能覆盖全部，不用逐个方法埋。
+
+       参数只在开启 api 采集时才序列化：默认关着时这一步几乎是空函数，
+       不会给每次调用增加开销。 */
+    apiCall: function (method, args, ms, ok, result) {
+      if (!kindOn('api')) return;
+      var a = '';
+      try {
+        a = JSON.stringify(args);
+        if (a && a.length > 400) a = a.slice(0, 400) + '…';
+      } catch (e) { a = '(无法序列化)'; }
+      var r = '';
+      try {
+        r = JSON.stringify(result);
+        if (r && r.length > 600) r = r.slice(0, 600) + '…';
+      } catch (e) { r = '(无法序列化)'; }
+      push('api', { method: method, args: a, ms: ms,
+                    ok: ok, result: r });
+    },
+
+    /* 状态快照打点。由 applySnapshot 在末尾调用，
+       只记关键变量，不记整个 snap（那个几十 KB，写进日志没法看）。
+       **自己做节流**：applySnapshot 每 500ms 一次，不节流的话一小时
+       七千多条，真问题会被冲掉。只在内容变化或距上次超过 5 秒时记一条。 */
+    snap: function (info) {
+      if (!kindOn('snapshot')) return;
+      var key = '';
+      try { key = JSON.stringify(info); } catch (e) { key = String(Date.now()); }
+      var nowMs = Date.now();
+      if (key === LAST_SNAP_KEY && (nowMs - LAST_SNAP_AT) < 5000) return;
+      LAST_SNAP_KEY = key;
+      LAST_SNAP_AT = nowMs;
+      push('snapshot', info || {});
+    },
+
+    /* 页面切换打点。由 activateView 调用 */
+    view: function (id) {
+      if (!kindOn('view')) return;
+      push('view', { view: id });
     },
 
     current: function () { return CFG; },

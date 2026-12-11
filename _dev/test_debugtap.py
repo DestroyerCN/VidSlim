@@ -130,6 +130,8 @@ def main():
         print("\n[9] 前端：通道关闭时不采集")
         js = open(os.path.join(ROOT, "vidslim", "web", "debugtap.js"),
                   encoding="utf-8").read()
+        s_glue = open(os.path.join(ROOT, "vidslim", "web", "bridge.js"),
+                      encoding="utf-8").read()
         check("有总开关判断", "function on()" in js)
         check("push 前先查 kindOn", "if (!kindOn(kind)) return;" in js)
         check("前端也判 allow_eval", "if (!CFG.allow_eval) return;" in js)
@@ -140,6 +142,29 @@ def main():
                       encoding="utf-8").read()
         check("applyDebugToolsUI 关掉时停通道",
               "VSDebugTap.apply({channel:false" in app_js)
+
+        print("\n[11] 五类采集项都必须真的埋了点")
+        # 2026-12-11 用户发现：界面能勾「后端调用」「状态快照」「页面切换」，
+        # 但代码里从来没触发过这三类事件 —— 勾了等于没勾。
+        # 这条盯住"每一项都有生产者"，别只做界面不做采集。
+        for kind, producer in (
+                ("view", "VSDebugTap.view("),
+                ("click", "push('click'"),
+                ("error", "push('error'"),
+                ("api", "apiCall: function"),
+                ("snapshot", "VSDebugTap.snap("),
+        ):
+            check("%s 有埋点" % kind, producer in (js + app_js + s_glue),
+                  producer)
+
+        # 页面切换在 activateView 里，后端调用在 call() 里
+        check("activateView 调了 view 打点", "VSDebugTap.view(id)" in app_js)
+        check("call() 里包了 apiCall", "tap.apiCall(method" in s_glue)
+        check("applySnapshot 末尾有快照打点",
+              "VSDebugTap.snap({" in s_glue)
+        # 通道自身推事件不该被打点，否则每 200ms 刷一条冲掉真问题
+        check("debug_tap_push 不自我打点",
+              "method === 'debug_tap_push'" in s_glue)
 
     finally:
         debugtap.debug_dir = orig_dir

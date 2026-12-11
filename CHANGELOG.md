@@ -11,6 +11,69 @@ Each entry records what changed, why, and what it affects.
 
 ---
 
+## 2026-12-11 任务"无法开始"：界面数字与真实状态脱节（22:15）
+
+### 现象
+
+用户加了 3 个路径进队列，点「开始压缩」毫无反应，界面上却显示还有
+1 个待压缩。
+
+### 定位过程（靠调试通道，第一次真正用上）
+
+`logs\debug\events.jsonl` 抓到三次 `start` 全部返回 `{"ok": false}`，
+同时快照显示 `tasks:3 pending:3 checked:3`。
+
+再给 `engine.start()` 的两个 `return False` 分支加日志：
+
+```
+22:09:22  scan done  path=G:\Videos\folder-c  files=5  encode=1 skip=4
+22:09:28  start rejected  reason=no_pending
+          detail=2D[5 files: done,skipped]
+```
+
+6 秒前说"1 个要压"，6 秒后全是 done/skipped。查 `state.json` 的完成
+记录：那 5 个文件全都处理过（4 个 skipped + 1 个 encoded 有成品）。
+`_collect_reusable_outputs` 识别出成品，把 status 标成 DONE。
+
+**所以 `start()` 返回 false 是对的 —— 真的没有活可干。**
+
+### 真正的 bug：两个口径打架
+
+```python
+def encode_count(self):
+    return sum(1 for t in self.tasks if t.plan and t.plan.will_encode)
+```
+
+`plan.will_encode` 是**扫描时的计划**，`task.status` 是**实际状态**。
+复用时只改了 status，没同步 plan。于是界面一直报"还有 1 个待压"，
+而 `start()` 只找 `status == PENDING`，找到 0 个，静默返回 False。
+
+这是"界面撒谎"，比直接报错更难查 —— 程序没有任何异常可抓。
+
+### 修法
+
+两个属性都加上 `status == PENDING` 条件：
+
+```python
+# encode_count：计划要压 且 还没跑
+sum(1 for t in self.tasks if t.plan and t.plan.will_encode
+    and t.status == Status.PENDING)
+
+# skip_count：已跳过 + 计划跳过中还没跑的
+sum(1 for t in self.tasks
+    if t.status == Status.SKIPPED
+    or (t.status == Status.PENDING and t.plan and not t.plan.will_encode))
+```
+
+### 副产品：start() 不再静默
+
+两个 `return False` 分支都写日志，带原因和每个路径的文件状态明细。
+以后遇到"点了没反应"，这行日志直接给出判断依据。
+
+`_dev/test_counters.py` 8 项盯住这个口径。
+
+---
+
 ## 2026-12-11 调试通道：让助手看到运行中的软件（21:58）
 
 ### 为什么做
