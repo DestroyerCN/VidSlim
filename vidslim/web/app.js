@@ -926,7 +926,14 @@ function applyDebugToolsUI(cfg){
   const sec = document.getElementById('sec-debug');
   if(nav) nav.style.display = on ? '' : 'none';
   if(sec) sec.style.display = on ? '' : 'none';
-  if(on) refreshDebugStatus();
+  if(on){
+    refreshDebugStatus();
+    debugTapRefresh();
+  } else if(window.VSDebugTap){
+    /* 调试工具整块关掉时，通道也必须停 —— 否则界面看不见开关，
+       采集还在后台跑，用户完全不知情。 */
+    window.VSDebugTap.apply({channel:false, allow_eval:false, kinds:{}});
+  }
 }
 
 function refreshDebugStatus(){
@@ -963,6 +970,116 @@ function debugClear(){
       refreshDebugStatus();
     } else {
       notify((r && r.message) || '清除失败', 'err');
+    }
+  });
+}
+
+/* ============================================================
+   调试通道（文件轮询，见 vidslim/debugtap.py / web/debugtap.js）
+
+   界面上只有开关，真正采集在 debugtap.js 里。这里负责：
+     · 把通道配置读出来刷到界面
+     · 用户勾选后写回后端并立即让前端生效
+     · 总开关关着时把勾选项整块置灰（避免"看着能勾但不起作用"）
+   ============================================================ */
+function debugTapApply(cfg){
+  if(!cfg) return;
+  const ch = document.getElementById('tap-channel');
+  const ev = document.getElementById('tap-eval');
+  const kinds = document.getElementById('tap-kinds');
+  if(ch) ch.checked = !!cfg.channel;
+  if(ev) ev.checked = !!cfg.allow_eval;
+
+  // 总开关关着时，勾选项不可操作 —— 否则用户勾了半天没效果
+  if(kinds){
+    kinds.style.opacity = cfg.channel ? '1' : '.4';
+    kinds.style.pointerEvents = cfg.channel ? '' : 'none';
+  }
+  document.querySelectorAll('[data-tap-kind]').forEach(box=>{
+    const k = box.dataset.tapKind;
+    box.checked = !!(cfg.kinds && cfg.kinds[k]);
+  });
+
+  const cs = document.getElementById('tap-channel-state');
+  if(cs) cs.textContent = cfg.channel ? '已开启' : '已关闭';
+  const es = document.getElementById('tap-eval-state');
+  if(es) es.textContent = cfg.allow_eval ? '可执行' : '只读';
+
+  // 让前端模块立刻按新配置工作
+  if(window.VSDebugTap) window.VSDebugTap.apply(cfg);
+  debugTapStats(cfg.stats);
+}
+
+function debugTapStats(st){
+  const el = document.getElementById('tap-stats');
+  if(!el) return;
+  if(!st || !st.events){
+    el.textContent = '未采集';
+    return;
+  }
+  const kb = (st.bytes / 1024).toFixed(1);
+  el.textContent = st.events + ' 条 · ' + kb + ' KB'
+    + (st.last ? ' · 最近 ' + st.last : '');
+}
+
+function debugTapRefresh(){
+  if(typeof VSACT === 'undefined' || !VSACT.debugTapState) return;
+  VSACT.debugTapState().then(r=>{
+    if(r && r.ok) debugTapApply(r);
+  });
+}
+
+/* 当前界面上勾出来的完整配置。后端要全量覆盖写 */
+function _tapCfgFromUi(){
+  const kinds = {};
+  document.querySelectorAll('[data-tap-kind]').forEach(box=>{
+    kinds[box.dataset.tapKind] = !!box.checked;
+  });
+  const ch = document.getElementById('tap-channel');
+  const ev = document.getElementById('tap-eval');
+  return {
+    channel: !!(ch && ch.checked),
+    allow_eval: !!(ev && ev.checked),
+    kinds: kinds
+  };
+}
+
+function _tapSave(){
+  if(typeof VSACT === 'undefined' || !VSACT.debugTapSet) return;
+  VSACT.debugTapSet(_tapCfgFromUi()).then(r=>{
+    if(r && r.ok){
+      debugTapApply(r);
+    } else {
+      notify((r && r.message) || '保存失败', 'err');
+      debugTapRefresh();
+    }
+  });
+}
+
+function debugTapToggle(field, val){
+  _tapSave();
+  // 关总开关时顺手把远程指令也关掉 —— 通道都断了，执行权没有意义
+  if(field === 'channel' && !val){
+    const ev = document.getElementById('tap-eval');
+    if(ev && ev.checked){
+      ev.checked = false;
+      _tapSave();
+    }
+  }
+}
+
+function debugTapToggleKind(kind, val){
+  _tapSave();
+}
+
+function debugTapClear(){
+  if(typeof VSACT === 'undefined' || !VSACT.debugTapClear) return;
+  VSACT.debugTapClear().then(r=>{
+    if(r && r.ok){
+      notify('采集数据已清空', 'ok');
+      debugTapStats(r.stats);
+    } else {
+      notify((r && r.message) || '清理失败', 'err');
     }
   });
 }

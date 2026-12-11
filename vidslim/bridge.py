@@ -1858,6 +1858,110 @@ class Bridge:
                 if str(getattr(j, "path", "")).startswith(debugtools.FAKE_ROOT))
         return {"enabled": True, "count": n}
 
+    # ---- 调试通道（前端 → 文件 → 助手，见 vidslim/debugtap.py）----
+    #
+    # 全部方法先查 debugtools.enabled() 再查通道开关。两处判断是故意的：
+    # 这个通道能把 JS 执行权交出去，多一道检查不亏。
+
+    def _tap_guard(self) -> Optional[Dict[str, Any]]:
+        """通道不可用时返回一个"拒绝"结果，可用时返回 None。"""
+        from . import debugtools, debugtap
+        if not debugtools.enabled():
+            return {"ok": False, "allow_eval": False, "kinds": {},
+                    "channel": False, "message": "调试工具已关闭"}
+        st = debugtap.load_state()
+        if not st.get("channel"):
+            return {"ok": False, "allow_eval": False, "kinds": {},
+                    "channel": False, "message": "调试通道未开启"}
+        return None
+
+    def debug_tap_state(self) -> Dict[str, Any]:
+        from . import debugtools, debugtap
+        if not debugtools.enabled():
+            return {"ok": False, "channel": False, "allow_eval": False,
+                    "kinds": {}, "stats": {}}
+        st = debugtap.load_state()
+        return {"ok": True, "channel": st["channel"],
+                "allow_eval": st["allow_eval"], "kinds": st["kinds"],
+                "stats": debugtap.stats()}
+
+    def debug_tap_set(self, cfg: Any) -> Dict[str, Any]:
+        """改通道配置。整份覆盖写，调用方给全量。"""
+        from . import debugtools, debugtap
+        if not debugtools.enabled():
+            return {"ok": False, "message": "调试工具已关闭"}
+        try:
+            debugtap.save_state(cfg or {})
+            st = debugtap.load_state()
+            logger.event("debug tap config", channel=st["channel"],
+                         eval=st["allow_eval"],
+                         on=[k for k, v in st["kinds"].items() if v])
+            return {"ok": True, "channel": st["channel"],
+                    "allow_eval": st["allow_eval"], "kinds": st["kinds"]}
+        except Exception:
+            logger.warn("debug_tap_set failed: "
+                        + traceback.format_exc(limit=2))
+            return {"ok": False, "message": "保存失败"}
+
+    def debug_tap_push(self, events: Any) -> Dict[str, Any]:
+        """前端推来一批事件。"""
+        from . import debugtap
+        deny = self._tap_guard()
+        if deny:
+            return {"ok": False, "n": 0}
+        try:
+            n = debugtap.append_events(list(events or []))
+            return {"ok": True, "n": n}
+        except Exception:
+            return {"ok": False, "n": 0}
+
+    def debug_tap_poll(self) -> Dict[str, Any]:
+        """
+        前端轮询：有没有要执行的指令。
+
+        **allow_eval 关着时永远返回空** —— 判定放在这里而不是只放前端，
+        万一前端那份判断被改坏，后端这一层还能拦住。
+        """
+        from . import debugtap
+        deny = self._tap_guard()
+        if deny:
+            return deny
+        st = debugtap.load_state()
+        if not st.get("allow_eval"):
+            return {"ok": True, "cmd": None, "allow_eval": False}
+        last = ""
+        try:
+            rows = debugtap.read_results(limit=1)
+            if rows:
+                last = str(rows[-1].get("id") or "")
+        except Exception:
+            pass
+        cmd = debugtap.take_command(last_done=last)
+        return {"ok": True, "cmd": cmd, "allow_eval": True}
+
+    def debug_tap_result(self, cmd_id: str, ok: bool, value: Any,
+                         err: str = "") -> Dict[str, Any]:
+        from . import debugtap
+        deny = self._tap_guard()
+        if deny:
+            return {"ok": False}
+        try:
+            debugtap.append_result(cmd_id, ok, value, err)
+            return {"ok": True}
+        except Exception:
+            return {"ok": False}
+
+    def debug_tap_clear(self) -> Dict[str, Any]:
+        from . import debugtools, debugtap
+        if not debugtools.enabled():
+            return {"ok": False, "message": "调试工具已关闭"}
+        try:
+            s = debugtap.clear()
+            logger.event("debug tap cleared", **s)
+            return {"ok": True, "stats": debugtap.stats()}
+        except Exception:
+            return {"ok": False, "message": "清理失败"}
+
     def report_rows(self, path: str, task_id: str = "") -> Dict[str, Any]:
         """
         某条路径的文件级明细，给报告页用。

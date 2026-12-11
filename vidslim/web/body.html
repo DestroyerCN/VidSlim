@@ -783,6 +783,50 @@
                   </button>
                 </div>
               </div>
+
+              <!-- 调试通道：把操作事件写进 logs\debug\，助手读它来定位问题。
+                   总开关关着时前端不采集、不轮询，零开销。 -->
+              <div class="group-card" style="padding:14px 18px;margin-top:12px">
+                <h3 style="margin:0 0 6px">调试通道</h3>
+                <div class="hint" style="margin-bottom:10px">
+                  把操作事件写入 <code>logs\debug\events.jsonl</code>，助手读它来复现你遇到的问题。
+                  只走本地文件，不开网络端口；总开关关着时完全不采集。
+                </div>
+
+                <label class="check-row">
+                  <input type="checkbox" class="cb" id="tap-channel" onchange="debugTapToggle('channel', this.checked)">
+                  <span class="meta"><span>开启通道</span><span class="info-dot" data-tip="tip.tap_channel"><svg class="i i-xs"><use href="#i-info"/></svg></span></span>
+                  <span class="count" id="tap-channel-state">已关闭</span>
+                </label>
+
+                <div id="tap-kinds" style="opacity:.4;pointer-events:none">
+                  <label class="check-row"><input type="checkbox" class="cb" data-tap-kind="view" onchange="debugTapToggleKind('view', this.checked)"><span class="meta"><span>页面切换</span></span><span class="count"></span></label>
+                  <label class="check-row"><input type="checkbox" class="cb" data-tap-kind="click" onchange="debugTapToggleKind('click', this.checked)"><span class="meta"><span>点击操作</span><span class="info-dot" data-tip="tip.tap_click"><svg class="i i-xs"><use href="#i-info"/></svg></span></span><span class="count"></span></label>
+                  <label class="check-row"><input type="checkbox" class="cb" data-tap-kind="error" onchange="debugTapToggleKind('error', this.checked)"><span class="meta"><span>前端错误</span><span class="info-dot" data-tip="tip.tap_error"><svg class="i i-xs"><use href="#i-info"/></svg></span></span><span class="count"></span></label>
+                  <label class="check-row"><input type="checkbox" class="cb" data-tap-kind="api" onchange="debugTapToggleKind('api', this.checked)"><span class="meta"><span>后端调用</span></span><span class="count"></span></label>
+                  <label class="check-row"><input type="checkbox" class="cb" data-tap-kind="snapshot" onchange="debugTapToggleKind('snapshot', this.checked)"><span class="meta"><span>状态快照</span></span><span class="count"></span></label>
+                </div>
+
+                <!-- 远程指令：默认关。开着等于把 JS 执行权交给读得到这些文件的人 -->
+                <label class="check-row" style="margin-top:6px;border-top:1px solid var(--border-soft)">
+                  <input type="checkbox" class="cb" id="tap-eval" onchange="debugTapToggle('allow_eval', this.checked)">
+                  <span class="meta"><span>允许远程指令</span><span class="info-dot" data-tip="tip.tap_eval"><svg class="i i-xs"><use href="#i-info"/></svg></span></span>
+                  <span class="count" id="tap-eval-state">只读</span>
+                </label>
+
+                <div class="clean-foot" style="padding:10px 0 0">
+                  <span class="empty-tip" id="tap-stats" style="padding:0">未采集</span>
+                  <span class="spacer"></span>
+                  <button class="btn" type="button" onclick="debugTapClear()">
+                    <svg class="i i-xs"><use href="#i-trash"/></svg>
+                    <span>清空采集数据</span>
+                  </button>
+                  <button class="btn" type="button" onclick="debugTapRefresh()">
+                    <svg class="i i-xs"><use href="#i-refresh"/></svg>
+                    <span>刷新状态</span>
+                  </button>
+                </div>
+              </div>
             </section>
           </div>
         </div>

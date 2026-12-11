@@ -42,6 +42,9 @@ def main() -> int:
     glue = read("bridge.js")
     # 外观设置：三段模式 + 两个取色器。要在 bridge.js 之后（用 VSACT）
     appearance = read("appearance.js")
+    # 调试通道：采集操作事件、轮询指令。放最后 —— 它要挂全局监听，
+    # 且只依赖 VSACT，晚加载不影响别的模块
+    debugtap = read("debugtap.js")
     body = read("body.html")
 
     html = f"""<!DOCTYPE html>
@@ -83,6 +86,9 @@ if (window.VSTheme) window.VSTheme.bootstrapFromCache();
 </script>
 <script>
 {appearance}
+</script>
+<script>
+{debugtap}
 </script>
 </body>
 </html>

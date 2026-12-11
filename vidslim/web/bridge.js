@@ -2128,6 +2128,19 @@
     /* ---- 调试工具（config.DEBUG_TOOLS 关掉后整块界面消失）---- */
     debugInfo: function () { return call('debug_info'); },
     debugMakeReport: function () { return call('debug_make_report'); },
+
+    /* ---- 调试通道（文件轮询，见 vidslim/debugtap.py）----
+       前端把操作事件写进 logs\debug\events.jsonl；后端把指令写进
+       cmd.json，前端轮询执行后回写 result.json。
+       不用网络端口：目录权限跟着文件系统走，不扩大攻击面。 */
+    debugTapPoll: function () { return call('debug_tap_poll'); },
+    debugTapPush: function (events) { return call('debug_tap_push', events); },
+    debugTapResult: function (id, ok, value, err) {
+      return call('debug_tap_result', id, !!ok, value, err || '');
+    },
+    debugTapState: function () { return call('debug_tap_state'); },
+    debugTapSet: function (cfg) { return call('debug_tap_set', cfg); },
+    debugTapClear: function () { return call('debug_tap_clear'); },
     debugClearReport: function () { return call('debug_clear_report'); },
 
     loadSettings: function () { return call('settings'); },
