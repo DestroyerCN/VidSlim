@@ -1326,10 +1326,25 @@ class Engine:
                 continue
             if self.state.is_done(task.src_path):
                 record = self.state.get(task.src_path) or {}
-                action = record.get("action")
-                task.status = Status.DONE if action == "encoded" else Status.SKIPPED
-                task.out_size = int(record.get("out_size") or 0)
-                task.note = i18n.t("task.done_before")
+                # 参数换过就不能算完成。这里原来只问 is_done（记录在不在、
+                # 产物在不在），完全不看 rule_sig —— 于是用户把 CQ 从 34 调到 51
+                # 重扫一遍，仍然全判"之前已完成"，一个都不重压
+                # （2026-12-11 用户报的）。
+                #
+                # 空指纹单独处理：那是加这个字段之前留下的老记录，**不能**
+                # 因为"没见过"就全部重压（那会把老用户的历史成果全作废）。
+                # 只有两边都有指纹且不一致，才认定参数变了。
+                cur_sig = job.rule.signature(self.encoder) if job.rule else ""
+                old_sig = record.get("rule_sig") or ""
+                params_changed = bool(cur_sig and old_sig and old_sig != cur_sig)
+                if not params_changed:
+                    # 参数没变（或老记录无从比较）→ 沿用上次的结论
+                    action = record.get("action")
+                    task.status = (Status.DONE if action == "encoded"
+                                   else Status.SKIPPED)
+                    task.out_size = int(record.get("out_size") or 0)
+                    task.note = i18n.t("task.done_before")
+                # 参数变了：什么都不设，让它落回下面的正常流程重新判定
 
         self._fill_missing_speeds(tasks)
 

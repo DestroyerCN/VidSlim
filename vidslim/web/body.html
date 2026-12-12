@@ -429,7 +429,8 @@
                 <div class="form-row" style="grid-template-columns:1fr"><div class="label"><span data-i18n="rules.resolution">分辨率上限</span><span class="info-dot" data-tip="tip.short_side"><svg class="i i-xs"><use href="#i-info"/></svg></span></div>
                   <div class="select" data-select data-key="short_side"><div class="select-box"><span>1080p</span><span class="chev">▼</span></div>
                     <div class="select-menu">
-                      <div class="opt" data-value="2160">4K</div><div class="opt" data-value="1080">1080p</div>
+                      <div class="opt" data-value="2160">4K</div><div class="opt" data-value="1440">2K</div>
+                      <div class="opt" data-value="1080">1080p</div>
                       <div class="opt" data-value="720">720p</div><div class="opt" data-value="480">480p</div>
                       <div class="opt" data-value="0" data-i18n="rules.resolution.keep">保持原分辨率</div>
                     </div></div></div>
@@ -440,10 +441,10 @@
                       <div class="opt" data-value="24" data-i18n="rules.fps.24">24 帧</div><div class="opt" data-value="0" data-i18n="rules.fps.keep">保持原帧率</div>
                     </div></div></div>
                 <div class="form-row" style="grid-template-columns:1fr"><div class="label"><span data-i18n="rules.audio">音频码率</span><span class="info-dot" data-tip="tip.audio_bitrate"><svg class="i i-xs"><use href="#i-info"/></svg></span></div>
-                  <div class="select" data-select data-key="audio_bitrate"><div class="select-box"><span data-i18n="rules.audio.192">192 kbps（推荐）</span><span class="chev">▼</span></div>
+                  <div class="select" data-select data-key="audio_bitrate"><div class="select-box"><span data-i18n="rules.audio.192">192 kbps【推荐】</span><span class="chev">▼</span></div>
                     <div class="select-menu">
                         <div class="opt" data-value="256k">256 kbps</div>
-                        <div class="opt" data-value="192k" data-i18n="rules.audio.192">192 kbps（推荐）</div>
+                        <div class="opt" data-value="192k" data-i18n="rules.audio.192">192 kbps【推荐】</div>
                         <div class="opt" data-value="128k">128 kbps</div>
                     </div></div></div>
                 <div class="form-row" style="grid-template-columns:1fr"><div class="label"><span data-i18n="rules.channels">声道</span><span class="info-dot" data-tip="tip.audio_channels"><svg class="i i-xs"><use href="#i-info"/></svg></span></div>
@@ -453,9 +454,9 @@
                       <div class="opt" data-value="keep" data-i18n="web.audio.keep_channels">保留原声道</div>
                     </div></div></div>
                 <div class="form-row" style="grid-template-columns:1fr"><div class="label"><span data-i18n="rules.subtitle_label">字幕</span><span class="info-dot" data-tip="tip.subtitle"><svg class="i i-xs"><use href="#i-info"/></svg></span></div>
-                  <div class="select" data-select data-key="subtitle"><div class="select-box"><span data-i18n="web.audio.copy">保留（内封）</span><span class="chev">▼</span></div>
+                  <div class="select" data-select data-key="subtitle"><div class="select-box"><span data-i18n="web.subtitle.keep">保留（内封）</span><span class="chev">▼</span></div>
                     <div class="select-menu">
-                      <div class="opt" data-value="mov_text" data-i18n="web.audio.copy">保留（内封）</div>
+                      <div class="opt" data-value="mov_text" data-i18n="web.subtitle.keep">保留（内封）</div>
                       <div class="opt" data-value="drop" data-i18n="web.subtitle.drop">移除字幕</div>
                     </div></div></div>
                 <div class="form-row" style="grid-template-columns:1fr"><div class="label"><span data-i18n="rules.vmaf">质量抽检</span><span class="info-dot" data-tip="tip.vmaf_every"><svg class="i i-xs"><use href="#i-info"/></svg></span></div>
@@ -502,18 +503,18 @@
                   <!-- 选项文字按"实际节省比例"写（1 - 1/factor），
                        原先直接拿 factor 当百分比，1.15 写成 15%、实际是 13%，
                        1.30 写成 30%、实际是 23%，全对不上。 -->
-                  <div class="select" data-select data-key="skip_factor" data-scale="percent"><div class="select-box"><span data-i18n="rules.min_est.13">13%（推荐）</span><span class="chev">▼</span></div>
+                  <div class="select" data-select data-key="skip_factor" data-scale="percent"><div class="select-box"><span data-i18n="rules.min_est.13">13%【推荐】</span><span class="chev">▼</span></div>
                     <div class="select-menu">
                         <div class="opt" data-value="1.30">23%</div>
                         <div class="opt" data-value="1.20">17%</div>
-                        <div class="opt" data-value="1.15" data-i18n="rules.min_est.13">13%（推荐）</div>
+                        <div class="opt" data-value="1.15" data-i18n="rules.min_est.13">13%【推荐】</div>
                         <div class="opt" data-value="1.05">5%</div>
                     </div></div></div>
                 <div class="form-row" style="grid-template-columns:1fr"><div class="label"><span data-i18n="rules.min_actual">最小实际节省</span><span class="info-dot" data-tip="tip.min_saving"><svg class="i i-xs"><use href="#i-info"/></svg></span></div>
-                  <div class="select" data-select data-key="min_saving"><div class="select-box"><span data-i18n="rules.min_actual.5">5%（推荐）</span><span class="chev">▼</span></div>
+                  <div class="select" data-select data-key="min_saving"><div class="select-box"><span data-i18n="rules.min_actual.5">5%【推荐】</span><span class="chev">▼</span></div>
                     <div class="select-menu">
                         <div class="opt" data-value="0.10">10%</div>
-                        <div class="opt" data-value="0.05" data-i18n="rules.min_actual.5">5%（推荐）</div>
+                        <div class="opt" data-value="0.05" data-i18n="rules.min_actual.5">5%【推荐】</div>
                         <div class="opt" data-value="0.02">2%</div>
                     </div></div></div>
               </div>
@@ -634,25 +635,25 @@
                      右边空一截，看着别扭（用户反馈）。 -->
                 <div class="conc-row">
                   <div class="form-row stack"><div class="label" data-i18n="settings.parallel">并行编码数</div>
-                    <div class="select" data-select data-key="encode_concurrency"><div class="select-box"><span data-i18n="web.settings.recommended|n=4">4（推荐）</span><span class="chev">▼</span></div>
+                    <div class="select" data-select data-key="encode_concurrency"><div class="select-box"><span data-i18n="web.settings.recommended|n=4">4【推荐】</span><span class="chev">▼</span></div>
                       <div class="select-menu">
                         <div class="opt" data-value="8">8</div>
                         <div class="opt" data-value="6">6</div>
-                        <div class="opt active" data-value="4" data-i18n="web.settings.recommended|n=4">4（推荐）</div>
+                        <div class="opt active" data-value="4" data-i18n="web.settings.recommended|n=4">4【推荐】</div>
                         <div class="opt" data-value="2">2</div>
                       </div></div></div>
                   <div class="form-row stack"><div class="label" data-i18n="settings.scan_conc">扫描并发数</div>
-                    <div class="select" data-select data-key="probe_concurrency"><div class="select-box"><span data-i18n="web.settings.recommended|n=8">8（推荐）</span><span class="chev">▼</span></div>
+                    <div class="select" data-select data-key="probe_concurrency"><div class="select-box"><span data-i18n="web.settings.recommended|n=8">8【推荐】</span><span class="chev">▼</span></div>
                       <div class="select-menu">
                         <div class="opt" data-value="12">12</div>
-                        <div class="opt active" data-value="8" data-i18n="web.settings.recommended|n=8">8（推荐）</div>
+                        <div class="opt active" data-value="8" data-i18n="web.settings.recommended|n=8">8【推荐】</div>
                         <div class="opt" data-value="4">4</div>
                       </div></div></div>
                   <div class="form-row stack"><div class="label" data-i18n="settings.sample_conc">采样并发数</div>
-                    <div class="select" data-select data-key="sample_concurrency"><div class="select-box"><span data-i18n="web.settings.recommended|n=4">4（推荐）</span><span class="chev">▼</span></div>
+                    <div class="select" data-select data-key="sample_concurrency"><div class="select-box"><span data-i18n="web.settings.recommended|n=4">4【推荐】</span><span class="chev">▼</span></div>
                       <div class="select-menu">
                         <div class="opt" data-value="6">6</div>
-                        <div class="opt active" data-value="4" data-i18n="web.settings.recommended|n=4">4（推荐）</div>
+                        <div class="opt active" data-value="4" data-i18n="web.settings.recommended|n=4">4【推荐】</div>
                         <div class="opt" data-value="2">2</div>
                       </div></div></div>
                 </div>

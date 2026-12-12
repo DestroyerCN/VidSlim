@@ -62,8 +62,59 @@
 
   /* 已经点了垃圾桶、正等着二次确认的任务（id → 定时器）。
      用集合而不是"删除模式开关"：用户反馈全局开关不好用，
-     但垃圾桶图标比文字简洁，所以常态是图标，点了才变「确认」。 */
+     但垃圾桶图标比文字简洁，所以常态是图标，点了才变 √ / ×。 */
   var armedTasks = {};
+
+  /* ---- 统一的删除控件（草稿区 + 任务队列共用一套） ----
+     常态：一枚垃圾桶图标按钮，63×28（鼠标悬停变红）
+     确认：√ × 两个按钮，各 30×28，间隔 3px —— 三数相加正好 63，
+           所以切换时整格宽度不变，行内其它列不会跟着跳。
+     5 秒不操作自动回常态；点 × 回常态；点 √ 执行删除。
+     两处必须共用这个函数，否则样式迟早走散（以前就是文字版和图标版各一套）。 */
+  var TRASH_W = 63, TRASH_H = 28, ARM_GAP = 3;
+
+  function trashCell(opts) {
+    // opts: { armed, id, act, path, locked }
+    //   act  : 'task' | 'draft'，决定 data-* 用哪套（事件委托靠它分流）
+    //   locked: true 时不渲染按钮（正在跑、不可操作）
+    var a = opts.armed ? '1' : '0';
+    if (opts.locked) {
+      return '<span class="del-slot locked">' +
+        '<span class="q-ops-lock">' + esc(t('web.queue.running_lock')) +
+        '</span></span>';
+    }
+    var wrap = '<span class="del-slot' + (opts.armed ? ' armed' : '') +
+      '" style="width:' + TRASH_W + 'px;height:' + TRASH_H + 'px">';
+
+    var idAttr = opts.act === 'task'
+      ? ' data-tact="remove" data-task-id="' + esc(opts.id) + '"'
+      : ' data-act="remove" data-path="' + esc(opts.path) + '"';
+
+    if (!opts.armed) {
+      // 常态：单枚垃圾桶
+      return wrap +
+        '<button class="del-btn" data-armed="0"' + idAttr +
+        ' title="' + esc(t('web.queue.delete_task')) + '">' +
+        '<svg class="i i-sm"><use href="#i-trash"/></svg></button></span>';
+    }
+    // 已武装：√ ×
+    // 用描边而不是文字字符：中文字体里的 ✓ ✕ 粗细随字体变、边缘还带衬线感，
+    // 缩到 15px 很难看。描边能精确控制粗细和圆头（参考图那种重量感）。
+    // 视口 16、线宽 2.8；转角用 round + 路径略放大，让笔画更饱满舒展。
+    return wrap +
+      '<button class="del-btn armed-yes" data-armed="1"' + idAttr +
+      ' data-confirm="1" title="' + esc(t('web.queue.confirm_short')) + '">' +
+      '<svg class="i" viewBox="0 0 16 16" aria-hidden="true">' +
+      '<path d="M3.1 8.4 L6.3 11.5 L12.9 4.4" fill="none" ' +
+      'stroke="currentColor" stroke-width="2.8" stroke-linecap="round" ' +
+      'stroke-linejoin="round"/></svg></button>' +
+      '<button class="del-btn armed-no" data-armed="1"' + idAttr +
+      ' data-cancel="1" title="' + esc(t('web.common.cancel')) + '">' +
+      '<svg class="i" viewBox="0 0 16 16" aria-hidden="true">' +
+      '<path d="M4.1 4.1 L11.9 11.9 M11.9 4.1 L4.1 11.9" fill="none" ' +
+      'stroke="currentColor" stroke-width="2.8" stroke-linecap="round"/>' +
+      '</svg></button></span>';
+  }
 
   function renderDrafts() {
     var tbody = document.getElementById('draft-tbody');
@@ -101,11 +152,11 @@
           esc(t('web.drafts.cancel')) + '</button>'
         : '<button class="btn sm primary" data-act="enqueue">' +
           esc(t('web.drafts.enqueue')) + '</button>' +
-          (armedPaths[d.path]
-            ? '<button class="btn sm danger" data-armed="1" data-act="remove">' +
-              esc(t('web.drafts.confirm_remove_btn')) + '</button>'
-            : '<button class="btn sm danger-soft" data-armed="0" data-act="remove">' +
-              esc(t('web.drafts.remove')) + '</button>');
+          trashCell({
+            armed: !!armedPaths[d.path],
+            path: d.path,
+            act: 'draft'
+          });
 
       // 文件数 / 总体积：来自后端只看属性的快速统计。
       // 两列分开、各自居中 —— 合在一格里时数字右对齐、体积紧跟，
@@ -214,7 +265,11 @@
           e.stopPropagation();
           var act = btn.dataset.act;
           if (act === 'enqueue') window.enqueueDraft(dpath);
-          else if (act === 'remove') window.armRemove(btn, dpath);
+          else if (act === 'remove') {
+            var cf = btn.dataset.confirm ? 'yes'
+              : (btn.dataset.cancel ? 'no' : '');
+            window.armRemove(btn, dpath, cf);
+          }
           else if (act === 'cancel') window.cancelDraft(dpath);
         });
       });
@@ -378,7 +433,12 @@
           btn.addEventListener('click', function (e) {
             e.stopPropagation();
             var act = btn.dataset.tact;
-            if (act === 'remove') window.armRemoveTask(btn, tid);
+            if (act === 'remove') {
+              // confirm: 'yes' 点了 √ 真删 / 'no' 点了 × 撤销 / 空 = 点垃圾桶
+              var cf = btn.dataset.confirm ? 'yes'
+                : (btn.dataset.cancel ? 'no' : '');
+              window.armRemoveTask(btn, tid, cf);
+            }
             else if (act === 'rescan') window.rescanTask(tid);
             else if (act === 'report') window.openTaskReport(tid);
           });
@@ -504,29 +564,24 @@
       skipCell = v.skip_count || 0;
       savedCell = fmtBytes(v.est_saved_bytes);
     }
-    // 一个可压的都没有：整行结果就是"无事可做"，这些数字列标灰
+    // 一个可压的都没有：整行结果就是"无事可做"，这些数字列标灰。
+    // 判据用 encode_count === 0（比 skip_count 更准：复用成品也算进 skip 了，
+    // 用 file_count 相减会把"已有成品"误判成还有活）。
+    // 注意这里只能声明一次 —— 之前多写了一行同名的 var，后者把前者覆盖掉，
+    // 而且用的是旧口径（2026-12-12 清理）。
     var allSkipped = !isDone && v.file_count > 0 && !v.encode_count;
-    // 跳过数等于文件数时整体结果没有可压的，标灰让人一眼看出
-    var allSkipped = !isDone && v.file_count > 0 && v.skip_count >= v.file_count;
     var failedTag = (isDone && v.failed_count)
       ? '<span class="q-fail" title="' + esc(t('web.queue.summary_failed',
           { n: v.failed_count })) + '">!</span>' : '';
 
-    // ---- 删除：常态是垃圾桶图标，点一下变红色「确认」 ----
-    // 5 秒后 / 点别处 → 恢复。不删就是点一次就删，太容易误触。
-    var del = '';
-    if (!isRunning) {
-      var armed = armedTasks[v.id] ? '1' : '0';
-      del = '<button class="btn del-btn' + (armed === '1' ? ' armed' : '') +
-        '" data-armed="' + armed + '" data-tact="remove" ' +
-        'title="' + esc(t('web.queue.delete_task')) + '">' +
-        (armed === '1'
-          ? '<span class="del-text">' + esc(t('web.queue.confirm_short')) + '</span>'
-          : '<svg class="i i-sm"><use href="#i-trash"/></svg>') +
-        '</button>';
-    } else {
-      del = '<span class="q-ops-lock">' + esc(t('web.queue.running_lock')) + '</span>';
-    }
+    // ---- 删除：垃圾桶 →（点一下）√ × 两个按钮 ----
+    // 5 秒后 / 点别处 / 点 × → 回常态。和草稿区共用 trashCell()。
+    var del = trashCell({
+      armed: !!armedTasks[v.id],
+      id: v.id,
+      act: 'task',
+      locked: isRunning
+    });
 
     var stText = t(st.key);
     if (isStale) stText = t('web.queue.state_stale');
@@ -676,49 +731,46 @@
     });
   };
 
-  /* 移除按钮的行内二次确认：第一次点变红「确认移除」，再点才真删。
-     3 秒内没点第二次就自己复位 —— 避免误触后一直挂在那儿。 */
-  /* 按路径找"当前那个"确认按钮。定时器回调里不能抓 btn 引用 ——
-     中间只要重渲染过一次，那个引用就脱离文档了，回调里的判断会
-     直接 return，按钮就永远卡在确认态（踩过）。 */
-  function resetRemoveBtn(path) {
-    var tr = document.querySelector('.draft-row[data-path="' +
-      (window.CSS && CSS.escape ? CSS.escape(path) : path) + '"]');
-    if (!tr) return;
-    var btn = tr.querySelector('button[data-armed]');
-    if (!btn) return;
-    btn.dataset.armed = '0';
-    btn.classList.remove('danger');
-    btn.classList.add('danger-soft');
-    btn.textContent = t('web.drafts.remove');
-  }
-
   /* 每条路径一个定时器：同时点两行，先点的那行不会被后来的顶掉 */
   var armTimers = {};
   /* 处于"确认移除"状态的路径。渲染时按它恢复，否则重绘一次
      确认态就丢了，看起来像点了没反应 */
   var armedPaths = {};
 
-  window.armRemove = function (btn, path) {
-    if (btn.dataset.armed === '1') {
-      clearTimeout(armTimers[path]);
-      delete armTimers[path];
-      delete armedPaths[path];
+  /* 草稿区的删除交互 —— 和任务队列完全同一套（垃圾桶 → √ ×）。
+     这里是渲染驱动：改 armedPaths 再 renderDrafts()，不直接摸 DOM。
+     直接改 DOM 的话，中间只要重渲染一次，手里那个 btn 引用就脱离文档了，
+     后续判断全部落空、按钮永远卡在确认态（老实现踩过）。 */
+  window.armRemove = function (btn, path, confirm) {
+    if (confirm === 'yes') {
+      disarmDraft(path);
       removeDraftNow(path);
       return;
     }
-    btn.dataset.armed = '1';
-    btn.classList.remove('danger-soft');
-    btn.classList.add('danger');
-    btn.textContent = t('web.drafts.confirm_remove_btn');
+    if (confirm === 'no') {
+      disarmDraft(path);
+      renderDrafts();
+      return;
+    }
+    if (armedPaths[path]) { disarmDraft(path); renderDrafts(); return; }
+    // 一次只留一个确认态
+    Object.keys(armedPaths).forEach(function (p) {
+      if (p !== path) disarmDraft(p);
+    });
     armedPaths[path] = true;
-    clearTimeout(armTimers[path]);
+    renderDrafts();
     armTimers[path] = setTimeout(function () {
       delete armTimers[path];
       delete armedPaths[path];
-      resetRemoveBtn(path);
-    }, 3000);
+      renderDrafts();
+    }, 5000);
   };
+
+  function disarmDraft(path) {
+    clearTimeout(armTimers[path]);
+    delete armTimers[path];
+    delete armedPaths[path];
+  }
 
   /* 加入压缩任务：触发扫描，扫完才进队列。
      扫描期间这一行显示"正在创建…"，可以取消。 */
@@ -794,13 +846,29 @@
     });
   }
 
-  window.armRemoveTask = function (btn, taskId) {
-    if (armedTasks[taskId]) {
+  /* 删除控件的统一交互（草稿区 / 任务队列共用一套）
+     - 常态点垃圾桶 → 进入确认态（√ ×），起 5 秒计时
+     - 点 √          → 执行删除
+     - 点 × / Esc / 点别处 / 超时 → 回常态
+     一次只允许一条处于确认态：满屏红色 √ 分不清点哪个。 */
+  window.armRemoveTask = function (btn, taskId, confirm) {
+    // 确认态里点了 √
+    if (confirm === 'yes') {
       disarm(taskId);
       removeTask(taskId);
       return;
     }
-    // 一次只允许一个处于"待确认"，否则满屏红色按钮分不清点哪个
+    if (confirm === 'no') {
+      disarm(taskId);
+      renderTasks();
+      return;
+    }
+    // 确认态里又点了（不是 √/×）→ 当取消处理，避免卡住
+    if (armedTasks[taskId]) {
+      disarm(taskId);
+      renderTasks();
+      return;
+    }
     disarmAll(taskId);
     armedTasks[taskId] = true;
     renderTasks();
@@ -812,18 +880,31 @@
     }, DISARM_MS);
   };
 
-  /* 点空白处 / Esc 撤销待确认状态。
+  /* 点空白处 / Esc 撤销待确认状态（两个区都管）。
      用捕获阶段：行内的按钮自己 stopPropagation，不该把别人的确认取消掉。 */
   document.addEventListener('mousedown', function (e) {
-    if (!Object.keys(armedTasks).length) return;
+    var hasTask = Object.keys(armedTasks).length > 0;
+    var hasDraft = Object.keys(armedPaths).length > 0;
+    if (!hasTask && !hasDraft) return;
     if (e.target.closest && e.target.closest('button[data-tact="remove"]')) return;
-    disarmAll(null);
+    if (e.target.closest && e.target.closest('button[data-act="remove"]')) return;
+    if (hasTask) disarmAll(null);
+    if (hasDraft) {
+      Object.keys(armedPaths).forEach(disarmDraft);
+      renderDrafts();
+    }
   }, true);
 
   document.addEventListener('keydown', function (e) {
     if (e.key !== 'Escape' && e.key !== 'Esc') return;
-    if (!Object.keys(armedTasks).length) return;
-    disarmAll(null);
+    var hasTask = Object.keys(armedTasks).length > 0;
+    var hasDraft = Object.keys(armedPaths).length > 0;
+    if (!hasTask && !hasDraft) return;
+    if (hasTask) disarmAll(null);
+    if (hasDraft) {
+      Object.keys(armedPaths).forEach(disarmDraft);
+      renderDrafts();
+    }
   }, true);
 
   /* 拖拽排序提交。失败时把本地顺序回滚成后端真实顺序 */

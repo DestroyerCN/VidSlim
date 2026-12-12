@@ -275,6 +275,52 @@ class JobStore:
         with self._lock:
             return next((t for t in self.tasks if t.id == task_id), None)
 
+    def move_task_to_end(self, task_id: str) -> bool:
+        """
+        把一条任务挪到队尾。
+
+        加入队列时发现"没有可执行内容"（全是已压过 / 全压不动）就调它，
+        让这条不占前排位置。只动位置，不改别的状态。
+        """
+        with self._lock:
+            idx = next((i for i, t in enumerate(self.tasks)
+                        if t.id == task_id), -1)
+            if idx < 0 or idx == len(self.tasks) - 1:
+                return False
+            self.tasks.append(self.tasks.pop(idx))
+            return True
+
+    def place_after_last_workable(self, task_id: str) -> bool:
+        """
+        把一条**有活可干**的任务插到「最后一个有活任务」的后面。
+
+        为什么不能直接 append：加入是逐条完成的，用户先加无活的 A、B
+        （各自沉底），最后加有活的 C —— C 直接 append 就跑到 A、B 后面，
+        变成"真正要干活的排在无事可做的后面"，而它才是该先跑的
+        （2026-12-12 用户指出）。
+
+        做法：找到最后一个"有活"的位置，插在它后面；一个都没有就放到最前。
+        "有活" = file_count > skip_count（和界面「可压缩」同一口径）。
+        """
+        with self._lock:
+            idx = next((i for i, t in enumerate(self.tasks)
+                        if t.id == task_id), -1)
+            if idx < 0:
+                return False
+            task = self.tasks.pop(idx)
+
+            def workable(t) -> bool:
+                return (int(t.file_count or 0) - int(t.skip_count or 0)) > 0
+
+            last = -1
+            for i, t in enumerate(self.tasks):
+                if workable(t):
+                    last = i
+            # 没有别的有活任务：放最前（它自己是唯一要跑的）
+            at = 0 if last < 0 else last + 1
+            self.tasks.insert(at, task)
+            return True
+
     def task_of_path(self, path: str) -> Optional[QueueTask]:
         path = os.path.abspath(path)
         with self._lock:

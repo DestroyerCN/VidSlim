@@ -1111,17 +1111,43 @@ class Bridge:
         # 界面上就出现 files=5 / skip=4、差一个说不清去向（2026-12-11）。
         task.skip_count = job.skip_count
         task.total_bytes = sum(t.src_size for t in job.tasks)
-        # 预估节省：源大小 - 预估产物大小（在 plan 里）。跳过的文件不产生
-        # 节省，但也不算负数 —— 用 max(0) 兜住。
+
+        # 预估节省 = Σ(源体积 - 预估压后体积)
+        #
+        # 预估体积在 task.plan.**skip**.estimated_size 上，不是 plan.estimated_size。
+        # 原来读的是后者（Plan 没这个字段），getattr 兜底成 0，于是
+        # 每个文件都返回 0 —— 界面那一列永远显示「0 B」（2026-12-11 用户报的）。
+        # 这里和 FolderJob.estimated_size 用同一个取值路径，两处口径必须一致。
         def _est(t):
-            est = getattr(t.plan, "estimated_size", 0) or 0
-            return max(0, t.src_size - est) if est else 0
+            if not t.plan or not t.plan.will_encode:
+                return 0            # 不压就没有节省
+            est = getattr(t.plan.skip, "estimated_size", 0) or 0
+            if not est:
+                return 0            # 采样没给出预估，不编数字
+            return max(0, t.src_size - est)
 
         task.est_saved_bytes = sum(_est(t) for t in job.tasks)
         task.fingerprint = self.engine.read_fingerprint(path)
 
+        # 这条路径有没有活可干（全都已压过 / 全都压不动就是没有）。
+        # **只在加入队列这一刻判断一次**，之后不强制 —— 用户想勾回去、
+        # 想拖上去都随他（2026-12-12 用户要求的）。
+        #
+        # 两种都要归位，不能只管无活的：
+        #   无活的 → 沉到队尾
+        #   有活的 → 插到"最后一个有活任务"后面
+        # 只做前者的话，用户依次加"无活 A、无活 B、有活 C"，C 会 append
+        # 到 A、B 后面，变成真正要干活的排在无事可做的后面（用户 2026-12-12 指出）。
+        no_work = job.encode_count == 0
+        if no_work:
+            task.checked = False
+
         # 进队列了就从草稿里摘掉
         store.remove_draft(path)
+        if no_work:
+            store.move_task_to_end(task.id)
+        else:
+            store.place_after_last_workable(task.id)
         store.save()
         self._mark_dirty()
         self._notify_queue_changed()
@@ -1302,6 +1328,13 @@ class Bridge:
 
         def task_view(t):
             job = next((j for j in self.engine.jobs if j.path == t.path), None)
+            if job is not None:
+                enc = job.encode_count
+            else:
+                # 重启后 task 是从 queue.json 恢复的，engine.jobs 空着 ——
+                # 退回减法。skip_count 已包含"跳过的 + 复用成品的"，
+                # 相减就是还要压的数量。
+                enc = max(0, int(t.file_count or 0) - int(t.skip_count or 0))
             return {
                 "id": t.id,
                 "path": t.path,
@@ -1311,10 +1344,10 @@ class Bridge:
                 "state": t.state,
                 "checked": getattr(t, "checked", True),
                 "file_count": t.file_count,
-                # 「可压缩」按 job 的实际状态算，不用 file_count - skip_count：
-                # 复用的成品既不算跳过也不算待压，减法会把它算成"要压"
-                # （2026-12-11 用户看到"可压缩 1"、点开始却无反应就是这个）
-                "encode_count": job.encode_count if job else 0,
+                # 「可压缩」优先按 job 的实时状态，没有 job 就 file - skip。
+                # 注意 skip_count 的语义已包含复用成品，减法才对得上
+                # （2026-12-12 之前这里直接给 0，导致重启后整列显示 0）。
+                "encode_count": enc,
                 "skip_count": t.skip_count,
                 "total_bytes": t.total_bytes,
                 "est_saved_bytes": t.est_saved_bytes,
@@ -1341,7 +1374,15 @@ class Bridge:
 
         def _encode_of(t):
             job = job_by_path.get(t.path)
-            return job.encode_count if job else 0
+            if job is not None:
+                return job.encode_count
+            # 引擎里没有这个 job：重启后任务是从 queue.json 恢复的，
+            # engine.jobs 是内存对象，重启后是空的。
+            # 这时用 file_count - skip_count —— skip_count 是扫描时存下的
+            # "这次不用动"的总数（跳过的 + 复用成品的），相减就是还要压的。
+            # 直接返回 0 会让"可压缩"永远显示 0，而总数里明明有活干
+            # （2026-12-12 用户看到的：54 个文件、跳过 37、可压缩 0，差 17 个）。
+            return max(0, int(t.file_count or 0) - int(t.skip_count or 0))
 
         return {
             "drafts": [draft_view(d) for d in store.drafts],

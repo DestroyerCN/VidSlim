@@ -1246,34 +1246,50 @@ tr.sub-row.collapsed{display:none}
 }
 .pick[disabled]{opacity:.3;cursor:default}
 
-/* ---- 删除按钮：常态是垃圾桶图标，点了才变红色「确认」 ----
-   宽度靠 padding 撑，不写死 —— 各语言的"确认"长短差很多。 */
-.del-btn{
-  height:26px;min-width:26px;padding:0 5px;
+/* ---- 删除控件（草稿区 + 任务队列共用） ----
+   常态：一枚垃圾桶按钮，整格 63×28
+   确认：√ × 两个按钮，各 30×28，中间隔 3px —— 30+3+30 = 63
+   两者同宽，切换时整格尺寸不变，行内其它列不会跟着跳。
+
+   为什么固定 63：确认态出现/消失时如果宽度变化，整行会抖一下。
+   宽度写死之后，垃圾桶态要居中就得跟 √× 那一格左右对齐 ——
+   这也是 63 而不是 26 的原因（用户 2026-12-12 定的）。 */
+.del-slot{
   display:inline-flex;align-items:center;justify-content:center;
-  color:var(--text-3);
-  transition:color .12s,background .12s,border-color .12s;
+  gap:3px;flex:none;
 }
-.del-btn svg{width:13px;height:13px}
-/* 悬停：整个按钮渐变到红色（不只是图标变色）。
-   过渡时长稍长一点，让它"润"过去而不是闪一下。 */
+.del-slot.locked{width:auto}
 .del-btn{
+  width:30px;height:28px;flex:none;
+  display:inline-flex;align-items:center;justify-content:center;
+  padding:0;border:1px solid var(--border);border-radius:var(--radius-sm);
+  background:var(--card);color:var(--text-3);cursor:pointer;
+  /* 悬停/切换都靠颜色渐变，不走 "瞬间到位" —— 闪一下很生硬 */
   transition:color .16s ease,background-color .16s ease,border-color .16s ease;
 }
+.del-btn svg{width:15px;height:15px}
+/* √ × 的笔画粗细由 SVG 自己的 stroke-width 决定（2.8 / 16 视口）。
+   不能用 .i-sm —— 它会把 stroke-width 压到 1.7，笔画细得和参考图完全不像。 */
+/* 常态那枚垃圾桶要占满整格，否则点了之后 √× 展开会让内容左移 */
+.del-slot:not(.armed) .del-btn{width:100%}
+
+/* 悬停：整个按钮渐变到红底白图标 */
 .del-btn:hover{
   color:var(--on-accent);
   background:var(--err);
   border-color:transparent;
 }
-.del-btn.armed{
+
+/* 确认态：√ 红 = 真的删，× 中性 = 放弃 */
+.del-btn.armed-yes{
   color:var(--on-accent);background:var(--err);border-color:transparent;
-  padding:0 10px;
 }
-.del-btn.armed:hover{background:var(--err)}
-.del-text{
-  font-size:11.5px;white-space:nowrap;
-  /* 长语言（Confirmed 之类）不许撑破格子，超出就省略 */
-  max-width:100%;overflow:hidden;text-overflow:ellipsis;
+.del-btn.armed-yes:hover{background:var(--err);filter:brightness(1.08)}
+.del-btn.armed-no{
+  color:var(--text-2);
+}
+.del-btn.armed-no:hover{
+  color:var(--text);background:var(--card-2);border-color:var(--border);
 }
 
 /* 拖拽抓手：默认是六点，鼠标按下变 grabbing */
