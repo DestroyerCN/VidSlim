@@ -48,6 +48,22 @@ CRASH = ["test_crash_log.py"]
 # 跑多少次都不会真关机（2026-12-06 的教训，见 test_autoshutdown.py 文件头）
 SHUTDOWN = ["test_autoshutdown.py"]
 
+# 漏网之鱼：目录里有、但上面没登记进任何分组的测试。
+#
+# 为什么需要这个：分组是手工维护的，新写的测试忘了登记就永远不会
+# 被 `all` 跑到 —— 2026-12-13 一查，59 个测试文件里只有 25 个在 all 里，
+# 34 个（含当天新加的编码器参数检查）都在裸奔。
+# 与其指望每次都记得登记，不如让程序自己发现：没登记的一律并进 all，
+# 并在开头打一行警告，提醒去补分组。
+_KNOWN = set(UI + I18N + DATA + ENGINE + QUEUE + CRASH + SHUTDOWN)
+try:
+    _FOUND = sorted(
+        f for f in os.listdir(DEV)
+        if f.startswith("test_") and f.endswith(".py"))
+    LOST = [f for f in _FOUND if f not in _KNOWN]
+except OSError:
+    LOST = []
+
 GROUPS = {
     "fe": UI,
     "i18n": I18N,
@@ -56,7 +72,7 @@ GROUPS = {
     "queue": QUEUE,
     "crash": CRASH,
     "shutdown": SHUTDOWN,
-    "all": UI + I18N + DATA + ENGINE + QUEUE + CRASH + SHUTDOWN,
+    "all": UI + I18N + DATA + ENGINE + QUEUE + CRASH + SHUTDOWN + LOST,
 }
 
 # ---- 按文件路径推断该测哪组 --------------------------------------------
@@ -173,6 +189,13 @@ def main():
 
     print("\n测试组：%s   （%s）" % (" + ".join(groups), why))
     print("要跑 %d 个文件\n" % len(names))
+
+    # 没登记进分组的测试会并进 all。每次都提一句，免得一直没人补。
+    if LOST and "all" in groups:
+        print("⚠ 有 %d 个测试没登记进任何分组，已并入 all：" % len(LOST))
+        for f in LOST:
+            print("    " + f)
+        print("  建议补进 _dev/t.py 的对应分组\n")
 
     failed = []
     total = 0.0
