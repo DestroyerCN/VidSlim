@@ -34,14 +34,25 @@ Compress every video in a folder in a few steps, with minimal quality loss.
 - **操作系统**：Windows 10 / 11 64 位。
 - **Operating System**：Windows 10 / 11, 64-bit.
 
-- **显卡**：NVIDIA，RTX 20 系及以上。
-  RTX 40/50 系可使用 AV1 编码，RTX 20/30 系使用 HEVC 编码。
-  GTX 10 系及更早型号、AMD 显卡、Intel 核显均不支持。
-  本程序没有软件编码兜底，显卡不符合要求时无法压缩。
-- **GPU**：NVIDIA RTX 20 series or newer.
-  RTX 40/50 series can use AV1, RTX 20/30 series use HEVC.
-  GTX 10 series and older, AMD GPUs and Intel integrated graphics are not supported.
-  There is no software fallback; without a supported GPU the program cannot compress.
+- **显卡 / 编码器**：NVIDIA、AMD、Intel 的硬件编码器都支持，也可只用软件编码。
+  三种格式各有一条优先级链，自动模式下按顺序挑第一个能用的：
+  - AV1：NVENC → AMF → QSV → 软件（SVT-AV1）
+  - H.265：NVENC → AMF → QSV → 软件（x265）
+  - H.264：NVENC → AMF → QSV → 软件（x264）
+
+  能用哪个**由实测决定**，不看显卡型号：程序会真的编一帧测试画面，
+  跑通才算可用。实际结果以「压缩规则 → 编码格式」上的徽标为准。
+  硬件编码快一个数量级；软件编码不挑硬件，但速度约为硬件的十分之一。
+- **GPU / Encoders**：Hardware encoders from NVIDIA, AMD and Intel are all supported, and software encoding always works.
+  Each format has a priority chain; in auto mode the first available one wins:
+  - AV1: NVENC → AMF → QSV → software (SVT-AV1)
+  - H.265: NVENC → AMF → QSV → software (x265)
+  - H.264: NVENC → AMF → QSV → software (x264)
+
+  Availability is **probed, not inferred from the GPU model** — the program encodes
+  a single test frame and only accepts what succeeds. Trust the badge in the UI.
+  Hardware encoding is roughly an order of magnitude faster; software encoding works
+  on any machine at the cost of speed.
 
 - **最低配置**：8 GB 内存，建议预留源文件夹 1/3 大小的磁盘空间用于输出。
 - **Minimum**：8 GB RAM; reserve disk space equal to roughly one third of the source folder for output.
@@ -116,6 +127,8 @@ Compress every video in a folder in a few steps, with minimal quality loss.
 
 | 参数 | 作用 | 说明 |
 |---|---|---|
+| 编码格式 | 输出用什么编码 | **AV1 / H.265 / H.264** 三选一，各带「推荐 / 可用 / 不支持」徽标 |
+| 编码方式 | 用硬件还是软件编 | **自动（优先硬件）/ 硬件编码（快）/ 软件编码（慢，兼容性好）** |
 | 画质档位 | 决定 CQ 值 | 五档：最高 / 高 / 中 / 低 / 最低，也可自定义 |
 | 清晰度 | 目标短边长度 | 只降不升；源片更小时保持原分辨率（默认 1080） |
 | 帧率 | 目标帧率上限 | 默认 30，超过时减半处理，避免动作顿挫 |
@@ -124,6 +137,14 @@ Compress every video in a folder in a few steps, with minimal quality loss.
 | 跳过处理 | 跳过的文件怎么处理 | 不生成 / 原样复制 / 转成 MP4 |
 | 跳过门槛 | 预估省不到多少就别压 | 压之前判断，低于该比例的整数个文件不进队列 |
 | 最小收益 | 压完真省不到就丢弃 | 压之后复核，省不到的产物直接删掉，不留垃圾 |
+
+**关于编码格式**：同一画质档下 AV1 体积最小（比 H.265 约小 15%），
+H.264 体积最大（约为 AV1 的两倍）但兼容性最好 —— 老旧播放器、手机、
+电视基本都能播。H.265 居中。路径上看到「推荐」是说本机有对应的硬件编码器。
+
+**关于编码方式**：「自动」会优先用硬件编码器，没有可用的才退到软件；
+「硬件编码」强制用硬件，本机没有就会报错（不会偷偷换软件，免得你以为硬件跑通了）；
+「软件编码」强制用 CPU，画质与体积可能略好，但速度约为硬件的十分之一。
 
 > 「跳过门槛」与「最小收益」是两个独立的判断：前者避免白跑一遍，
 > 后者防止跑完发现没省下空间。两者都可调，调宽后会有更多文件参与压缩。
@@ -145,8 +166,12 @@ Compress every video in a folder in a few steps, with minimal quality loss.
 - **语言**：简体中文 / 繁體中文 / English / 日本語，切换后立即生效。
 - **启动**：开机自动启动、启动后最小化到托盘、启动后自动继续未完成任务。
   （标注"待实现"的项目尚未接入后端，勾选不会生效。）
-- **性能**：并发数，同时影响编码与扫描进程。默认值为推荐值。
-- **外观**：当前仅支持深色主题。
+- **性能**：并发数，同时影响编码与扫描进程。
+  默认值按本机的硬件编码器与 CPU 核心数自动推算，可随时调整。
+- **外观**：浅色 / 深色 / 跟随系统 / 自定义四种模式。
+  「自定义」可分别指定背景色、强调色与文字色，强调色会用在选中项、
+  按钮和状态标记上。强调色调得较亮时，压在它上面的文字会自动转深色，
+  保证读得清。
 - **数据清理**：清理采样缓存、任务状态等运行数据。
 
 ### 输出文件
@@ -172,13 +197,22 @@ D:\视频\2024旅行\          ← 源文件夹（原文件不动）
 ## 常见问题 | FAQ
 
 **问题：双击后没反应，或窗口一闪就没了**
-解答：先看 `logs\session.log` 末尾的报错。最常见的原因是显卡不符合要求
-（非 NVIDIA、或型号早于 RTX 20 系），或 `bin\ffmpeg.exe` 缺失。
+解答：先看 `logs\session.log` 末尾的报错。最常见的原因是 `bin\ffmpeg.exe` 缺失。
 另外检查是否已有实例在托盘里运行 —— 本程序单实例，重复启动只会唤起已有窗口。
 
-**问题：提示「显卡不支持」但我的显卡是新买的**
-解答：程序只认 NVIDIA 的 NVENC 硬件编码器。AMD 显卡与 Intel 核显同样无法使用。
-若确实是 RTX 20 系以上，检查显卡驱动版本是否过旧。
+**问题：提示「没有可用的编码器」怎么办**
+解答：先去「压缩规则 → 编码格式」看三个格式的徽标。「不支持」表示本机找不到该格式的
+硬件编码器。两种办法：换一个标「可用」的格式；或在「编码方式」里选「软件编码」——
+软件编码不挑硬件，任何电脑都能跑，只是慢一些。
+
+**问题：AMD 显卡 / Intel 核显能用吗**
+解答：能。AMD 走 AMF，Intel 走 QSV，NVIDIA 走 NVENC，三家谁有就用谁。
+即使都没有，软件编码同样可以压缩。具体能不能用不看型号 ——
+程序会实测编一帧，结果直接显示在「编码格式」的徽标上。
+
+**问题：为什么「推荐」标记落在某个格式上**
+解答：表示本机有该格式的硬件编码器。AV1 体积最小但要求最新一代硬件，
+H.265 覆盖最广，H.264 兼容性最好但体积约为 AV1 的两倍。
 
 **问题：扫描后显示"跳过"的文件比预期多**
 解答：跳过表示该文件压了也省不下空间（体积节省不足），或画质已经达标。

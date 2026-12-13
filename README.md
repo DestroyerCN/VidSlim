@@ -1,7 +1,7 @@
 # VidSlim
 
-Windows 平台的批量视频压缩工具，面向 NVIDIA 显卡硬件编码。
-A batch video compression tool for Windows, built around NVIDIA hardware encoding.
+Windows 平台的批量视频压缩工具，支持 NVIDIA / AMD / Intel 硬件编码。
+A batch video compression tool for Windows, with NVIDIA / AMD / Intel hardware encoding.
 
 ## 概述 | Overview
 
@@ -49,16 +49,36 @@ the output size and processing time. Encoding starts only when the estimate just
 
 - **Windows 10 / 11 64 位** | Windows 10 / 11, 64-bit
 - **Python 3.13**（开发与打包）| Python 3.13 (development and packaging)
-- **NVIDIA 显卡 RTX 20 系及以上**（运行）| NVIDIA GPU, RTX 20 series or newer (runtime)
+- **支持 AV1 / HEVC / H.264 的硬件编码器**（运行，软件编码兜底）
+  | Hardware encoder for AV1 / HEVC / H.264 (runtime; software encoding always available)
 - **ffmpeg / ffprobe**（自行下载，见下）| ffmpeg / ffprobe (download separately, see below)
 - **WebView2 运行时**（Windows 11 自带；Windows 10 需装 Edge WebView2 Runtime）
 - **WebView2 runtime** (bundled with Windows 11; Windows 10 needs Edge WebView2 Runtime)
 
-显卡与编码器的对应关系：RTX 40/50 系可用 AV1，RTX 20/30 系使用 HEVC。
-其余显卡（GTX 10 系及更早、AMD、Intel 核显）不支持，程序没有软件编码兜底。
+三家硬件编码器都支持，每个格式按 `NVENC → AMF → QSV → 软件` 的顺序挑第一个可用的：
 
-Encoder availability: RTX 40/50 series supports AV1, RTX 20/30 series uses HEVC.
-Older GPUs, AMD and Intel integrated graphics are not supported; there is no software fallback.
+| 格式 | 硬件实现 | 软件兜底 |
+|---|---|---|
+| AV1 | av1_nvenc / av1_amf / av1_qsv | libsvtav1 |
+| HEVC | hevc_nvenc / hevc_amf / hevc_qsv | libx265 |
+| H.264 | h264_nvenc / h264_amf / h264_qsv | libx264 |
+
+**不按显卡型号判断**：程序会真的编一帧测试画面，能跑通才算可用。
+所以型号不在上表、或驱动版本较新/较旧时，实际结果以界面上的徽标为准。
+硬件编码器都没有时，软件编码同样可以压缩，只是慢数倍。
+
+All three vendors are supported; each format picks the first available encoder
+in the order `NVENC → AMF → QSV → software`:
+
+| Format | Hardware | Software fallback |
+|---|---|---|
+| AV1 | av1_nvenc / av1_amf / av1_qsv | libsvtav1 |
+| HEVC | hevc_nvenc / hevc_amf / hevc_qsv | libx265 |
+| H.264 | h264_nvenc / h264_amf / h264_qsv | libx264 |
+
+Availability is **probed, not inferred from the GPU model** — the program actually
+encodes a single test frame and only accepts what succeeds. Trust the badge shown
+in the UI. With no hardware encoder, software encoding still works — just slower.
 
 ## 本地开发 | Local Development
 
