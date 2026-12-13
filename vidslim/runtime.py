@@ -163,13 +163,27 @@ class RuntimeConfig:
 
 
 def default_config() -> RuntimeConfig:
-    """现在的运行条件，原样变成默认值。数字全从 config.py 读。"""
+    """
+    首次运行时的运行条件。
+
+    并发数**不写死**：按当前机器的显卡推算（见 gpu.suggest_concurrency）。
+    原来的 4/8/4 是在 RTX 4070 Ti + 8 核上标定的，写死给所有用户不合理 ——
+    1660 跑 4 路会互相拖慢，4090 跑 4 路又没吃满（用户 2026-12-13 指出）。
+    探测并发按 CPU 核数给，编码/采样按显卡代际给。
+
+    推算失败（没有 N 卡 / 探测不到）时退回 config.py 的保守值，
+    不会因为读不到硬件就崩。
+    """
+    try:
+        sug = gpu.suggested_defaults()
+    except Exception:
+        sug = {}
     return RuntimeConfig(
         language=i18n.DEFAULT_LANGUAGE,
         encoder="auto",
-        encode_concurrency=int(config.CONCURRENCY),
-        probe_concurrency=int(config.PROBE_CONCURRENCY),
-        sample_concurrency=int(config.SAMPLE_CONCURRENCY),
+        encode_concurrency=int(sug.get("encode", config.CONCURRENCY)),
+        probe_concurrency=int(sug.get("probe", config.PROBE_CONCURRENCY)),
+        sample_concurrency=int(sug.get("sample", config.SAMPLE_CONCURRENCY)),
         priority="below_normal" if config.NICE_PRIORITY == "below_normal" else "normal",
         updated=_now(),
     )

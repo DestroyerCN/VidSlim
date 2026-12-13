@@ -50,7 +50,131 @@ class EncodeCommand:
         return " ".join(parts)
 
 
-# 各硬件编码器实际接受的 -tune 值。规则里统一写 uhq（最高画质），
+# --------------------------------------------------------------------------
+# 编码器能力表
+# --------------------------------------------------------------------------
+#
+# 这张表回答一个问题：**这个编码器该怎么给参数**。
+# 原来代码里是 `is_hw = codec.endswith("_nvenc")` 一刀切，
+# 把"硬件编码"和"NVENC"划了等号 —— 接入 AMD / Intel 之后这个假设不成立
+# （hevc_amf、av1_qsv 是硬件编码，但不以 _nvenc 结尾），会被误判成软件编码，
+# 然后收到 -crf 参数，ffmpeg 直接报错。
+#
+# 改为按厂家声明：每家一套质量参数与速度档映射，build_command 查表拼装。
+#
+# 字段说明：
+#   vendor     厂家（nvidia / amd / intel / sw），仅用于归类与日志
+#   quality    质量参数的开关名。恒定质量是三家唯一的共同诉求，
+#              但三家的旗子完全不同：NVENC 是 -cq，AMF 是 -qp，
+#              QSV 是 -global_quality，软件编码是 -crf
+#   quality_scale  质量参数的取值范围，用来把用户选的档位映射过去
+#   preset     速度档。None 表示该编码器没有这个维度
+#   tune       tune 取值白名单（NVENC 专属，其余为 None）
+#
+# ⚠️ AMD / Intel 两家的**质量取值尚未实机标定**（开发机只有 RTX 4070 Ti）。
+#    当前取的是各家的常用保守值：AMF 的 qp 与 x265 的 crf 语义接近（0-51，
+#    数值越小越清晰），QSV 的 global_quality 同理（0-51）。
+#    等有实机再按 QUALITY_CQ_TABLE 同一套方法标定。
+ENCODER_CAPS: Dict[str, Dict[str, Any]] = {
+    # ---- NVIDIA NVENC：-cq 0-51，preset p1-p7，支持 tune ----
+    "av1_nvenc": {
+        "vendor": "nvidia", "quality": "-cq", "quality_scale": (0, 51),
+        "preset": True,
+        "tunes": ("hq", "uhq", "ll", "ull", "lossless"),
+    },
+    "hevc_nvenc": {
+        "vendor": "nvidia", "quality": "-cq", "quality_scale": (0, 51),
+        "preset": True,
+        "tunes": ("hq", "uhq", "ll", "ull", "lossless"),
+    },
+    "h264_nvenc": {
+        "vendor": "nvidia", "quality": "-cq", "quality_scale": (0, 51),
+        "preset": True,
+        "tunes": ("hq", "ll", "ull", "lossless"),
+    },
+
+    # ---- AMD AMF：-qp 0-51（语义接近 crf），-quality 五档 ----
+    # quality 取值：speed / balanced / balanced_more / quality / quality_more
+    "av1_amf": {
+        "vendor": "amd", "quality": "-qp", "quality_scale": (0, 51),
+        "preset": True, "presets": ("speed", "balanced", "quality"),
+        "tunes": None,
+    },
+    "hevc_amf": {
+        "vendor": "amd", "quality": "-qp", "quality_scale": (0, 51),
+        "preset": True, "presets": ("speed", "balanced", "quality"),
+        "tunes": None,
+    },
+    "h264_amf": {
+        "vendor": "amd", "quality": "-qp", "quality_scale": (0, 51),
+        "preset": True, "presets": ("speed", "balanced", "quality"),
+        "tunes": None,
+    },
+
+    # ---- Intel QSV：-global_quality 0-51，-preset 七档 ----
+    # preset 取值：veryfast / faster / fast / medium / slow / slower / veryslow
+    "av1_qsv": {
+        "vendor": "intel", "quality": "-global_quality",
+        "quality_scale": (0, 51),
+        "preset": True, "presets": ("veryfast", "fast", "medium",
+                                     "slow", "veryslow"),
+        "tunes": None,
+    },
+    "hevc_qsv": {
+        "vendor": "intel", "quality": "-global_quality",
+        "quality_scale": (0, 51),
+        "preset": True, "presets": ("veryfast", "fast", "medium",
+                                     "slow", "veryslow"),
+        "tunes": None,
+    },
+    "h264_qsv": {
+        "vendor": "intel", "quality": "-global_quality",
+        "quality_scale": (0, 51),
+        "preset": True, "presets": ("veryfast", "fast", "medium",
+                                     "slow", "veryslow"),
+        "tunes": None,
+    },
+
+    # ---- 软件编码：-crf，preset 体系各家不同 ----
+    "libsvtav1": {
+        "vendor": "sw", "quality": "-crf", "quality_scale": (0, 63),
+        "preset": True, "presets": tuple(str(i) for i in range(0, 14)),
+        "tunes": None,
+    },
+    "libx265": {
+        "vendor": "sw", "quality": "-crf", "quality_scale": (0, 51),
+        "preset": True,
+        "presets": ("ultrafast", "superfast", "veryfast", "faster", "fast",
+                    "medium", "slow", "slower", "veryslow"),
+        "tunes": None,
+    },
+    "libx264": {
+        "vendor": "sw", "quality": "-crf", "quality_scale": (0, 51),
+        "preset": True,
+        "presets": ("ultrafast", "superfast", "veryfast", "faster", "fast",
+                    "medium", "slow", "slower", "veryslow"),
+        "tunes": None,
+    },
+}
+
+
+def encoder_vendor(codec: str) -> str:
+    """
+    这个编码器属于哪家。认不出来当软件编码处理。
+
+    替代原来 `codec.endswith("_nvenc")` 的二分判断 —— 那个写法把
+    "硬件编码"和"NVENC"划了等号，AMD / Intel 的硬件编码器会被误判。
+    """
+    cap = ENCODER_CAPS.get(codec)
+    return cap["vendor"] if cap else "sw"
+
+
+def is_hardware(codec: str) -> bool:
+    """是不是硬件编码器（NVIDIA / AMD / Intel 任一）。"""
+    return encoder_vendor(codec) in ("nvidia", "amd", "intel")
+
+
+# 各硬件编码器实际接受的 -tune 值。规则里统一定义 uhq（最高画质），
 # 但 h264_nvenc 只支持到 hq —— 直接传 uhq 会让 ffmpeg 报
 # "Undefined constant or missing '(' in 'uhq'"，整条命令失败。
 _HW_TUNES = {
@@ -78,19 +202,71 @@ def _tune_for(codec: str, want: str) -> str:
     return "hq" if "hq" in allowed else ""
 
 
-def _sw_preset(codec: str, hw_preset: str) -> str:
+def _preset_for(codec: str, hw_preset: str) -> str:
     """
-    把 NVENC 的速度档换算成软件编码器认的名字。
+    把规则里的速度档（NVENC 的 p1..p7）换算成目标编码器认的取值。
 
-    两套体系毫无关系：NVENC 是 p1..p7，x264/x265 是 ultrafast..veryslow，
-    SVT-AV1 是 0..13。默认规则里的 p4（均衡）在两边都对应"中等"。
+    规则里的 preset 是**以 NVENC 为基准**存的（历史原因：先做了 NVENC）。
+    p1 最快、p7 最慢，p4 是均衡档。换算到其他家时保持"同样快慢"的语义：
 
-    不换算的直接后果是 ffmpeg 报 Invalid preset —— 软件编码这条路根本跑不起来。
+      NVENC   p1 ---- p4 ---- p7
+      AMF     speed -- balanced -- quality
+      QSV     veryfast -- medium -- veryslow
+      软件     ultrafast -- medium -- veryslow
+      SVT-AV1 13（快）---- 8 ---- 4（慢）
+
+    不换算的直接后果是 ffmpeg 报 Invalid preset —— 这条路根本跑不起来。
     """
+    cap = ENCODER_CAPS.get(codec)
+    if not cap or not cap.get("preset"):
+        return ""
+
+    vendor = cap["vendor"]
+
+    # NVENC 自己：原样传
+    if vendor == "nvidia":
+        return hw_preset
+
+    # 把 p1..p7 归一化成 0..1（0 最快，1 最慢、画质最好）
+    lvl = 0.5
+    if hw_preset and hw_preset[0] == "p" and hw_preset[1:].isdigit():
+        n = int(hw_preset[1:])
+        lvl = max(0.0, min(1.0, (n - 1) / 6.0))
+
+    if vendor == "amd":
+        # 三档：speed / balanced / quality
+        options = cap["presets"]
+        idx = round(lvl * (len(options) - 1))
+        return options[idx]
+
+    if vendor == "intel":
+        # 五档：veryfast / fast / medium / slow / veryslow
+        options = cap["presets"]
+        idx = round(lvl * (len(options) - 1))
+        return options[idx]
+
+    # 软件编码
     if codec == "libsvtav1":
-        return "8"          # SVT-AV1：8 ≈ 中等速度
-    # x264 / x265
-    return "medium"
+        # SVT-AV1：0 最慢最好，13 最快。和别的家**方向相反**
+        return str(round(13 - lvl * 9))     # 13(快) ← 0.5 → 8 ← 1.0 → 4
+    return "medium" if 0.25 <= lvl <= 0.75 else (
+        "faster" if lvl < 0.25 else "slow")
+
+
+def _quality_value(codec: str, cq: int) -> str:
+    """
+    把规则里的 CQ 值映射到目标编码器的取值范围。
+
+    规则里的 cq 是**按 NVENC 的 0-51 标定**的。别的编码器量表不同
+    （SVT-AV1 是 0-63），直接传会偏；先归一化再映射。
+    """
+    cap = ENCODER_CAPS.get(codec)
+    if not cap:
+        return str(cq)
+    lo, hi = cap["quality_scale"]
+    # 以 NVENC 的 0-51 为基准做线性映射
+    ratio = max(0.0, min(1.0, cq / 51.0))
+    return str(round(lo + ratio * (hi - lo)))
 
 
 def _supports_tune(codec: str) -> bool:
@@ -191,7 +367,7 @@ def build_command(
         raise ValueError(
             f"这台机器没有可用的 {resolved.upper()} 编码器"
             f"（编码方式：{mode}）")
-    is_hw = codec.endswith("_nvenc")
+    is_hw = is_hardware(codec)
     notes: List[str] = []
 
     args: List[str] = [
@@ -244,21 +420,23 @@ def build_command(
         args += ["-filter:v:0", chain]
 
     # ---------- 视频编码 ----------
-    cq = str(rule.cq(resolved))
+    # 查表拼装，不再按"硬件/软件"二分 —— 四家的质量旗子与速度档
+    # 各不相同（见 ENCODER_CAPS），二分写法接不下 AMD / Intel。
     args += ["-c:v:0", codec]
 
-    if is_hw:
-        # NVENC：恒定质量 -cq + 速度档 preset（p1 最快 p7 最慢）
-        args += [config.CQ_PARAM, cq, "-preset", rule.preset]
+    caps = ENCODER_CAPS.get(codec) or {}
+    quality_flag = caps.get("quality") or config.CQ_PARAM
+    args += [quality_flag, _quality_value(codec, rule.cq(resolved))]
+
+    preset = _preset_for(codec, rule.preset)
+    if preset:
+        args += ["-preset", preset]
+
+    # tune 是 NVENC 专属，其余家在表里留空，自然跳过
+    if caps.get("tunes") is not None:
         tune = _tune_for(codec, rule.tune)
         if tune:
             args += ["-tune", tune]
-    else:
-        # 软件编码器参数名和取值体系都不同：
-        #   libx264/libx265 用 -crf（0-51）+ -preset（slow/medium/fast…）
-        #   libsvtav1 用 -crf（0-63）+ -preset（0-13，数字越大越快）
-        # 直接把 NVENC 的 p4 传过去会被当成非法值报错。
-        args += ["-crf", cq, "-preset", _sw_preset(codec, rule.preset)]
 
     args += ["-fps_mode", "passthrough"]            # 不改时间戳，绝不加 -r
 
@@ -567,11 +745,36 @@ _PROBE_CACHE: Dict[str, bool] = {}
 
 # 界面上的编码器候选。hw 是硬件编码器名，sw 是软件编码器名。
 # 同一个编码格式可能有多种实现：能用硬件就不用软件（快一个数量级）。
+# 界面上的编码器候选。hw 是**硬件编码器名列表**（按优先级），sw 是软件兜底。
+#
+# 硬件为什么是列表：同一编码格式三家都有硬件实现，
+# 优先级按"本工具对它的标定成熟度"排 ——
+#   NVIDIA NVENC 有完整实测标定（画质、体积、并发），排最前；
+#   AMD AMF / Intel QSV **参数体系已接好但画质档尚未实机标定**，排其后；
+#   都不可用才退软件编码。
+#
+# 判断"谁能用"仍然只靠 can_encode 真编一帧 —— 不按型号猜，不按厂家名猜。
+# 所以同一份安装包在 N 卡 / A 卡 / I 卡机器上会自动各取所需。
 ENCODER_CANDIDATES = (
-    ("av1", "AV1", "av1_nvenc", "libsvtav1"),
-    ("hevc", "HEVC (H.265)", "hevc_nvenc", "libx265"),
-    ("h264", "H.264 (AVC)", "h264_nvenc", "libx264"),
+    ("av1", "AV1",
+     ("av1_nvenc", "av1_amf", "av1_qsv"), "libsvtav1"),
+    ("hevc", "HEVC (H.265)",
+     ("hevc_nvenc", "hevc_amf", "hevc_qsv"), "libx265"),
+    ("h264", "H.264 (AVC)",
+     ("h264_nvenc", "h264_amf", "h264_qsv"), "libx264"),
 )
+
+
+def _pick_hw(hw_names) -> str:
+    """
+    从候选里挑第一个真能用的硬件编码器。都不行返回空串。
+
+    顺序即优先级，见 ENCODER_CANDIDATES 的注释。
+    """
+    for name in hw_names:
+        if can_encode(name):
+            return name
+    return ""
 
 
 def can_encode(codec_name: str) -> bool:
@@ -617,18 +820,21 @@ def available_encoders() -> List[Dict[str, Any]]:
       available 至少有一种可用 —— False 时界面必须禁用这一项
     """
     result = []
-    for key, label, hw_name, sw_name in ENCODER_CANDIDATES:
-        hw_ok = can_encode(hw_name)
+    for key, label, hw_names, sw_name in ENCODER_CANDIDATES:
+        hw_name = _pick_hw(hw_names)
         sw_ok = can_encode(sw_name)
         result.append({
             "key": key,
             "label": label,
+            # hw_codec 是**这台机器上实际选中的**硬件编码器，
+            # 一个都没有时为空串（界面据此显示"仅软件"）
             "hw_codec": hw_name,
+            "hw_vendor": encoder_vendor(hw_name) if hw_name else "",
             "sw_codec": sw_name,
-            "hw_ok": hw_ok,
+            "hw_ok": bool(hw_name),
             "sw_ok": sw_ok,
-            "available": hw_ok or sw_ok,
-            "recommended": key == "av1" and hw_ok,
+            "available": bool(hw_name) or sw_ok,
+            "recommended": key == "av1" and bool(hw_name),
         })
     return result
 
@@ -643,17 +849,17 @@ def resolve_codec(encoder: str, mode: str) -> str:
            那会让人以为硬件跑通了）
       sw   强制软件（画质/体积可能略好，但慢很多）
     """
-    for key, _label, hw_name, sw_name in ENCODER_CANDIDATES:
+    for key, _label, hw_names, sw_name in ENCODER_CANDIDATES:
         if key != encoder:
             continue
-        hw_ok = can_encode(hw_name)
+        hw_name = _pick_hw(hw_names)
         sw_ok = can_encode(sw_name)
         if mode == "sw":
-            return sw_name if sw_ok else (hw_name if hw_ok else "")
+            return sw_name if sw_ok else (hw_name or "")
         if mode == "hw":
-            return hw_name if hw_ok else ""
+            return hw_name
         # auto
-        if hw_ok:
+        if hw_name:
             return hw_name
         return sw_name if sw_ok else ""
     return ""
