@@ -797,6 +797,51 @@ def _harden_webview2() -> None:
         (flags + " " + extra).strip() if flags else extra)
 
 
+def _check_ffmpeg_or_explain() -> bool:
+    """
+    启动时确认 ffmpeg / ffprobe 真的能跑，不能跑就明确告诉用户怎么办。
+
+    为什么必须在启动时查，而不是等到点「开始」：
+    本程序不捆绑 ffmpeg，用户拿到的是一个空 bin 目录。以前没有任何前置
+    检查，界面照常打开、路径能加、扫描也行 —— 直到点开始压缩才失败，
+    而且错误埋在日志里，用户完全不知道是"少放了两个 exe"
+    （2026-12-13 用户提出这个场景）。
+
+    返回 True 表示可以继续启动。
+    """
+    import subprocess
+
+    missing = []
+    for name, path in (("ffmpeg", config.FFMPEG), ("ffprobe", config.FFPROBE)):
+        try:
+            res = subprocess.run([path, "-version"], capture_output=True,
+                                 timeout=20)
+            if res.returncode != 0:
+                missing.append(name)
+        except Exception:
+            missing.append(name)
+
+    if not missing:
+        return True
+
+    logger.warn("ffmpeg 自检未通过：%s" % ", ".join(missing))
+    _alert(
+        "缺少 ffmpeg",
+        "VidSlim 需要 ffmpeg 和 ffprobe 才能工作，但没有找到它们。\n\n"
+        "请按下面三步处理：\n"
+        "1. 下载 %s\n"
+        "   %s\n"
+        "2. 解压后，把里面的 ffmpeg.exe 和 ffprobe.exe\n"
+        "   复制到本程序目录下的 bin 文件夹\n"
+        "   （没有 bin 文件夹就自己建一个）\n"
+        "3. 重新打开 VidSlim\n\n"
+        "注意要选 full 版，essentials 版缺少画质校验所需的组件。\n\n"
+        "程序目录：%s"
+        % (config.FFMPEG_DOWNLOAD_HINT, config.FFMPEG_DOWNLOAD_URL,
+           config.APP_DIR))
+    return False
+
+
 def main() -> int:
     # 单实例：已经有窗口在跑就把那个叫到前面，本进程退出。
     # 两个实例会抢同一份 state.json 和同一个输出目录。
@@ -820,6 +865,14 @@ def main() -> int:
 
     crash_log = logger.init("web")
     logger.boot_mark("logger ready")
+
+    # ffmpeg 自检放在建窗口之前：没有它整个程序没法工作，
+    # 与其让用户点半天才发现，不如一开始就说清楚。
+    if not _check_ffmpeg_or_explain():
+        guard.close()
+        logger.shutdown("ffmpeg missing")
+        return 1
+    logger.boot_mark("ffmpeg ok")
 
     app = WebApp()
     app._want_tray = True   # 真正运行时才装托盘

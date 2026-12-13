@@ -91,6 +91,62 @@ in the UI. With no hardware encoder, software encoding still works — just slow
 > AMD / Intel 与软件编码沿用同一组数值，各家 CQ 刻度并不严格等价。
 > 并发默认值对已知的双引擎 AMD / Intel 型号查表，其余按单引擎假设。
 
+## 获取 ffmpeg | Getting ffmpeg
+
+**本程序不捆绑 ffmpeg**：`ffmpeg.exe` + `ffprobe.exe` 合起来约 412 MB，
+塞进安装包太重，所以由使用者自己放到 `bin\` 下。
+
+> 📥 下载地址：<https://www.gyan.dev/ffmpeg/builds/>
+> 选 **`ffmpeg-release-full.7z`**（不是 essentials）
+
+### 为什么必须是 full 版
+
+| 特性 | essentials | full | 本程序是否需要 |
+|---|---|---|---|
+| `libvmaf` 滤镜 | ❌ | ✅ | **需要** —— 成品质量校验 |
+| NVENC / AMF / QSV | ✅ | ✅ | 需要 |
+| libsvtav1 / libx265 | ✅ | ✅ | 需要 |
+| 体积 | ~80 MB | ~412 MB | — |
+
+用 essentials 版能正常压缩，但**成品校验会被跳过**（日志里能看到
+`libvmaf 未找到`），压坏的片就不会被拦下来。
+
+### 放哪里
+
+```
+VidSlim/
+├── VidSlim.exe
+├── bin/
+│   ├── ffmpeg.exe     ← 放这里
+│   └── ffprobe.exe    ← 放这里
+└── _internal/
+```
+
+没有 `bin` 目录就自己建一个。程序找 ffmpeg 的顺序是：
+
+1. `<程序目录>\bin\ffmpeg.exe`
+2. `<程序目录>\*\bin\ffmpeg.exe`（解压后没挪动，比如 `ffmpeg-7.1-full_build\bin\`）
+3. 系统 `PATH`
+
+**最省事的做法**：把下载的压缩包解压，把里面的 `bin` 文件夹整个
+复制到程序目录即可 —— 第 2 条查找规则就是为这种情况加的。
+
+### 版本兼容性
+
+硬件编码的参数名在不同 ffmpeg 版本里**改过**，没有统一的"最低版本"可写
+（见 `vidslim/encoder.py` 的 `ENCODER_CAPS`，每个 flag 都注明了对应的
+编码器行为）。开发与测试用的是：
+
+```
+ffmpeg version 2026-09-24-git-5253641e62-full_build (gyan.dev)
+```
+
+遇到「参数无效」「编码器不存在」时，先换回这个版本验证 ——
+`_dev/test_encoder_args_exist.py` 会直接问 ffmpeg 要参数表，
+能立刻看出是版本问题还是我们写错了 flag。
+
+---
+
 ## 本地开发 | Local Development
 
 ```bash

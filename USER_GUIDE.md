@@ -64,8 +64,16 @@ Compress every video in a folder in a few steps, with minimal quality loss.
 - **运行时**：WebView2 运行时。Windows 11 自带；Windows 10 若提示缺失，安装 Microsoft Edge WebView2 Runtime。
 - **Runtime**：WebView2 runtime. Bundled with Windows 11; on Windows 10 install Microsoft Edge WebView2 Runtime if prompted.
 
-- **可选依赖**：无。程序目录里的 `bin` 文件夹已包含 ffmpeg，无需另外安装。
-- **Optional dependencies**：None. The bundled `bin` folder already contains ffmpeg.
+- **ffmpeg**：程序**不自带**，需要自己放进去（约 400 MB，附在包里太重）。
+  下载地址：<https://www.gyan.dev/ffmpeg/builds/>，选 **`ffmpeg-release-full.7z`**。
+  解压后把里面的 `bin` 文件夹整个复制到程序目录即可。
+  **务必选 full 版**：essentials 版缺少成品校验所需的组件。
+  首次打开时若没找到 ffmpeg，程序会弹窗说明步骤，不会默默失败。
+- **ffmpeg**：Not bundled (~400 MB). Download `ffmpeg-release-full.7z` from
+  <https://www.gyan.dev/ffmpeg/builds/> and copy its `bin` folder into the
+  program directory. The **full** build is required (essentials lacks the
+  component used for output verification). A dialog explains the steps if
+  ffmpeg is missing at launch.
 
 ## 快速上手 | Quick Start
 
@@ -206,8 +214,16 @@ D:\视频\2024旅行\          ← 源文件夹（原文件不动）
 ## 常见问题 | FAQ
 
 **问题：双击后没反应，或窗口一闪就没了**
-解答：先看 `logs\session.log` 末尾的报错。最常见的原因是 `bin\ffmpeg.exe` 缺失。
+解答：先看 `logs\session.log` 末尾的报错。如果弹出「缺少 ffmpeg」，
+按提示把 `ffmpeg.exe` 和 `ffprobe.exe` 放进程序目录的 `bin` 文件夹即可
+（见上面「系统要求」里的下载地址）。
 另外检查是否已有实例在托盘里运行 —— 本程序单实例，重复启动只会唤起已有窗口。
+
+**问题：提示「缺少 ffmpeg」但我明明下载了**
+解答：多半是放错了位置。程序找它的顺序是：
+① `程序目录\bin\ffmpeg.exe`；② `程序目录\某个子文件夹\bin\ffmpeg.exe`；
+③ 系统 PATH。最快的方法是**把下载包里的 `bin` 文件夹整个复制到程序目录**，
+这样第②条就能找到。另外确认放的是 `ffmpeg.exe` 而不是安装包本身。
 
 **问题：提示「没有可用的编码器」怎么办**
 解答：先去「压缩规则 → 编码格式」看三个格式的徽标。「不支持」表示本机找不到该格式的

@@ -29,6 +29,18 @@ def _app_dir() -> str:
 APP_DIR = _app_dir()
 BIN_DIR = os.path.join(APP_DIR, "bin")
 
+# ffmpeg 的获取渠道。
+# 本程序**不捆绑** ffmpeg（两个 exe 加起来 412 MB，塞进安装包太重），
+# 由用户或分发者放到 <程序目录>\bin\ 下。
+#
+# 为什么认准 gyan.dev 的 full build：
+#   · 带 --enable-libvmaf（成品校验要用 libvmaf 滤镜）
+#   · 带 --enable-nvenc / --enable-amf / --enable-libvpl，三家硬件编码齐全
+#   · 静止链接、解压即用，不需要装运行时
+# essentials 版**不带 libvmaf**，能编码但校验会跳过，不推荐。
+FFMPEG_DOWNLOAD_URL = "https://www.gyan.dev/ffmpeg/builds/"
+FFMPEG_DOWNLOAD_HINT = "ffmpeg-release-full.7z"
+
 # 缓存与进度放进 logs\，与其余四类数据同父目录 ——
 # 「数据清理」页的「打开日志文件夹」一次就能看到全部五类。
 # 早期版本放在程序根目录，_migrate_legacy_data() 会把旧文件挪过来。

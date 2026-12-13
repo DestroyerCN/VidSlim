@@ -837,6 +837,19 @@ class _Logger:
 
         try:
             self.line("INFO", f"ffmpeg={config.FFMPEG}")
+            # 版本号一定要记。用户自带的 ffmpeg 版本可能是别的构建，
+            # 而硬件编码的参数名在版本间改过（AMF 的 -qp 就是这样没的）。
+            # 事后排查「参数无效」时，第一件事就是看这里对不对得上
+            # 开发用的 gyan full build（2026-12-13）。
+            try:
+                import subprocess
+                _r = subprocess.run([config.FFMPEG, "-version"],
+                                    capture_output=True, text=True, timeout=20)
+                _v = (_r.stdout.splitlines() or [""])[0].strip()
+                if _v:
+                    self.line("INFO", f"ffmpeg_version={_v}")
+            except Exception as _e:
+                self.line("WARN", f"ffmpeg 版本读取失败：{_e}")
         except Exception:
             pass
 
