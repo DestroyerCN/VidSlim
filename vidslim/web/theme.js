@@ -100,12 +100,69 @@
     else root.style.removeProperty('--text-source');
   }
 
+  /* ---- 压在强调色上的文字颜色 ----
+     原来 --on-accent 在 style.css 里写死 #fff。深色强调色当然没问题，
+     但用户能把强调色调成任意颜色（含浅黄、浅绿），白字压上去直接糊成一片
+     —— 分段控件的选中项尤其明显（2026-12-13 用户报）。
+
+     改成按强调色自身的亮度自动选黑或白，用 WCAG 的相对亮度系数。
+     取 0.55 作分界：略偏保守，宁可早点转黑字也不要白字糊掉。 */
+  function _parseColor(str) {
+    if (!str) return null;
+    str = String(str).trim();
+    var m = str.match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i);
+    if (m) {
+      var h = m[1];
+      if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+      return [parseInt(h.slice(0, 2), 16),
+              parseInt(h.slice(2, 4), 16),
+              parseInt(h.slice(4, 6), 16)];
+    }
+    m = str.match(/^rgba?\(([^)]+)\)$/i);
+    if (m) {
+      var p = m[1].split(',').map(function (x) { return parseFloat(x); });
+      if (p.length >= 3) return [p[0], p[1], p[2]];
+    }
+    return null;
+  }
+
+  function _luminance(rgb) {
+    /* WCAG 2.x：先做 sRGB 反伽马，再加权。人眼对绿最敏感、蓝最不敏感 */
+    var a = rgb.map(function (v) {
+      v = v / 255;
+      return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+    });
+    return 0.2126 * a[0] + 0.7152 * a[1] + 0.0722 * a[2];
+  }
+
+  /* 读实际生效的强调色（可能是 --accent-source，也可能来自内置主题） */
+  function _currentAccent() {
+    var v = getComputedStyle(document.documentElement)
+      .getPropertyValue('--accent-source').trim();
+    if (!v) v = getComputedStyle(document.documentElement)
+      .getPropertyValue('--accent').trim();
+    return v;
+  }
+
+  function syncOnAccent() {
+    var root = document.documentElement;
+    var rgb = _parseColor(_currentAccent());
+    /* 拿不到颜色就别乱改，退回白字（深色强调是默认情况） */
+    var onAccent = '#ffffff';
+    if (rgb) onAccent = _luminance(rgb) > 0.55 ? '#101216' : '#ffffff';
+    root.style.setProperty('--on-accent', onAccent);
+  }
+
   function applyMode() {
     var mode = resolveMode();
     var root = document.documentElement;
     root.dataset.theme = mode;
     /* 给浏览器自己也报一声：原生控件（滚动条、下拉）跟着变 */
     root.style.colorScheme = mode;
+    /* 主题一定，强调色就定了，压在它上面的文字颜色跟着算一次。
+       放这里是因为所有切主题的路径最终都会走 applyMode ——
+       散在各处调容易漏（尤其自定义强调色那条）。 */
+    try { syncOnAccent(); } catch (e) { /* 算不出来就用 CSS 里的默认值 */ }
     if (window.dispatchEvent) {
       window.dispatchEvent(new CustomEvent('vidslim:themechange',
         {detail: {mode: mode}}));

@@ -983,14 +983,22 @@ tr.sub-row.collapsed{display:none}
   position:absolute;
   top:0;left:0;width:8px;
   border-radius:4px;
-  background:rgba(190,196,208,.30);
+  /* 写死 rgba(190,196,208,…) 是浅灰，浅色模式下压在白底上几乎看不见
+     （2026-12-13 用户报）。改用 --surface 派生 —— 它是"往哪个方向走"
+     的开关：深色往白走、浅色往黑走，两边都保证能看见。
+     三档浓度对应 静止 / 悬停 / 拖动，跟原来一样逐级加重。 */
+  background:color-mix(in srgb, var(--surface) 30%, transparent);
   pointer-events:auto;
   cursor:default;
   transition:background .12s;
   will-change:transform;
 }
-.ovl-scrollbar:hover .ovl-scrollbar-thumb{background:rgba(190,196,208,.45)}
-.ovl-scrollbar-thumb.dragging{background:rgba(190,196,208,.62)}
+.ovl-scrollbar:hover .ovl-scrollbar-thumb{
+  background:color-mix(in srgb, var(--surface) 45%, transparent);
+}
+.ovl-scrollbar-thumb.dragging{
+  background:color-mix(in srgb, var(--surface) 62%, transparent);
+}
 /* Firefox：用自带的细滚动条（它没有 -webkit-scrollbar） */
 @supports not selector(::-webkit-scrollbar){
   .table-wrap, #queue-grid, .report-list, .rule-list,
@@ -1821,14 +1829,19 @@ tr.sub-row.collapsed{display:none}
   display:none;
   opacity:0;
   transition:opacity .12s;
-  background:rgba(48,52,62,.97);
-  backdrop-filter:blur(6px);
-  border:1px solid rgba(120,130,150,.55);
-  color:var(--text);
+  /* 底色必须跟着主题走。原来写死 rgba(48,52,62,.97)（深灰），
+     浅色模式下就是一个突兀的黑疙瘩，字号又小，看着极难受
+     （用户 2026-12-13 报）。改用与其他浮层同一套 --popup + --border，
+     深浅色自动适配。
+     不用半透明 + backdrop-filter：那层模糊只对深色好看，浅色下会把
+     背后的浅色糊成一片脏灰，反而更糊。 */
+  background:var(--popup);
+  border:1px solid var(--border);
+  color:var(--text-2);
   font-size:11.5px;
   line-height:1.55;
   border-radius:8px;
-  box-shadow:0 12px 30px rgba(0,0,0,.6), 0 2px 6px rgba(0,0,0,.4);
+  box-shadow:var(--shadow);
   pointer-events:none;
   transform:none;
   visibility:visible;
