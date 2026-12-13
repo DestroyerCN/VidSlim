@@ -3,6 +3,14 @@
 Windows 平台的批量视频压缩工具，支持 NVIDIA / AMD / Intel 硬件编码。
 A batch video compression tool for Windows, with NVIDIA / AMD / Intel hardware encoding.
 
+> 📖 **只是想用？** 看 [USER_GUIDE.md](USER_GUIDE.md) —— 面向使用者的手册：
+> 怎么装、怎么用、任务能不能暂停或取消、输出在哪、特殊素材有什么限制。
+>
+> 本文是**开发者文档** —— 架构、构建、打包、提交规范。
+>
+> **Just want to use it?** Read [USER_GUIDE.md](USER_GUIDE.md) — the end-user manual.
+> This file is the developer documentation: architecture, build, packaging, conventions.
+
 ## 概述 | Overview
 
 VidSlim 把整个文件夹里的视频批量压小，输出到源文件夹下的 `vsOutput` 子目录。
