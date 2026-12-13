@@ -153,6 +153,58 @@
     root.style.setProperty('--on-accent', onAccent);
   }
 
+  /* ---- 强调色当文字用时的可读性 ----
+     选中项（.nav-item.active / .n-item.active）的**文字就是强调色本身**。
+     用户把强调色调成浅色（浅黄、淡粉）后，这些字在白底上直接消失
+     —— 与"--on-accent"是同一个病的另一面：那个是"压在强调色上的字"，
+     这个是"把强调色当字"。2026-12-13 用户连着报了两处。
+
+     做法：量强调色与当前页面底色的对比度，不足 4.5:1 就逐步压深
+     （向黑色混），直到达标或到底。压深而不是换色 —— 保持色相不变，
+     用户选的还是那个颜色，只是深了一点。 */
+  function _bgBase() {
+    var v = getComputedStyle(document.documentElement)
+      .getPropertyValue('--bg').trim();
+    var rgb = _parseColor(v);
+    if (rgb) return rgb;
+    /* 取不到就按主题猜：浅色 #f4f5f7，深色 #1a1c21 */
+    var light = document.documentElement.dataset.theme === 'light';
+    return light ? [244, 245, 247] : [26, 28, 31];
+  }
+
+  function _ratio(a, b) {
+    var L1 = _luminance(a), L2 = _luminance(b);
+    var hi = Math.max(L1, L2), lo = Math.min(L1, L2);
+    return (hi + 0.05) / (lo + 0.05);
+  }
+
+  function syncAccentReadable() {
+    var root = document.documentElement;
+    var base = _bgBase();
+    var src = _parseColor(getComputedStyle(root)
+      .getPropertyValue('--accent-source').trim());
+
+    /* 没自定义就用 CSS 里那套（内置强调色已经调好，别多此一举） */
+    if (!src) {
+      root.style.removeProperty('--accent');
+      return;
+    }
+
+    /* 从原色开始，每次向黑压 8%，最多 12 步（96% 压深，几乎到黑） */
+    var best = src;
+    for (var i = 0; i <= 12; i++) {
+      var k = 1 - i * 0.08;
+      var cand = [src[0] * k, src[1] * k, src[2] * k];
+      if (_ratio(cand, base) >= 4.5) { best = cand; break; }
+      best = cand;
+    }
+    var hex = '#' + best.map(function (v) {
+      var s = Math.max(0, Math.min(255, Math.round(v))).toString(16);
+      return s.length < 2 ? '0' + s : s;
+    }).join('');
+    root.style.setProperty('--accent', hex);
+  }
+
   function applyMode() {
     var mode = resolveMode();
     var root = document.documentElement;
@@ -163,6 +215,8 @@
        放这里是因为所有切主题的路径最终都会走 applyMode ——
        散在各处调容易漏（尤其自定义强调色那条）。 */
     try { syncOnAccent(); } catch (e) { /* 算不出来就用 CSS 里的默认值 */ }
+    /* 强调色当文字用时的可读性也要跟着算（用户自定义浅色强调色时必需） */
+    try { syncAccentReadable(); } catch (e) { /* 同上 */ }
     if (window.dispatchEvent) {
       window.dispatchEvent(new CustomEvent('vidslim:themechange',
         {detail: {mode: mode}}));

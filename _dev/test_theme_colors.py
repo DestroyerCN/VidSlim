@@ -77,6 +77,19 @@ def main():
           [l for l in css_code.splitlines() if "190,196,208" in l])
     check("用 --surface 派生", "var(--surface)" in th, th[:250])
 
+    print("\n[3b] 强调色当文字用时的可读性（2026-12-13）")
+    # .nav-item.active / .n-item.active 的文字就是 --accent 本身。
+    # 用户把强调色调浅后这些字直接消失 —— 与 --on-accent 是同一个病的两面。
+    check("有 syncAccentReadable", "function syncAccentReadable" in theme)
+    seg_r = theme[theme.find("function syncAccentReadable"):]
+    seg_r = seg_r[:seg_r.find("\n  }") + 4]
+    check("目标对比度 4.5", "4.5" in seg_r, seg_r[:300])
+    check("压深而非换色", "0.08" in seg_r or "* k" in seg_r, seg_r[:400])
+    # 必须被 applyMode 调用
+    check("applyMode 会调它", "syncAccentReadable()" in seg, seg[:400])
+    # 内置强调色不该被动（CSS 已调好，多此一举反而走样）
+    check("没自定义时不改", "removeProperty('--accent')" in seg_r, seg_r[:400])
+
     print("\n[4] 全局没有其它写死的白/黑前景色")
     # 只查"前景色"和"背景色"，阴影里的 rgba(0,0,0,…) 是允许的
     bad = []
@@ -100,6 +113,20 @@ def main():
     check("两套主题各自定义 base",
           css_code.count("--bg-base:") >= 2,
           css_code.count("--bg-base:"))
+
+    print("\n[6] 侧栏「处理报告」不再挂失败计数角标")
+    # 用户 2026-12-13 要求去掉：失败信息在报告页看得更全，
+    # 侧栏常驻一个红角标只是噪音，看着像出事。
+    body = open(os.path.join(ROOT, "vidslim", "web", "body.html"),
+                encoding="utf-8").read()
+    check("body.html 已删除 nav-fail", "nav-fail" not in body)
+    brj = open(os.path.join(ROOT, "vidslim", "web", "bridge.js"),
+               encoding="utf-8").read()
+    brj_code = strip_comments(brj)
+    check("bridge.js 不再写它", "nav-fail" not in brj_code,
+          [l for l in brj_code.splitlines() if "nav-fail" in l])
+    check("报告页本身没受影响",
+          'data-view="report"' in body)
 
     print()
     print("=" * 60)

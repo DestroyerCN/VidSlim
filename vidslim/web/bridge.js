@@ -541,13 +541,9 @@
       window.QUEUE.apply(snap.queue);
     }
 
-    // 报告角标 = 失败文件数。为 0 就不显示，别留个"2"挂在那儿
-    const failEl = document.getElementById('nav-fail');
-    if (failEl) {
-      const n = (snap.progress && snap.progress.failed) || 0;
-      failEl.textContent = n;
-      failEl.style.display = n ? 'inline-block' : 'none';
-    }
+    /* 侧栏「处理报告」原来挂了个红色角标显示失败文件数。用户 2026-12-13
+       要求去掉 —— 失败信息在报告页里看得更全，侧栏挂个数字只是噪音，
+       而且红色角标常驻看着像出事。元素已从 body.html 删除，这里不再写。 */
 
     // 报告页正开着的话，跟着刷新
     if (typeof reportFor !== 'undefined' && reportFor) refreshOpenReport();
