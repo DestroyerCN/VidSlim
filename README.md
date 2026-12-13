@@ -88,7 +88,9 @@ in the UI. With no hardware encoder, software encoding still works — just slow
 > and assumes one engine otherwise.
 >
 > ⚠️ 标注项未在本机验证：画质档位的 CQ 数值与 VMAF 标定均基于 NVENC；
-> AMD / Intel 与软件编码沿用同一组数值，各家 CQ 刻度并不严格等价。
+> AMD / Intel 沿用同一组数值，各家 CQ 刻度并不严格等价。
+> 软件 AV1（SVT-AV1）例外：它的刻度是 0–63 且与 NVENC 不同构，
+> 不能按比例外推（会把最低档推到刻度顶），改为按固定偏移映射。
 > 并发默认值对已知的双引擎 AMD / Intel 型号查表，其余按单引擎假设。
 
 ## 获取 ffmpeg | Getting ffmpeg
