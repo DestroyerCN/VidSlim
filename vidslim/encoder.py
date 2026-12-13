@@ -72,9 +72,18 @@ class EncodeCommand:
 #   tune       tune 取值白名单（NVENC 专属，其余为 None）
 #
 # ⚠️ AMD / Intel 两家的**质量取值尚未实机标定**（开发机只有 RTX 4070 Ti）。
-#    当前取的是各家的常用保守值：AMF 的 qp 与 x265 的 crf 语义接近（0-51，
-#    数值越小越清晰），QSV 的 global_quality 同理（0-51）。
+#    当前取的是各家的常用保守值：AMF 的 qvbr_quality_level 与 x265 的 crf
+#    语义接近（0-51，数值越小越清晰），QSV 的 global_quality 同理（0-51）。
 #    等有实机再按 QUALITY_CQ_TABLE 同一套方法标定。
+#
+#    社区实测（2026-12-13 检索）给出的同画质参照，可作标定起点：
+#      libx264 crf24 ≈ libx265 crf25 ≈ libsvtav1 crf30-34
+#                    ≈ h264_qsv gq24 ≈ hevc_qsv gq23-24
+#                    ≈ nvenc cq28-30 ≈ amf qp28
+#    规律：同格式下 NVENC 的数值通常比 QSV 高 3-5；HEVC 比 H.264 可整体
+#    抬 4-6 点；AV1 再抬 5-10 点。这些是社区经验值，各家 CQ 刻度并不严格
+#    等价（NVENC 是 rate factor，QSV 是 ICQ，AMF 是 quantizer），
+#    只适合当起点，不能当等价换算。
 ENCODER_CAPS: Dict[str, Dict[str, Any]] = {
     # ---- NVIDIA NVENC：-cq 0-51，preset p1-p7，支持 tune ----
     "av1_nvenc": {
@@ -93,20 +102,36 @@ ENCODER_CAPS: Dict[str, Dict[str, Any]] = {
         "tunes": ("hq", "ll", "ull", "lossless"),
     },
 
-    # ---- AMD AMF：-qp 0-51（语义接近 crf），-quality 五档 ----
-    # quality 取值：speed / balanced / balanced_more / quality / quality_more
+    # ---- AMD AMF：-rc qvbr + -qvbr_quality_level 0-51 ----
+    # ⚠️ 不能用 -qp。
+    # 本机 ffmpeg（2026-09-24 gyan build）的 *_amf 编码器**没有** -qp /
+    # -qp_i / -qp_p 选项，传了会被静默忽略并打印
+    #   "Codec AVOption qp ... has not been used for any stream"
+    # —— 退出码仍是 0，所以从外面完全看不出来，实际用的是编码器默认画质，
+    # 用户选五档等于没选（2026-12-13 对照 ffmpeg -h encoder=*_amf 查出来的，
+    # 之前那版是凭 avcodec 文档写的 -qp，没在真的 ffmpeg 上核对过）。
+    #
+    # 正确做法是走 QVBR：-rc qvbr 打开质量优先模式，
+    # -qvbr_quality_level 的取值正好是 0-51，与我们的质量刻度一一对应，
+    # 不需要再换算。hqvbr 是它的高质量变体，留作以后调优。
     "av1_amf": {
-        "vendor": "amd", "quality": "-qp", "quality_scale": (0, 51),
+        "vendor": "amd", "quality": "-qvbr_quality_level",
+        "quality_scale": (0, 51),
+        "extra_rc": ("-rc", "qvbr"),
         "preset": True, "presets": ("speed", "balanced", "quality"),
         "tunes": None,
     },
     "hevc_amf": {
-        "vendor": "amd", "quality": "-qp", "quality_scale": (0, 51),
+        "vendor": "amd", "quality": "-qvbr_quality_level",
+        "quality_scale": (0, 51),
+        "extra_rc": ("-rc", "qvbr"),
         "preset": True, "presets": ("speed", "balanced", "quality"),
         "tunes": None,
     },
     "h264_amf": {
-        "vendor": "amd", "quality": "-qp", "quality_scale": (0, 51),
+        "vendor": "amd", "quality": "-qvbr_quality_level",
+        "quality_scale": (0, 51),
+        "extra_rc": ("-rc", "qvbr"),
         "preset": True, "presets": ("speed", "balanced", "quality"),
         "tunes": None,
     },
@@ -426,6 +451,11 @@ def build_command(
 
     caps = ENCODER_CAPS.get(codec) or {}
     quality_flag = caps.get("quality") or config.CQ_PARAM
+    # 有些编码器的质量参数**必须配合码率控制模式**才生效
+    # （AMF 的 -qvbr_quality_level 要配 -rc qvbr，单独给不起作用）
+    extra_rc = caps.get("extra_rc")
+    if extra_rc:
+        args += list(extra_rc)
     args += [quality_flag, _quality_value(codec, rule.cq(resolved))]
 
     preset = _preset_for(codec, rule.preset)
