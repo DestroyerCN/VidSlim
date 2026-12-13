@@ -93,13 +93,19 @@ def main():
     sd = re.search(r"\.shutdown-ctl\{[^}]*\}", css)
     check("右侧也不收缩", sd and "flex:none" in sd.group(0))
 
-    print("\n[2b] 标签列宽死，路径起点不随语言跳")
-    m = re.search(r"\.now-label\{[^}]*width:(\d+)px", css)
-    check("标签列定了固定宽度", bool(m), "没找到 width")
-    check("宽度够放英文/日文", bool(m) and int(m.group(1)) >= 64,
-          m.group(1) if m else "")
-    check("不是 min-width（否则长语言会撑开）",
-          bool(m) and "min-width" not in css[m.start():m.end()])
+    print("\n[2b] 标签列宽锁定，路径起点不跳")
+    # 原来这里是固定 width:70px。实测日语「サンプリング中：」要 128px，
+    # 70px 装不下，写死会把日语的标签裁掉。2026-12-13 改成
+    # "按当前语言量一次最长标签，设成 min-width，之后只增不减"：
+    # 同一语言内切状态不会变宽，路径起点纹丝不动；
+    # 换语言时重量一次（那时整页文字本来就在变）。
+    # 真正要防的是"同一个语言里打字变化导致路径左右挪"。
+    seg = css[css.find(".now-label{"):css.find(".now-label{") + 300]
+    check("标签列不写死 width", not re.search(r"[^-]width:\d+px", seg), seg[:120])
+    check("标签列有 flex-shrink:0", "flex-shrink:0" in seg, seg[:120])
+    check("宽度由 JS 设 min-width", "el.style.minWidth" in js)
+    check("量一次就缓存", "nowLabelMin" in js)
+    check("换语言时重量", "nowLabelGen += 1" in js)
 
     print("\n[2c] 底栏文字整体上移 1px")
     # 坑：用 padding-top 会让内容区变矮、中线一起下移，相对偏移不变。

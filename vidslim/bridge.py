@@ -2156,13 +2156,34 @@ class Bridge:
             return {"ok": False, "message": "清除失败"}
 
     def debug_info(self) -> Dict[str, Any]:
-        """界面用：调试工具是否可用 + 当前有几条假任务。"""
+        """界面用：调试工具是否可用 + 当前有几条假数据。"""
         from . import debugtools
         if not debugtools.enabled():
             return {"enabled": False, "count": 0}
-        n = sum(1 for j in self.engine.jobs
-                if str(getattr(j, "path", "")).startswith(debugtools.FAKE_ROOT))
-        return {"enabled": True, "count": n}
+        jobs = sum(1 for j in self.engine.jobs
+                   if str(getattr(j, "path", "")).startswith(debugtools.FAKE_ROOT))
+        # 队列与报告批次也算进"假数据"总量 —— 界面上说的是一整套，
+        # 只数文件夹任务会让人以为没造成功（2026-12-13）
+        rows = 0
+        try:
+            store = getattr(self.engine, "job_store", None)
+            if store is not None:
+                rows += sum(
+                    1 for t in store.tasks
+                    if str(getattr(t, "path", "")).startswith(
+                        debugtools.FAKE_ROOT))
+        except Exception:
+            pass
+        batches = 0
+        try:
+            st = getattr(self.engine, "state", None)
+            if st is not None and hasattr(st, "batches"):
+                batches = sum(1 for v in st.batches.values()
+                              if isinstance(v, dict) and v.get("fake"))
+        except Exception:
+            pass
+        return {"enabled": True, "count": jobs,
+                "queue": rows, "batches": batches}
 
     # ---- 调试通道（前端 → 文件 → 助手，见 vidslim/debugtap.py）----
     #
@@ -2451,6 +2472,32 @@ class Bridge:
 
     # ---- 设置 --------------------------------------------------------
 
+    def _concurrency_suggested(self) -> Dict[str, int]:
+        """
+        本机显卡推算的并发建议值。探测失败时给空字典 —— 界面就不标「推荐」，
+        比标一个错的强。
+        """
+        try:
+            from . import gpu
+            return gpu.suggested_defaults()
+        except Exception:
+            logger.warn("suggest concurrency failed: "
+                        + traceback.format_exc(limit=2))
+            return {}
+
+    def _gpu_label(self) -> str:
+        """显卡型号 + 算力，设置页拿它解释"为什么推荐这个数"。"""
+        try:
+            from . import gpu
+            d = gpu.detect()
+            name = d.get("name") or ""
+            cap = d.get("cap")
+            if name and cap is not None:
+                return "%s · 算力 %g" % (name, cap)
+            return name
+        except Exception:
+            return ""
+
     def settings(self) -> Dict[str, Any]:
         """当前设置值 + 数据清理的真实条数。"""
         run = self.engine.run
@@ -2471,6 +2518,12 @@ class Bridge:
             "encode_concurrency": run.encode_concurrency,
             "probe_concurrency": run.probe_concurrency,
             "sample_concurrency": run.sample_concurrency,
+            # 本机显卡推算出的建议值。界面上「（推荐）」按它来标，
+            # 不写死 —— 4/8/4 是在作者那台 4070 Ti 上标定的，
+            # 贴给所有用户并不成立（用户 2026-12-13 指出）。
+            "concurrency_suggested": self._concurrency_suggested(),
+            # 推算依据（"RTX 4070 Ti · 算力 8.9"），设置页显示给人看
+            "gpu_label": self._gpu_label(),
             "priority": run.priority,
             "notify_max": run.notify_max,
             "shutdown_confirm_skip": bool(run.shutdown_confirm_skip),
@@ -2489,6 +2542,10 @@ class Bridge:
             "output_dir_name": config.OUTPUT_DIR_NAME,
             "data_counts": counts,
             # 调试工具是否显示。关掉后前端整块不渲染（连侧栏跳转都没有）
+            # 调试工具**代码是否在包里**。注意这不是"现在是否可见"：
+            # 可见性由前端手势解锁决定（启动时一定隐藏，见 app.js 的
+            # debugUnlock）。这里报 true 只是为了给前端一个"功能存在"的
+            # 许可位，真正的显隐由 DEBUG_UNLOCKED 控制。
             "debug_tools": bool(getattr(config, "DEBUG_TOOLS", False)),
         }
 
@@ -2627,17 +2684,80 @@ class Bridge:
             logger.warn("set_setting failed: " + traceback.format_exc(limit=2))
             return {"ok": False, "restart": False}
 
+    def clear_completed(self, with_reports: bool = False) -> Dict[str, Any]:
+        """
+        批量清理已完成的任务。
+
+        用户的诉求：已完成且确认过的任务对他没意义了，要能一次清干净。
+        with_reports 由二次确认里的勾选决定（默认不勾）：
+        · False —— 只删队列里的已完成行，处理报告还留着
+        · True  —— 连该路径的完成记录和批次记录一起删，报告页也会空掉
+
+        **只动 state == DONE 的**。正在跑、待执行、失败的一条都不碰 ——
+        失败的任务用户可能还要看原因。
+        """
+        store = self.engine.job_store
+        try:
+            gone = store.remove_done()
+        except Exception:
+            logger.warn("clear_completed failed: " + traceback.format_exc(limit=2))
+            return {"ok": False, "tasks": 0, "files": 0, "batches": 0}
+
+        paths = []
+        seen = set()
+        for t in gone:
+            # 按路径摘**一条** job，不用 remove_folder —— 后者按路径移除
+            # 全部同名 job，万一还挂着一条待执行任务就会被误删。
+            self.engine.drop_job(t.path)
+            key = os.path.abspath(t.path).lower()
+            if key not in seen:
+                seen.add(key)
+                paths.append(t.path)
+
+        counts = {"files": 0, "batches": 0}
+        if with_reports and paths:
+            try:
+                counts = self.engine.state.forget_paths(paths)
+            except Exception:
+                logger.warn("forget_paths failed: "
+                            + traceback.format_exc(limit=2))
+
+        store.save()
+        try:
+            self.engine.state.save()
+        except Exception:
+            pass
+        self._mark_dirty()
+        return {
+            "ok": True,
+            "tasks": len(gone),
+            "files": counts.get("files", 0),
+            "batches": counts.get("batches", 0),
+        }
+
     def clear_data(self, kinds: List[str]) -> Dict[str, Any]:
-        """清理勾选的数据类型。"""
+        """
+        清理勾选的数据类型。
+
+        清「处理进度」时会**连带清掉调试假数据**：假数据的批次记录就存在
+        progress 里，而假任务留在引擎里会被 reload_after_clear 当成真实路径
+        重新扫描。所以这里一并摘掉，用户不需要额外点「清除假数据」。
+        """
         from . import datafiles
         try:
+            fake = 0
+            if "state" in (kinds or []):
+                # 先摘假任务/假队列，再让 reload_after_clear 重载状态
+                fake = engine_mod._drop_fake_jobs(self.engine)
             n = datafiles.clear(kinds)
             self.engine.reload_after_clear()
             self._mark_dirty()
-            return {"ok": True, "cleared": n}
+            if fake:
+                logger.event("fake data dropped with clear_data", count=fake)
+            return {"ok": True, "cleared": n, "fake": fake}
         except Exception:
             logger.warn("clear_data failed: " + traceback.format_exc(limit=2))
-            return {"ok": False, "cleared": 0}
+            return {"ok": False, "cleared": 0, "fake": 0}
 
     # ---- 窗口控制 ----------------------------------------------------
     # 界面是无边框的，窗口按钮画在页面上，必须由这里转成真实操作。

@@ -769,12 +769,44 @@ class WebApp:
         webview.start(debug=config.WEBVIEW_DEBUG)
 
 
+def _harden_webview2() -> None:
+    """
+    基础反调试：关掉 WebView2 的开发者工具与右键菜单。
+
+    必须在 **WebView2 创建之前**设置 —— 它只在初始化时读一次环境变量，
+    窗口建好再设就无效了。
+
+    关掉的两项：
+      · WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS 里的
+        --disable-features=... 与 --disable-dev-tools
+        让 F12 / Ctrl+Shift+I 打不开检查器
+      · AreDevToolsEnabled 由下面的 --disable-dev-tools 覆盖
+
+    说明：这类手段**只能提高门槛，不是安全边界** ——
+    有管理员权限的人仍可附调试器、改内存、替换文件。
+    真正的保护应放在业务侧（校验产物、不把敏感逻辑放前端），
+    这里只是让普通用户不会随手打开控制台改界面。
+    """
+    if os.environ.get("VIDSLIM_ALLOW_DEVTOOLS", "") == "1":
+        return                                  # 排错时可用环境变量放开
+    flags = os.environ.get("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "")
+    extra = "--disable-dev-tools --disable-features=msWebOOUI,msPdfOOUI"
+    if "--disable-dev-tools" in flags:
+        return                                  # 已经设过，别重复叠加
+    os.environ["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = (
+        (flags + " " + extra).strip() if flags else extra)
+
+
 def main() -> int:
     # 单实例：已经有窗口在跑就把那个叫到前面，本进程退出。
     # 两个实例会抢同一份 state.json 和同一个输出目录。
     # 必须在导入 pywebview / .NET 之前把主线程设成 STA，否则 WebView2 初始化失败。
     _ensure_sta()
     logger.boot_mark("sta ready")
+
+    # 反调试要在 WebView2 初始化之前设，放在这里最稳（见函数注释）
+    _harden_webview2()
+    logger.boot_mark("webview hardened")
 
     guard = single.SingleInstance()
     if not guard.acquire():

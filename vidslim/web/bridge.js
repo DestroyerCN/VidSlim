@@ -76,7 +76,62 @@
        data-i18n-ph    → placeholder
        data-i18n-title → title
      值可以是 key，也可以写成 "key|变量1=值1;变量2=值2" 这种带参形式。 */
+  /* ============================================================
+     并发下拉的「（推荐）」标记
+
+     原来是把 "4【推荐】" 直接写死在 HTML 里 —— 那套值是在作者的
+     RTX 4070 Ti 上标定的，贴给 1660 用户会拖慢、贴给 4090 又没吃满
+     （用户 2026-12-13 指出）。
+
+     现在按后端 `concurrency_suggested`（由显卡型号/算力推算）来标。
+     探测不到显卡时**一个都不标** —— 标错比如实不标更糟。
+     ============================================================ */
+  function markSuggestedConc() {
+    const sug = (LAST_CFG && LAST_CFG.concurrency_suggested) || {};
+    const maps = [
+      ['encode_concurrency', sug.encode],
+      ['probe_concurrency', sug.probe],
+      ['sample_concurrency', sug.sample],
+    ];
+    maps.forEach(function (pair) {
+      const key = pair[0], want = pair[1];
+      const sel = document.querySelector(
+        '[data-select][data-key="' + key + '"]');
+      if (!sel) return;
+      // 每次先清掉旧的标记（语言切换时文案会重绘，不能叠加）
+      sel.querySelectorAll('.opt').forEach(function (o) {
+        o.removeAttribute('data-suggested');
+        // 选项文字可能是"4（推荐）"这种，清回纯数字
+        const v = o.dataset.value || '';
+        if (o.textContent !== v) o.textContent = v;
+      });
+      if (want == null) return;
+      // 找到对应值的那一项，标上
+      const hit = sel.querySelector('.opt[data-value="' + want + '"]');
+      if (!hit) return;
+      hit.setAttribute('data-suggested', '1');
+      hit.textContent = window.t
+        ? t('web.settings.recommended', { n: String(want) })
+        : String(want);
+      // 下拉收起时显示的那一行也要同步（它是单独一份文字）
+      const box = sel.querySelector('.select-box span');
+      const cur = (LAST_CFG && LAST_CFG[key]);
+      if (box) {
+        box.textContent = (String(cur) === String(want))
+          ? (window.t ? t('web.settings.recommended', { n: String(want) })
+                      : String(want))
+          : String(cur);
+      }
+    });
+  }
+  window.markSuggestedConc = markSuggestedConc;
+
   function applyLanguage() {
+    // 换语言后标签文案长度变了（日语明显更长），重新量一次。
+    // nowLabelMin 声明在文件下方，这里要能安全访问 —— 用 var 提升不
+    // 适用（它是 let），所以改成"置哨兵值"而不是直接引用：
+    // 由 _lockNowLabelWidth 自己判断该不该重量。
+    nowLabelGen += 1;
     document.querySelectorAll('[data-i18n]').forEach(el => {
       const spec = el.dataset.i18n;
       const [key, args] = spec.split('|');
@@ -115,6 +170,9 @@
       // 语言下拉又刷回旧值（踩过：切了语言，下拉还显示原来的语言）
       LAST_CFG.language = LANG;
       applySettingsToUi(LAST_CFG);
+      /* 并发下拉的「（推荐）」按本机显卡推算，必须在 applySettingsToUi
+         之后标 —— 那一步会按 cfg 重建选项文字，先标会被覆盖。 */
+      markSuggestedConc();
     }
     /* 语言下拉最后画：选项要用**各语言自己的写法**写自己的名字
        （English / 日本語），不能跟着界面语言翻译。
@@ -250,6 +308,43 @@
   let nowRotateIdx = 0;
   let nowLastKey = '';       // 记录上一次渲染的"内容指纹"，没变就不重启动画
 
+  /* 给底栏标签锁一个不小于"本语言最长标签"的宽度。
+     为什么需要：标签随状态变长（正在压缩×1 / 正在采样×3），
+     宽度一变右边路径就左右挪，看着像底栏在抖。
+     写死一个值又不行 —— 日语「サンプリング中：」实测 128px，
+     中文只要八十多。所以按当前语言量一次，之后只增不减。
+
+     nowLabelGen 是代数标记：applyLanguage() 换语言时 +1，
+     下次调用就重量（语言变了，最长标签也跟着变）。 */
+  let nowLabelMin = 0;
+  let nowLabelGen = 0;
+  function _lockNowLabelWidth(el) {
+    if (!el || !window.t) return;
+    if (!nowLabelMin || el.dataset.gen !== String(nowLabelGen)) {
+      // 候选：两种类别 × 最多 4 路，取最长
+      const probe = document.createElement('span');
+      const cs = getComputedStyle(el);
+      probe.style.cssText = 'position:absolute;left:-9999px;top:0;'
+        + 'visibility:hidden;white-space:nowrap';
+      probe.style.font = cs.font;
+      document.body.appendChild(probe);
+      let max = 0;
+      ['hw.now_encoding', 'hw.now_sampling'].forEach(function (k) {
+        const raw = t(k) || '';
+        const base = raw.replace(/[：:]\s*$/, '');
+        [1, 4].forEach(function (n) {
+          probe.textContent = n > 1 ? base + '×' + n : raw;
+          max = Math.max(max, probe.getBoundingClientRect().width);
+        });
+      });
+      probe.remove();
+      // +1 抵消亚像素取整，避免最后一个字被裁
+      nowLabelMin = Math.ceil(max) + 1;
+      el.dataset.gen = String(nowLabelGen);
+    }
+    el.style.minWidth = nowLabelMin + 'px';
+  }
+
   function _fitNowLine(boxId, text) {
     const box = document.getElementById(boxId);
     if (!box) return;
@@ -321,12 +416,22 @@
     }
 
     // 标签随类别切换。这里不走 data-i18n（一行里要显示两种文字），
-    // 由 JS 取当前语言的文案填进去
+    // 由 JS 取当前语言的文案填进去。
+    // 多路时带上条数：「正在压缩×3」—— 用户看到同时在压好几个，
+    // 光看"正在压缩："会以为只有一个，轮播看起来像卡住（2026-12-13 要求）。
+    // ×N 是纯符号，各语言通用，不进 i18n 表。
     const labelEl = document.getElementById('now-label');
-    const nextLabel = window.t
+    let nextLabel = window.t
       ? window.t(showingEncode ? 'hw.now_encoding' : 'hw.now_sampling')
       : '';
+    if (nextLabel && list.length > 1) {
+      // 去掉尾部冒号再加 ×N：中文是"正在压缩："，英文是"Encoding: "
+      nextLabel = nextLabel.replace(/[：:]\s*$/, '') + '×' + list.length;
+    }
     if (labelEl && nextLabel && labelEl.textContent !== nextLabel) {
+      // 设之前先按本语言最长的标签锁定 min-width，之后切换不会变窄，
+      // 右边的路径也就不会跟着左右挪（见 style.css 的 .now-label）
+      _lockNowLabelWidth(labelEl);
       labelEl.textContent = nextLabel;
     }
 
@@ -1258,11 +1363,15 @@
     const bar = document.getElementById('strip-bar');
     if (bar) bar.style.width = pct + '%';
 
-    // 底行硬件占用：跑任务才有值，空闲一律 —（不显示 0%）
+    // 底行硬件占用：跑任务才有值，空闲一律留空。
+    // 不显示 — 也不显示 0%：0% 会被误读成"在跑但没效率"，
+    // 一串横杠又显得界面缺了东西（用户 2026-12-13 要求去掉横杠）。
+    // 留空不等于塌陷：b 是定宽的 inline-block，空着也占同样的位置，
+    // 整条底栏不会因此跳动。
     const hw = snap.hw || {};
     const setHw = (id, v) => {
       const el = document.getElementById(id);
-      if (el) el.textContent = v || '—';
+      if (el) el.textContent = v || '';
     };
     setHw('hw-enc', hw.enc);
     setHw('hw-dec', hw.dec);
@@ -2318,6 +2427,12 @@
       return call('report_rows', path, taskId || '');
     },
 
+    /* 批量清理已完成任务。withReports=true 时连该路径的处理报告一起删。
+       不可逆，调用方必须先走二次确认。 */
+    clearCompleted: function (withReports) {
+      return call('clear_completed', !!withReports);
+    },
+
     /* ---- 调试工具（config.DEBUG_TOOLS 关掉后整块界面消失）---- */
     debugInfo: function () { return call('debug_info'); },
     debugMakeReport: function () { return call('debug_make_report'); },
@@ -2402,6 +2517,8 @@
       DEFAULT_OUTPUT_BASE = cfg.app_dir || '';
       loadStrings(cfg.language).then(() => {
         if (typeof applySettingsToUi === 'function') applySettingsToUi(cfg);
+        // 首屏也要标「（推荐）」—— applySettingsToUi 之后才不会被覆盖
+        markSuggestedConc();
       });
     });
     // 这里原来调 set_checked([]) 把勾选清空。那是旧方案（前端单独维护

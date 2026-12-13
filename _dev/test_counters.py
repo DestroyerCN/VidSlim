@@ -137,8 +137,9 @@ def main():
     # 2026-12-11 用户报「查看报告」点了没反应。原因：任务已完成 + 重启过，
     # queue.json 恢复了任务但 engine.jobs 是内存对象、重启后是空的，
     # report_rows 找不到 job 就返回 ok:false，前端静默什么都不显示。
+    # 2026-12-13 起多传一个 task_id（批次 id），同路径多批次才能分开看
     check("report_rows 找不到 job 时走兜底",
-          "_report_from_state(path)" in bridge_py)
+          "_report_from_state(path, task_id)" in bridge_py)
     check("有兜底方法", "def _report_from_state" in bridge_py)
     # 路径分隔符不能用 os.sep：存盘的是 Windows 路径，而 os.sep 取决于
     # 运行环境（非 Windows 上是 '/'），前缀会永不匹配

@@ -82,6 +82,16 @@ function activateView(id){
   // 切页后各容器位置全变了，悬浮滚动条要按新位置重算；
   // 隐藏掉的页面里 sync 会自动把浮条收起来。
   if(window.OverlayScroll) window.OverlayScroll.bindAll();
+  /* 滚动联动监听在切页时补挂一次（幂等，见 _scrollWatched）。
+     **必须同步挂**，不能放 requestAnimationFrame —— 放进去的话
+     切页后的第一次滚动会落在"尚未绑定"的窗口里，那一下就丢，
+     用户看到的就是"滚了半天高亮不动"（2026-12-13 实测）。
+     挂完之后立刻同步一次高亮，让选中项对上当前滚动位置。 */
+  if(typeof initSetScrollWatch === 'function'){
+    initSetScrollWatch();
+    const box = document.querySelector('.view.active .settings-content');
+    if(box && typeof onBoxScroll === 'function') onBoxScroll(box);
+  }
   // 调试通道：页面切换打点（默认关着时是空函数）
   if(window.VSDebugTap) window.VSDebugTap.view(id);
 }
@@ -196,8 +206,12 @@ function renderReportList(){
         <div class="big">${title}</div>
         <div class="empty-line">${note}</div>
       </div>`;
+    /* 空状态让容器撑满（.rlist 平时按行数收缩，没行时会缩成一条，
+       边框只包住上半截 —— 用户 2026-12-13 指出） */
+    box.classList.add('is-empty');
     return;
   }
+  box.classList.remove('is-empty');
   box.innerHTML = DATA.map(p=>{
     let ok=0, sk=0, er=0;
     if(p.ghost){
@@ -413,12 +427,42 @@ function scrollToSec(id){
   if(!sec) return;
   const box = sec.closest('.settings-content');
   if(!box) return;
-  // 用 offsetTop 手动算，不依赖 scrollIntoView（各浏览器对容器支持不一致）
-  const top = sec.offsetTop - box.offsetTop - 4;
-  box.scrollTop = Math.max(0, top);
+  // 用 offsetTop 手动算，不依赖 scrollIntoView（各浏览器对容器支持不一致）。
+  // **不减 box.offsetTop**：容器本身就是 .set-sec 的 offsetParent，
+  // el.offsetTop 已经相对滚动内容。多减一次会让跳转位置偏上 12px 左右，
+  // 而且分组越靠后偏得越明显（2026-12-13 修，与 onBoxScroll 同一个原因）。
+  const target = Math.max(0, sec.offsetTop - 4);
+  /* 自己实现平滑滚动。
+     CSS 的 scroll-behavior:smooth 已在 style.css 里去掉 ——
+     它会让所有 scrollTop 赋值都异步化并在 WebView2 下吞掉 scroll 事件
+     （滚动联动失效的根因）。平滑这个效果只有跳转需要，就放这里做。 */
+  smoothScrollTo(box, target);
   setActiveNav(id);
   // 平滑滚动约 300ms，这段时间别让监听改高亮
   setScrolling = Date.now() + 450;
+}
+
+/* 平滑滚动到指定位置。约 260ms，缓出。
+   为什么自己做而不用 CSS scroll-behavior:smooth：
+   那个属性会让容器**所有** scrollTop 赋值都异步化，并在 WebView2 下
+   导致 scroll 事件被合并/吞掉 —— 滚动联动因此完全失效（2026-12-13）。
+   用 setTimeout 驱动而不是 rAF：rAF 在没有渲染帧时会停摆，
+   动画就走不完（headless/最小化场景实测）。 */
+function smoothScrollTo(box, target){
+  if(!box) return;
+  const start = box.scrollTop;
+  const dist = target - start;
+  if(Math.abs(dist) < 2){ box.scrollTop = target; return; }
+  const dur = 260, t0 = Date.now();
+  function step(){
+    const p = Math.min(1, (Date.now() - t0) / dur);
+    /* ease-out cubic：起步快、收尾稳，比线性自然 */
+    const e = 1 - Math.pow(1 - p, 3);
+    box.scrollTop = start + dist * e;
+    if(p < 1) setTimeout(step, 16);
+    else box.scrollTop = target;
+  }
+  step();
 }
 
 function setActiveNav(id){
@@ -435,28 +479,100 @@ function setActiveNav(id){
 }
 
 /* 滚动时高亮跟随：取最后一个"顶部已经滚过去"的分组。
-   分组列表从 DOM 现取，不写死 —— 关于页的分组和设置页不一样。 */
+   分组列表从 DOM 现取，不写死 —— 关于页的分组和设置页不一样。
+
+   ⚠️ 别减 box.offsetTop。`.settings-content` 自己就是各 `.set-sec` 的
+   offsetParent，所以 el.offsetTop **已经相对于滚动内容**了；
+   再减一次容器偏移等于多减，第一个分组会算出负数，
+   滚到页顶时永远判不出当前是哪一块（2026-12-13 用户报的"不同步"）。
+   直接用 el.offsetTop 和 scrollTop 比即可。 */
 function onBoxScroll(box){
-  if(Date.now() < setScrolling) return;
-  if(!box) return;
+  /* 返回 true 表示"这次真的处理了"，false 表示被时间窗挡掉。
+     调用方（_pollScroll）据此决定要不要下一帧重试。 */
+  if(Date.now() < setScrolling) return false;
+  if(!box) return false;
   const y = box.scrollTop + 24;   // 留一点余量，标题刚碰到顶部就切换
-  const secs = Array.from(box.querySelectorAll(':scope > .set-sec'));
+  /* 只数**真正显示**的分组。
+     ⚠️ 不能用 offsetParent !== null 判断：设置页/关于页是两个互斥的
+     view，**未激活的那个整体 display:none**，里面所有块的 offsetParent
+     都是 null。用它过滤会把整页块全滤掉，滚动时一块都选不中 ——
+     关于页"不联动"就是这么来的（2026-12-13 踩过）。
+     改用 getComputedStyle 只看**块自己**的 display，
+     不受祖先隐藏的影响。 */
+  const secs = Array.from(box.querySelectorAll(':scope > .set-sec'))
+    .filter(el => getComputedStyle(el).display !== 'none');
+  if(!secs.length) return false;
+
   let cur = null;
   secs.forEach(el=>{
-    if(el.offsetTop - box.offsetTop <= y) cur = el.id;
+    if(el.offsetTop <= y) cur = el.id;
   });
+
+  /* 滚到底时，末块可能还没"顶到"判定线（内容短、或末块本身很矮），
+     但用户已经看到它了 —— 这时补选末块。
+     注意必须**先算 cur 再考虑到底**，且到底的条件要收紧：
+     之前写成"任何时刻到底就强制选末块"，导致滚回顶部时
+     scrollHeight 没变、条件仍成立，高亮卡在末块不动（2026-12-13 踩过）。
+     现在只在"确实处于底部附近"且"cur 不是末块"时才补。 */
+  const atBottom = box.scrollTop + box.clientHeight >= box.scrollHeight - 2;
+  const lastId = secs[secs.length - 1].id;
+  if(atBottom && cur !== lastId && box.scrollTop > 0){
+    cur = lastId;
+  }
+
   if(cur) setActiveNav(cur);
 }
 
 function initScrollWatch(sel){
   document.querySelectorAll(sel).forEach(box=>{
+    /* 防重复绑定：切页时会被反复调用 */
+    if(box._scrollWatched) return;
+    box._scrollWatched = true;
+    /* 两路监听：scroll 事件 + rAF 轮询。
+       **必须两路都有** —— 2026-12-13 实测在 WebView2 下 scroll 事件
+       极其稀疏（连续滚 8 次只来 1 个），单靠事件会导致高亮长时间不跟随。
+       rAF 轮询只比较一个数字，平时几乎零开销，且切到后台自动停。 */
     box.addEventListener('scroll', ()=>onBoxScroll(box), {passive:true});
+    _pollScroll(box);
   });
+}
+
+/* 位置轮询。**用 setInterval 而不是 requestAnimationFrame**：
+   rAF 只在"有渲染帧"时才跑，窗口最小化、被遮挡、或某些 WebView2 状态下
+   会整段停摆，高亮就冻住不动。轮询只需每 100ms 比一个整数，
+   开销可忽略，而且任何状态下都可靠（2026-12-13 定）。
+   页面不可见时浏览器本来就会降频，无需额外处理。 */
+const _SCROLL_POLL_MS = 100;
+function _pollScroll(box){
+  if(box._polling) return;
+  box._polling = true;
+  let last = -1;
+  const timer = setInterval(function(){
+    /* 容器被移除（切页重建）就停掉，避免泄漏 */
+    if(!box.isConnected){ clearInterval(timer); box._polling = false; return; }
+    const cur = box.scrollTop;
+    if(cur === last) return;
+    /* onBoxScroll 可能因 setScrolling 时间窗直接返回（刚点过跳转）。
+       那种情况下别把 last 记成"已处理"，否则等时间窗过了也不会再补，
+       高亮永远停在旧位置。 */
+    try {
+      if(onBoxScroll(box)) last = cur;
+    } catch(e){ /* 单帧异常不中断轮询 */ }
+  }, _SCROLL_POLL_MS);
+  box._pollTimer = timer;
 }
 
 function initSetScrollWatch(){
   initScrollWatch('#set-content');
   initScrollWatch('#about-content');
+  /* 首屏把高亮落到第一块上。否则刚切到设置页时一个都不选中，
+     看起来像"没生效"（2026-12-13）。 */
+  ['#set-content', '#about-content'].forEach(function(sel){
+    const box = document.querySelector(sel);
+    if(!box) return;
+    const first = box.querySelector(':scope > .set-sec');
+    if(first) setActiveNav(first.id);
+  });
 }
 
 /* ============================================================
@@ -977,13 +1093,197 @@ function cleanCount(){
 }
 
 /* ============================================================
-   调试工具
-   —— config.DEBUG_TOOLS 关掉后，侧栏跳转项和板块一起不显示。
-      判据来自后端 settings().debug_tools，不是前端写死的常量，
-      所以改一行 config.py 就够了，不用重新 build 前端。
+   调试工具 —— 默认隐藏，隐藏手势解锁
+   —— 用户 2026-12-13 定的方案：
+      · 启动时一定隐藏，**状态不持久化**（解锁只存在于本次会话）
+      · 解锁手势：侧栏 Logo 连点 5 次，然后小键盘依次按 1 3 5 7 9 0，
+        **顺序必须对，且整串要在 10 秒内完成**
+      · 只在成功时给一次通用绿色提示，不暴露"调试工具已开启"这种字眼
+      · 界面上不提示怎么开，用户文档里也不写
+   前端只是显隐控制，后端还有一道 debugtools.enabled() 守卫。
    ============================================================ */
+
+/* 解锁状态。故意是模块级变量而不是 localStorage ——
+   重启就必须重新解锁（用户明确要求"启动时一定是隐藏的"）。 */
+let DEBUG_UNLOCKED = false;
+
+/* 手势参数。改这两个数就是改解锁方式。 */
+const _UNLOCK_CLICKS = 5;
+const _UNLOCK_KEYS = ['1', '3', '5', '7', '9', '0'];   // 小键盘
+const _UNLOCK_WINDOW_MS = 10000;                        // 十秒内完成全部
+
+/* 进度。起点记时间戳，超时即作废重来。 */
+let _unlockClicks = 0;
+let _unlockKeyIdx = 0;
+let _unlockStartedAt = 0;
+
+function _unlockReset(){
+  _unlockClicks = 0;
+  _unlockKeyIdx = 0;
+  _unlockStartedAt = 0;
+}
+
+function _unlockTick(){
+  /* 统一判超时：点击和按键共用同一个时间窗，从第一次点击算起。 */
+  if(!_unlockStartedAt) return true;
+  if(Date.now() - _unlockStartedAt > _UNLOCK_WINDOW_MS){
+    _unlockReset();
+    return false;
+  }
+  return true;
+}
+
+function _unlockDone(){
+  DEBUG_UNLOCKED = true;
+  _unlockReset();
+  /* 这里**不能读 LAST_CFG** —— 它是 bridge.js 闭包里的私有变量，
+     app.js 访问不到。原来写 `LAST_CFG || {}` 会抛
+     ReferenceError: LAST_CFG is not defined，函数在这一行就崩了，
+     下面的 notify 永远执行不到（2026-12-13 用户实测：能解锁但没提示）。
+     能走到这里说明后端许可位本来就是 true，直接给一个等价的 cfg 即可。 */
+  applyDebugToolsUI({ debug_tools: true });
+  /* 提示用一句最无害的话。用户 2026-12-13 定：任何语言都显示 helloworld，
+     不含任何暗示 —— 别人瞥到屏幕也看不出发生了什么。 */
+  if(typeof notify === 'function') notify('helloworld', 'ok');
+}
+
+/* 解锁前的前置状态校验。
+   用户 2026-12-13 定的方案：必须**处在这一屏**才能开始手势 ——
+     ① 当前在「应用设置」页
+     ② 内边栏选中的是「外观」
+     ③ 主题模式是「浅色」
+   三条同时满足才算"位置对了"。加这一层的用意是把手势埋得更深：
+   即使有人无意中连点到 Logo，也不在当前这一屏，什么都不会发生。 */
+function _unlockPreconditionMet(){
+  /* ① 当前激活的是设置页 */
+  const view = document.getElementById('view-settings');
+  if(!view || !view.classList.contains('active')) return false;
+
+  /* ② 内边栏选中「外观」。用 active 类判断，不写死索引 ——
+     以后内边栏增删项也不会错位。 */
+  const nav = document.querySelector('#set-nav .n-item.active');
+  if(!nav || nav.dataset.sec !== 'sec-appearance') return false;
+
+  /* ③ 主题模式是浅色。以分段控件的 active 按钮为准（那就是用户看到的）。 */
+  const seg = document.getElementById('seg-theme');
+  if(!seg) return false;
+  const cur = seg.querySelector('button.active');
+  if(!cur || cur.dataset.themeChoice !== 'light') return false;
+
+  return true;
+}
+
+/* Logo 点击：连点 5 次开启按键阶段 */
+function debugLogoClick(){
+  if(DEBUG_UNLOCKED) return;
+  /* 前置状态不对就**整串作废**重新计。不提示、不留痕 ——
+     用户不该察觉这里有个手势入口。 */
+  if(!_unlockPreconditionMet()){ _unlockReset(); return; }
+  if(!_unlockTick()) return;            // 超时了，这次当作新起点
+  if(!_unlockStartedAt) _unlockStartedAt = Date.now();
+  _unlockClicks += 1;
+  if(_unlockClicks >= _UNLOCK_CLICKS) _unlockClicks = _UNLOCK_CLICKS;
+}
+
+/* 全局键盘：小键盘依次 1 3 5 7 9 0
+   必须是**小键盘**（Numpad1..0），主键盘上排数字不算 —— 避免误触。 */
+function debugUnlockKey(e){
+  if(DEBUG_UNLOCKED) return;
+  /* 第一段（连点）还没完成时不收键，收了也不算 */
+  if(_unlockClicks < _UNLOCK_CLICKS) return;
+  if(!_unlockStartedAt) return;
+  /* 按键阶段也要校验前置状态：用户可能在点了 5 下之后切走了页面，
+     那种情况下剩下的按键不作数，整串作废。 */
+  if(!_unlockPreconditionMet()){ _unlockReset(); return; }
+  if(!_unlockTick()){                   // 判超时，顺便重置
+    _unlockClicks = 0;
+    return;
+  }
+
+  /* 只认小键盘的数字键。e.code 形如 Numpad1 / Numpad0 */
+  const code = String(e.code || '');
+  const isNumpad = /^Numpad[0-9]$/.test(code);
+  if(!isNumpad){
+    /* 主键盘按了数字：不作数，也不打断（更宽容一点） */
+    return;
+  }
+  const digit = code.slice(-1);
+
+  if(digit === _UNLOCK_KEYS[_unlockKeyIdx]){
+    _unlockKeyIdx += 1;
+    if(_unlockKeyIdx >= _UNLOCK_KEYS.length) _unlockDone();
+  } else {
+    /* 按错了：整串重来（连点也要重来，因为这是"一串"操作） */
+    _unlockReset();
+  }
+}
+
+function debugInstallUnlock(){
+  const ico = document.querySelector('.side-brand .brand-ico');
+  if(ico && !ico._unlockBound){
+    ico._unlockBound = true;
+    ico.style.cursor = 'default';        // 别用 pointer，否则像可点按钮
+    ico.addEventListener('click', debugLogoClick);
+  }
+  if(!window._unlockKeyBound){
+    window._unlockKeyBound = true;
+    window.addEventListener('keydown', debugUnlockKey);
+  }
+}
+
+/* ============================================================
+   基础反调试：拦 F12 与右键菜单
+
+   后端已经用 WebView2 的环境变量关掉了开发者工具（见 web_app.py 的
+   _harden_webview2），这里再拦一道，防环境变量在某些 WebView2 版本上
+   不生效。
+
+   **这是提高门槛，不是安全边界** —— 有管理员权限的人照样能附调试器。
+   别把敏感逻辑放前端，比什么都管用。
+   ============================================================ */
+function hardenDevtools(){
+  if(window._devtoolsHardened) return;
+  window._devtoolsHardened = true;
+
+  window.addEventListener('keydown', function(e){
+    /* F12 */
+    if(e.key === 'F12' || e.keyCode === 123){
+      e.preventDefault();
+      e.stopPropagation();
+      return false;
+    }
+    /* Ctrl+Shift+I / J / C（检查器、控制台、元素选择） */
+    if((e.ctrlKey || e.metaKey) && e.shiftKey){
+      const k = String(e.key || '').toLowerCase();
+      if(k === 'i' || k === 'j' || k === 'c'){
+        e.preventDefault();
+        e.stopPropagation();
+        return false;
+      }
+    }
+    /* Ctrl+U 查看源码 */
+    if((e.ctrlKey || e.metaKey) && String(e.key || '').toLowerCase() === 'u'){
+      e.preventDefault();
+      return false;
+    }
+  }, true);
+
+  /* 右键菜单：拦截浏览器默认菜单（含"检查"一项）。
+     注意只拦 document 级别，输入框的编辑菜单要留着 —— 用户要复制粘贴。 */
+  document.addEventListener('contextmenu', function(e){
+    const tag = (e.target && e.target.tagName || '').toLowerCase();
+    if(tag === 'input' || tag === 'textarea') return;
+    e.preventDefault();
+    return false;
+  });
+}
+
+hardenDevtools();
+
 function applyDebugToolsUI(cfg){
-  const on = !!(cfg && cfg.debug_tools);
+  /* 两道条件同时成立才显示：后端开着（config）且本次会话已解锁 */
+  const allowed = !!(cfg && cfg.debug_tools);
+  const on = allowed && DEBUG_UNLOCKED;
   const nav = document.getElementById('nav-debug');
   const sec = document.getElementById('sec-debug');
   if(nav) nav.style.display = on ? '' : 'none';
@@ -996,6 +1296,13 @@ function applyDebugToolsUI(cfg){
        采集还在后台跑，用户完全不知情。 */
     window.VSDebugTap.apply({channel:false, allow_eval:false, kinds:{}});
   }
+  /* 解锁监听**无条件挂上**，不看 allowed。
+     原来写成 `if(allowed) debugInstallUnlock()`，依赖 applyDebugToolsUI
+     被调用过 —— 而它只在设置数据回来后才会跑一次。启动路径稍有不同
+     （比如进软件时没停在设置页）就永远不绑，Logo 点了毫无反应
+     （2026-12-13 实测 logo._unlockBound 为 undefined）。
+     绑定本身极轻（两个监听 + 一个标记），无条件挂最稳。 */
+  debugInstallUnlock();
 }
 
 function refreshDebugStatus(){
@@ -1004,11 +1311,15 @@ function refreshDebugStatus(){
     const el = document.getElementById('debug-status');
     if(!el) return;
     if(!r || !r.enabled){ el.textContent = ''; return; }
-    el.textContent = r.count
-      ? ('当前有 ' + r.count + ' 条假报告')
-      : '当前没有假报告';
+    // 三处都要报：只看文件夹任务会让人以为队列/报告没造成功
+    const jobs = r.count || 0, queue = r.queue || 0, batches = r.batches || 0;
+    const total = jobs + queue + batches;
+    el.textContent = total
+      ? ('已造 ' + jobs + ' 个路径 · ' + queue + ' 条队列 · '
+         + batches + ' 份报告')
+      : '当前没有假数据';
     const btn = document.getElementById('btn-debug-clear');
-    if(btn) btn.disabled = !r.count;
+    if(btn) btn.disabled = !total;
   });
 }
 
@@ -1028,8 +1339,11 @@ function debugClear(){
   if(typeof VSACT === 'undefined' || !VSACT.debugClearReport) return;
   VSACT.debugClearReport().then(r=>{
     if(r && r.ok){
-      notify(r.count ? ('已清除 ' + r.count + ' 条假报告') : '没有假报告可清', 'ok');
+      const n = r.count || 0;
+      notify(n ? ('已清除假数据（' + n + ' 个路径及其队列与报告）')
+               : '没有假数据可清', 'ok');
       refreshDebugStatus();
+      // 列表由状态轮询自动重画，这里不用手动刷
     } else {
       notify((r && r.message) || '清除失败', 'err');
     }
@@ -1310,10 +1624,22 @@ if(!tryBindDrag()){
   window.addEventListener('pywebviewready', tryBindDrag);
   window.addEventListener('load', tryBindDrag);
 }
-renderTable();
-renderRules();
-renderReportList();
-initSetScrollWatch();
+/* 初始化块。**每条都单独 try** —— 一行报错不该把后面全部带停。
+   2026-12-13 的教训：renderRules() 是个已删除的残留调用，它抛
+   ReferenceError 后 initSetScrollWatch 再也没执行过，
+   滚动联动整整两轮都没生效，而界面上完全看不出异常。 */
+function _initSafe(name, fn){
+  try { fn(); }
+  catch(e){ if(window.console) console.error('初始化失败 [' + name + ']:', e); }
+}
+_initSafe('renderTable', renderTable);
+_initSafe('renderReportList', renderReportList);
+_initSafe('initSetScrollWatch', initSetScrollWatch);
+/* 解锁监听要在启动时就挂上，不能等设置数据回来。
+   否则"进软件时没停在设置页"这条常见路径下，Logo 点了毫无反应。 */
+_initSafe('debugInstallUnlock', function(){
+  if(typeof debugInstallUnlock === 'function') debugInstallUnlock();
+});
 
 /* 供 bridge.js（IIFE 内）调用 */
 window.renderReportData = renderReportData;

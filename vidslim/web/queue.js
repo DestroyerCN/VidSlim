@@ -388,15 +388,11 @@
     var wrap = document.getElementById('queue-grid');
     if (!tbody) return;
 
-    // 表头文案跟着页签走。放在这里而不是只放 switchQueueTab：
+    // 表头文案与列模板跟着页签走。放在这里而不是只放 switchQueueTab：
     // 页面重载、语言切换后都会重新渲染，靠 switchQueueTab 会漏掉，
-    // 表头就退回到静态的「预计节省」。
-    var savedTh = document.getElementById('qg-col-saved');
-    if (savedTh) {
-      savedTh.textContent = (state.tab === 'done')
-        ? t('web.queue.col_saved_actual')
-        : t('web.queue.col_saved');
-    }
+    // 表头就退回到静态的「预计节省」（2026-12-13 踩过：只加了 switchQueueTab，
+    // 结果表头还是 11 列、行是 9 列，整片错位）。
+    syncHeadForTab();
 
     var list = currentList();
     if (!list.length) {
@@ -508,6 +504,14 @@
       state.stats.stale;
     if (dEl) dEl.textContent = state.stats.done;
 
+    /* 「清理已完成」只在"已完成"页签、且确实有已完成任务时出现。
+       没有可清的东西还摆个按钮，点了只会弹一个空确认框。 */
+    var clearBtn = document.getElementById('qtab-clear-done');
+    if (clearBtn) {
+      var show = (state.tab === 'done') && (state.stats.done > 0);
+      clearBtn.style.display = show ? 'inline-flex' : 'none';
+    }
+
     // 待执行页才有顺序调整；已完成的只读
     var operatable = state.tab !== 'done';
     if (wrap) wrap.classList.toggle('queue-readonly', !operatable);
@@ -550,16 +554,21 @@
       : '<span class="grip disabled"></span>';
 
     // ---- 四个数字列（表头写含义，行内只留值） ----
+    // 已完成行和待执行行的口径不同，表头也跟着换（见 app.js 切页签那段）：
+    //   待执行：文件总数 / 可压缩 / 已跳过 / 预计节省
+    //   已完成：文件总数 / 已压缩 / 已跳过 / 实际节省
+    // 「文件总数」两页都必须是**扫到的总数**（v.file_count）。
+    // 以前已完成行填的是 done_count，于是"96 个文件的目录"显示成 1，
+    // 看着像只处理了一个文件（用户 2026-12-13 指出）。
     // 「可压缩」必须由后端按任务状态给，不能用 file_count - skip_count 去减：
     // 复用的成品既不在 skip 里、也不是待压，一减就被算成"要压"（2026-12-11 踩过）
-    var filesCell, encodeCell, skipCell, savedCell;
+    var filesCell = v.file_count || 0;
+    var encodeCell, skipCell, savedCell;
     if (isDone) {
-      filesCell = v.done_count || 0;
-      encodeCell = '\u2014';
-      skipCell = '\u2014';
+      encodeCell = v.done_count || 0;
+      skipCell = v.skip_count || 0;
       savedCell = fmtBytes(v.saved_bytes);
     } else {
-      filesCell = v.file_count || 0;
       encodeCell = v.encode_count || 0;
       skipCell = v.skip_count || 0;
       savedCell = fmtBytes(v.est_saved_bytes);
@@ -586,12 +595,26 @@
     var stText = t(st.key);
     if (isStale) stText = t('web.queue.state_stale');
 
+    /* 勾选框和序号两格只在「待执行」输出。
+       已完成是只读列表，勾选和排序都用不上（用户 2026-12-13 要求去掉）。
+       对应的表头由 CSS 的 .tab-done 一并隐藏，列数才对得上。 */
+    var pickCells = isDone
+      ? ''
+      : '<div class="c">' + dot + '</div>' +
+        '<div class="c q-idx">' + (idx + 1) + '</div>';
+
+    /* 查看报告用图标按钮，不再写「查看报告」四个字：
+       一列宽按钮占地方，图标复用左侧边栏「处理报告」那个，一眼就认。
+       用户 2026-12-13 明确不需要无障碍描述（"很难想象一个有障碍的人
+       会来压缩视频"），所以不带 title / aria-label。 */
+    var reportBtn = '<button class="btn-icon q-report" data-tact="report">'
+      + '<svg class="i i-sm"><use href="#i-report"/></svg></button>';
+
     return '<div class="queue-row' + (isStale ? ' stale' : '') +
       (isRunning ? ' running' : '') + (checked ? '' : ' unchecked') +
       (sortable ? ' sortable' : '') +
       '" data-task="' + esc(v.id) + '" data-sortable="' + (sortable ? 1 : 0) + '">' +
-      '<div class="c">' + dot + '</div>' +
-      '<div class="c q-idx">' + (isDone ? '\u2014' : (idx + 1)) + '</div>' +
+      pickCells +
       '<div class="q-path"><span class="path-cell" title="' + esc(v.path) + '">' +
       esc(v.path) + '</span></div>' +
       '<div class="c">' + grip + '</div>' +
@@ -606,10 +629,7 @@
       '<div class="c q-ops">' + (isStale
         ? '<button class="btn sm" data-tact="rescan">' +
           esc(t('web.queue.rescan')) + '</button>'
-        : (isDone
-          ? '<button class="btn sm" data-tact="report">' +
-            esc(t('web.queue.view_report')) + '</button>'
-          : del)) + '</div>' +
+        : (isDone ? reportBtn : del)) + '</div>' +
       '</div>';
   }
 
@@ -662,20 +682,43 @@
     apply(data);
   }
 
+  /* 表头 + 列模板 跟着当前页签走。**渲染和切页签两处都要调**：
+     只在切页签里设，首屏重绘就会退回静态表头（11 列），
+     而行是 9 列 —— 整片错位（2026-12-13 踩过）。 */
+  function syncHeadForTab() {
+    var done = (state.tab === 'done');
+    /* 「已完成」不参与勾选、也不排序，勾选框和序号这两列整列去掉。
+       隐藏交给 CSS：容器加 .tab-done，那两列 display:none，
+       grid 的模板也跟着换（见 style.css 的 .queue-grid.tab-done）。 */
+    var grid = document.getElementById('queue-grid');
+    if (grid) grid.classList.toggle('tab-done', done);
+
+    // 待执行 = 还能做什么（可压缩 / 预计节省）
+    // 已完成 = 做成了什么（已压缩 / 实际节省）
+    var encTh = document.getElementById('qg-col-encode');
+    if (encTh) {
+      encTh.textContent = done
+        ? t('web.queue.col_encoded')
+        : t('web.queue.col_encode');
+    }
+    var savedTh = document.getElementById('qg-col-saved');
+    if (savedTh) {
+      savedTh.textContent = done
+        ? t('web.queue.col_saved_actual')
+        : t('web.queue.col_saved');
+    }
+    /* 勾选框和序号那两格由 CSS 的 .queue-grid.tab-done 隐藏
+       （表头用 .q-all-cell / .q-order-cell 定位，行里干脆不输出这两格），
+       这里不用动 DOM —— 两处一改反而容易漏一处。 */
+  }
+  window.syncHeadForTab = syncHeadForTab;
+
   window.switchQueueTab = function (tab) {
     state.tab = tab;
     document.querySelectorAll('.qtab').forEach(function (b) {
       b.classList.toggle('active', b.dataset.tab === tab);
     });
-    // 表头跟着页签变：待执行讲「预计」，已完成讲「实际」。
-    // 已完成的行用的是 saved_bytes（真实节省），表头必须跟着说清楚，
-    // 否则会让人以为那还是个估算值。
-    var savedTh = document.getElementById('qg-col-saved');
-    if (savedTh) {
-      savedTh.textContent = (tab === 'done')
-        ? t('web.queue.col_saved_actual')
-        : t('web.queue.col_saved');
-    }
+    syncHeadForTab();
     // 页签切换要重绘：签名没变的话平时不会重建 DOM
     renderTasks();
   };
@@ -1055,6 +1098,56 @@
       window.removeDraft(ctxTarget.path);
     }
   };
+
+  /* ============================================================
+     清理已完成任务（批量）
+
+     用户的诉求：已完成且确认过的任务对他没意义了，要能一次清干净。
+     这是不可逆操作，所以走二次确认（照开机自动关机那个框）。
+     勾选「同时清理相关处理报告」默认不勾 —— 只清任务行是安全的，
+     连报告一起清才算真删东西。
+     ============================================================ */
+  function openClearDoneModal() {
+    var m = document.getElementById('clear-done-modal');
+    if (!m) return;
+    var cb = document.getElementById('clear-done-reports');
+    if (cb) cb.checked = false;            // 默认不勾
+    // 把"要清几条"摆在框里，用户能确认自己清的是不是想清的那批
+    var n = (state.stats && state.stats.done) || 0;
+    var sub = document.getElementById('clear-done-count');
+    if (sub) {
+      sub.textContent = t('clear_done.count', { n: n });
+    }
+    m.classList.add('show');
+  }
+
+  function closeClearDoneModal(ok) {
+    var m = document.getElementById('clear-done-modal');
+    var cb = document.getElementById('clear-done-reports');
+    var withReports = !!(cb && cb.checked);
+    if (m) m.classList.remove('show');
+    if (!ok) return;
+    if (typeof VSACT === 'undefined' || !VSACT.clearCompleted) return;
+    VSACT.clearCompleted(withReports).then(function (res) {
+      if (!res || !res.ok) {
+        if (typeof notify === 'function') {
+          notify(t('clear_done.failed'), 'err');
+        }
+        return;
+      }
+      if (typeof notify === 'function') {
+        var msg = withReports
+          ? t('clear_done.done_with_reports',
+              { n: res.tasks, r: res.batches })
+          : t('clear_done.done', { n: res.tasks });
+        notify(msg, 'ok');
+      }
+    });
+  }
+
+  // onclick 里要用，必须挂到 window
+  window.openClearDoneModal = openClearDoneModal;
+  window.closeClearDoneModal = closeClearDoneModal;
 
   window.QUEUE = { apply: apply, forceApply: forceApply, fmtBytes: fmtBytes };
   window.renderDrafts = renderDrafts;

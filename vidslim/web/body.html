@@ -299,6 +299,13 @@
             <span data-i18n="web.queue.tab_done">已完成</span>
             <b id="qtab-done">0</b>
           </button>
+          <!-- 批量清理已完成。只在「已完成」页签且确实有已完成任务时出现。
+               放这一行的右端，跟页签同高，不占表头位置。 -->
+          <button class="qtab-clear" id="qtab-clear-done" style="display:none"
+                  onclick="openClearDoneModal()">
+            <svg class="i i-sm"><use href="#i-trash"/></svg>
+            <span data-i18n="web.queue.clear_done">清理已完成</span>
+          </button>
         </div>
 
         <!-- 队列用 Grid：拖拽排序需要整行浮动、留占位，表格的 tr 做这些很别扭。
@@ -307,15 +314,15 @@
         <div class="queue-grid" id="queue-grid">
           <div class="qg-head">
             <div class="c q-all-cell" id="q-all-cell"></div>
-            <div class="c" data-i18n="web.queue.col_order">#</div>
+            <div class="c q-order-cell" id="qg-col-order" data-i18n="web.queue.col_order">#</div>
             <div data-i18n="web.queue.col_path">路径</div>
             <div></div>
             <div class="c" data-i18n="web.nav.rules">压缩规则</div>
             <div class="c" data-i18n="web.queue.col_files_all">文件总数</div>
-            <div class="c" data-i18n="web.queue.col_encode">可压缩</div>
+            <!-- 这几列的表头随页签换：待执行讲「可压缩 / 已跳过 / 预计节省」，
+                 已完成讲「已压缩 / 已跳过 / 实际节省」，由 switchQueueTab 改文案。 -->
+            <div class="c" id="qg-col-encode" data-i18n="web.queue.col_encode">可压缩</div>
             <div class="c" data-i18n="web.queue.col_skip">已跳过</div>
-            <!-- 表头跟着页签变：待执行是「预计节省」，已完成是「实际节省」。
-                 由 queue.js 的 switchQueueTab 改文案。 -->
             <div class="c" id="qg-col-saved" data-i18n="web.queue.col_saved">预计节省</div>
             <div class="c" data-i18n="web.tasks.col_status">状态</div>
             <div class="c"></div>
@@ -635,28 +642,45 @@
                      右边空一截，看着别扭（用户反馈）。 -->
                 <div class="conc-row">
                   <div class="form-row stack"><div class="label" data-i18n="settings.parallel">并行编码数</div>
-                    <div class="select" data-select data-key="encode_concurrency"><div class="select-box"><span data-i18n="web.settings.recommended|n=4">4【推荐】</span><span class="chev">▼</span></div>
+                    <div class="select" data-select data-key="encode_concurrency"><div class="select-box"><span>4</span><span class="chev">▼</span></div>
                       <div class="select-menu">
                         <div class="opt" data-value="8">8</div>
+                        <div class="opt" data-value="7">7</div>
                         <div class="opt" data-value="6">6</div>
-                        <div class="opt active" data-value="4" data-i18n="web.settings.recommended|n=4">4【推荐】</div>
+                        <div class="opt" data-value="5">5</div>
+                        <div class="opt" data-value="4">4</div>
+                        <div class="opt" data-value="3">3</div>
                         <div class="opt" data-value="2">2</div>
                       </div></div></div>
                   <div class="form-row stack"><div class="label" data-i18n="settings.scan_conc">扫描并发数</div>
-                    <div class="select" data-select data-key="probe_concurrency"><div class="select-box"><span data-i18n="web.settings.recommended|n=8">8【推荐】</span><span class="chev">▼</span></div>
+                    <div class="select" data-select data-key="probe_concurrency"><div class="select-box"><span>8</span><span class="chev">▼</span></div>
                       <div class="select-menu">
                         <div class="opt" data-value="12">12</div>
-                        <div class="opt active" data-value="8" data-i18n="web.settings.recommended|n=8">8【推荐】</div>
+                        <div class="opt" data-value="8">8</div>
+                        <div class="opt" data-value="7">7</div>
+                        <div class="opt" data-value="6">6</div>
+                        <div class="opt" data-value="5">5</div>
                         <div class="opt" data-value="4">4</div>
+                        <div class="opt" data-value="3">3</div>
+                        <div class="opt" data-value="2">2</div>
                       </div></div></div>
                   <div class="form-row stack"><div class="label" data-i18n="settings.sample_conc">采样并发数</div>
-                    <div class="select" data-select data-key="sample_concurrency"><div class="select-box"><span data-i18n="web.settings.recommended|n=4">4【推荐】</span><span class="chev">▼</span></div>
+                    <div class="select" data-select data-key="sample_concurrency"><div class="select-box"><span>4</span><span class="chev">▼</span></div>
                       <div class="select-menu">
+                        <div class="opt" data-value="8">8</div>
+                        <div class="opt" data-value="7">7</div>
                         <div class="opt" data-value="6">6</div>
-                        <div class="opt active" data-value="4" data-i18n="web.settings.recommended|n=4">4【推荐】</div>
+                        <div class="opt" data-value="5">5</div>
+                        <div class="opt" data-value="4">4</div>
+                        <div class="opt" data-value="3">3</div>
                         <div class="opt" data-value="2">2</div>
                       </div></div></div>
                 </div>
+                <!-- 「（推荐）」标记不写死：由 JS 按本机显卡推算出的值来标
+                     （见 bridge.js 的 markSuggestedConc）。
+                     原来是把 "4【推荐】" 直接写在这儿 —— 那是在 RTX 4070 Ti
+                     上标定的值，贴给所有用户并不成立（用户 2026-12-13 指出）。 -->
+                <div class="conc-note" data-i18n="settings.conc.note">并发默认值按本机显卡与 CPU 自动推算，可随时调整。</div>
               </div>
             </section>
 
@@ -772,18 +796,26 @@
                  见 vidslim/debugtools.py 与 config.py 的说明。 -->
             <section class="set-sec" id="sec-debug" style="display:none">
               <div class="sec-title"><svg class="i"><use href="#i-bug"/></svg><span>调试工具</span></div>
-              <div class="notice">造一批假任务来验前端（报告详情、状态徽章、进度）。<b>只活在内存里</b>，不写任何真实记录，关掉软件就没了。发布版会整块隐藏。</div>
+              <!-- 制造假数据：和下面的「调试通道」并列成独立小节。
+                   原来它是散在板块顶部的一块按钮，没有标题，
+                   和下面带 h3 的通道不像一类东西（用户 2026-12-13 指出）。 -->
               <div class="group-card" style="padding:14px 18px">
+                <h3 style="margin:0 0 6px">制造假数据</h3>
+                <div class="hint" style="margin-bottom:10px">
+                  一次性造出四个页面都能看到的数据：添加路径、任务待执行、任务已完成、处理报告。
+                  路径统一在 <code>Z:\__VidSlim_调试样例</code> 下，文件名带<b>【假】</b>前缀，一眼可辨。
+                  报告会写入历史记录（不落盘就走不到真实代码路径）；队列任务只留在内存，不会被执行。
+                </div>
                 <div class="clean-foot" style="padding:0">
-                  <span class="empty-tip" id="debug-status" style="padding:0">当前没有假报告</span>
+                  <span class="empty-tip" id="debug-status" style="padding:0">当前没有假数据</span>
                   <span class="spacer"></span>
                   <button class="btn" id="btn-debug-clear" type="button" onclick="debugClear()">
                     <svg class="i i-xs"><use href="#i-trash"/></svg>
-                    <span>清除假报告</span>
+                    <span>清除假数据</span>
                   </button>
                   <button class="btn" id="btn-debug-make" type="button" onclick="debugMake()">
                     <svg class="i i-xs"><use href="#i-report"/></svg>
-                    <span>生成一批假报告</span>
+                    <span>制造假数据</span>
                   </button>
                 </div>
               </div>
@@ -866,7 +898,7 @@
                 </div>
               </div>
               <div class="group-card">
-                <p class="about-para" data-i18n="web.about.desc">VidSlim 是一款完全基于 Vibe Coding 打造的压缩工具，开发全程使用 DeepSeek-V4.1 Flash 完成，它可以为你批量压缩视频文件，压缩后的文件体积通常显著小于压缩前。</p>
+                <p class="about-para" data-i18n="web.about.desc">VidSlim 是一款 100% 基于 Vibe Coding 打造的压缩工具，开发全程使用 DeepSeek-V4.1 Flash 完成，它可以为你批量压缩视频文件，压缩后的文件体积通常显著小于压缩前。</p>
                 <div class="about-free">
                   <svg class="i i-sm"><use href="#i-gift"/></svg>
                   <span data-i18n="web.about.free">本软件完全免费，没有任何收费项目、会员或试用限制。</span>
@@ -1011,10 +1043,14 @@
       <!-- 只放「跑任务时有意义」的四项。空闲时全部显示 —，
            不显示 0%，因为 0% 会被误读成"在跑但没效率"。 -->
       <div class="hw-group">
-        <span class="hw-item">NVENC <b id="hw-enc">—</b></span>
-        <span class="hw-item">NVDEC <b id="hw-dec">—</b></span>
-        <span class="hw-item"><span data-i18n="hw.disk_write">磁盘写</span> <b id="hw-io">—</b></span>
-        <span class="hw-item"><span data-i18n="hw.speed">倍速</span> <b id="hw-speed">—</b></span>
+        <span class="hw-item">NVENC <b id="hw-enc"></b></span>
+        <span class="hw-item">NVDEC <b id="hw-dec"></b></span>
+        <!-- 顺序：两个显卡单元 → 倍速 → 磁盘写入。
+             「磁盘写入」四个字比别的长一截，夹在中间显得突兀；
+             放到末尾，前面三项都是短标签，视觉上更整齐
+             （用户 2026-12-13 要求换序）。 -->
+        <span class="hw-item"><span data-i18n="hw.speed">倍速</span> <b id="hw-speed"></b></span>
+        <span class="hw-item"><span data-i18n="hw.disk_write">磁盘写</span> <b id="hw-io"></b></span>
       </div>
       <!-- 底栏中段：正在压缩 / 正在采样。
            **只有一行**：压缩优先 —— 有在压的显示压缩，否则显示采样，
@@ -1087,6 +1123,31 @@
 </div>
 
 <!-- 关机确认弹窗：开关第一次打开时出现 -->
+<!-- 清理已完成的二次确认。照开机自动关机那个框的结构做：
+     一句「要清理什么」+ 一句「无法找回」+ 一个可选勾选 + 取消/确认 -->
+<div class="vs-modal-mask" id="clear-done-modal">
+  <div class="vs-modal" role="dialog" aria-modal="true">
+    <div class="vs-modal-head">
+      <svg class="i i-sm"><use href="#i-trash"/></svg>
+      <span class="vs-modal-title" data-i18n="clear_done.title">清理已完成的任务</span>
+      <button class="vs-modal-close" onclick="closeClearDoneModal(false)" aria-label="关闭">✕</button>
+    </div>
+    <div class="vs-modal-body">
+      <p data-i18n="clear_done.body">将清理所有已完成的记录。清理的记录无法找回。</p>
+      <p class="modal-sub" id="clear-done-count"></p>
+    </div>
+    <div class="vs-modal-foot">
+      <label class="modal-check">
+        <input type="checkbox" id="clear-done-reports">
+        <span data-i18n="clear_done.with_reports">同时清理相关处理报告</span>
+      </label>
+      <div class="spacer"></div>
+      <button class="btn" onclick="closeClearDoneModal(false)" data-i18n="btn.cancel">取消</button>
+      <button class="btn confirm-light" onclick="closeClearDoneModal(true)" data-i18n="clear_done.confirm">确认清理</button>
+    </div>
+  </div>
+</div>
+
 <div class="vs-modal-mask" id="shutdown-modal">
   <div class="vs-modal" role="dialog" aria-modal="true">
     <div class="vs-modal-head">
