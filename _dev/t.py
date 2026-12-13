@@ -40,7 +40,9 @@ ENGINE = ["test_engine.py", "test_engine_parallel.py", "test_encode.py",
           "test_fixtures.py", "test_changes.py", "test_failure.py",
           "test_encoder_support.py", "test_hwstats.py",
           # 状态机回归：hold 分支泄漏、扫描清压缩标志（code review S-2/S-3）
-          "test_engine_state.py"]
+          "test_engine_state.py",
+          # 进度条口径：分母只算要压的、勾选变化要跟（2026-12-13 用户报）
+          "test_progress_total.py"]
 # 队列链路
 QUEUE = ["test_queue_flow.py", "test_queue_run.py", "test_job_rule.py",
          "test_scan_cancel.py"]

@@ -1846,10 +1846,13 @@ class Engine:
             self.done_count = 0
             self.saved_bytes = 0
             self._vmaf_counter = 0
-            # 进度条的分母 = 本批次真要处理的文件数（含计划跳过的）。
-            # 用 pending 的长度：这是"这一轮打算过一遍"的全部文件，
-            # 不含已经复用的成品和历史完成记录。
-            self.batch_total = len(pending)
+            # 进度条的分母 = 本批次**真要压缩**的文件数。
+            # 原来用 len(pending)（含判定为不用压的），于是界面出现
+            # 「0 / 27」而实际上只有 4 个要压 —— 那 23 个是"源已够小、
+            # 跳过"，它们不该占进度条的位置（2026-12-13 用户指出）。
+            # 跳过的仍然会被派发、仍然走 _after_task，只是不推进这个计数。
+            self.batch_total = sum(
+                1 for t in pending if t.plan and t.plan.will_encode)
 
         total_bytes = sum(t.src_size for t in pending)
         try:
@@ -2250,13 +2253,23 @@ class Engine:
                     if t.status in (Status.DONE, Status.SKIPPED, Status.FAILED))
                 if job.total_files and job.processed >= job.total_files:
                     job.status = "done"
-            if task.status in (Status.DONE, Status.SKIPPED):
+            # 进度口径：**只数要压缩的**。
+            # 跳过的不进分子也不进分母 —— 进度条上那行是「已压 / 可压缩」，
+            # 把"判定为不用压"的文件也算进去，用户会看到 27 个待处理里
+            # 有 23 个瞬间完成（2026-12-13 用户指出：进度条应该是可压缩
+            # 的总数，不是压缩+跳过的总数）。
+            if task.status == Status.DONE:
                 self.done_count += 1
                 self.saved_bytes += task.saved_bytes
+            elif task.status == Status.SKIPPED:
+                # 跳过不推进压缩进度，但要累计已省体积
+                self.saved_bytes += task.saved_bytes
             elif task.status == Status.FAILED:
-                # 失败也算"本批次处理完了一个"——进度条按批次算的话，
-                # 不算失败会让进度永远停在 90% 这种地方
-                self.done_count += 1
+                # 失败也算"这一路处理完了"——不算的话进度会卡在 90%
+                # 这种地方永远不到头。但只对**本来要压**的才算，
+                # 否则分母里没有它，加了就会顶到 100% 以上。
+                if task.plan and task.plan.will_encode:
+                    self.done_count += 1
 
             # 写完成记录（成功/跳过/失败都记，失败的不算完成）
             if task.status in (Status.DONE, Status.SKIPPED):
@@ -2944,10 +2957,17 @@ class Engine:
             # 用 path 去队列里查勾选状态（engine 不持有任务对象本身）。
             checked_paths = None
             try:
-                checked_paths = {
-                    t.path for t in self.job_store.tasks
-                    if getattr(t, "checked", True)
-                }
+                tasks = list(self.job_store.tasks)
+                queued = {t.path for t in tasks}
+                checked_paths = {t.path for t in tasks
+                                 if getattr(t, "checked", True)}
+                # 引擎里有、队列里**根本没有**的路径（刚 add_folder 还没
+                # enqueue、或队列文件被清理过）：不能当成"未勾选"排除掉，
+                # 否则统计条和进度条会一起归零，看起来像数据没了。
+                # 只有明确在队列里且 checked=False 的才算不参与。
+                loose = {j.path for j in jobs if j.path not in queued}
+                if loose:
+                    checked_paths |= loose
             except Exception:
                 checked_paths = None      # 拿不到就按全选处理，别让统计消失
 
@@ -2975,14 +2995,24 @@ class Engine:
             current = active[0] if active else None
 
             elapsed = self.elapsed_seconds()
-            total_count = len(all_tasks)
             # 进度条按**本批次**算，不按"全部任务"：
             # all_tasks 里混着复用的成品和历史完成记录，一点开始就显示
             # 91% 会让人以为跑了一大半（2026-12-11 用户提的）。
             # 没跑过（batch_total=0）就 0%，跑完按实际处理数收尾。
+            # 没跑过（batch_total=0）的时候，分母不能是"全部任务数"——
+            # 那会把判定为跳过的一起算进去（27 而不是 4），而且用户
+            # 取消勾选某条路径时这个数也不会变（2026-12-13 用户报的
+            # 第二个问题）。改成**按当前勾选状态实时数一遍要压的**。
             if self.batch_total:
+                shown_total = self.batch_total
+                shown_done = self.done_count
                 progress = min(1.0, self.done_count / self.batch_total)
             else:
+                shown_total = sum(
+                    1 for j in counted for t in j.tasks
+                    if t.status == Status.PENDING
+                    and t.plan and t.plan.will_encode)
+                shown_done = 0
                 progress = 0.0
 
             # 剩余时间：按已完成任务的实际速度滚动修正
@@ -2996,11 +3026,10 @@ class Engine:
                 "totals": totals,
                 "done": done,
                 "failed": failed,
-                # total = 本批次要处理的文件数（不是全部任务数）。
-                # 进度条那一行显示的是"done/total"，用全量会让用户
-                # 在没开始时就看到 49/54（2026-12-11 改）
-                "total": self.batch_total or total_count,
-                "batch_done": self.done_count,
+                # total = 本批次**要压缩**的文件数（不是全部任务数，
+                # 也不含判定为跳过的）。进度条那行是"已压 / 可压缩"。
+                "total": shown_total,
+                "batch_done": shown_done,
                 "progress": progress,
                 "elapsed": elapsed,
                 "eta": eta,
