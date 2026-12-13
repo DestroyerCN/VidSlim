@@ -24,7 +24,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
-from . import config, probe
+from . import config, logger, probe
 
 CACHE_VERSION = 1
 STATE_VERSION = 1
@@ -86,6 +86,29 @@ def _read_json(path: str) -> Optional[Dict[str, Any]]:
         return None
 
 
+def _quarantine_broken(path: str) -> str:
+    """
+    读不了的存档先改名留一份，返回新路径（失败返回空串）。
+
+    **为什么必须有这一步**：`_read_json` 读失败返回 None，`_load()` 就
+    当"没有历史"，内存变成空对象；之后任意一次 save() 会把空数据写回去 ——
+    **一次读取失败就永久丢掉全部记录**（2026-12-13 真丢过一次：
+    101 条完成记录 + 全部批次数据）。
+
+    改名而不是删除：用户至少有东西可以捞。
+    用 .bak-时间戳 后缀，和历史上手工备份的命名一致。
+    """
+    if not os.path.isfile(path):
+        return ""
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    dest = "%s.broken-%s" % (path, stamp)
+    try:
+        os.replace(path, dest)
+        return dest
+    except OSError:
+        return ""
+
+
 # --------------------------------------------------------------------------
 # 采样缓存
 # --------------------------------------------------------------------------
@@ -123,6 +146,11 @@ class SampleCache:
     def _load(self) -> None:
         data = _read_json(self.path)
         if not data or data.get("version") != CACHE_VERSION:
+            # 读不出来先留档（采样缓存丢了能重采，但没必要白丢）
+            if os.path.isfile(self.path):
+                kept = _quarantine_broken(self.path)
+                if kept:
+                    logger.warn("cache.json 读取失败，已保留为 %s" % kept)
             return
         folders = data.get("folders")
         if isinstance(folders, dict):
@@ -324,7 +352,16 @@ class TaskState:
 
     def _load(self) -> None:
         data = _read_json(self.path)
-        if not data or data.get("version") != STATE_VERSION:
+        if not data:
+            # 文件存在但读不出来（损坏 / 写到一半被杀 / 编码坏了）：
+            # 先改名留档，再当空状态继续。绝不能默默覆盖 ——
+            # 见 _quarantine_broken 的说明。
+            if os.path.isfile(self.path):
+                kept = _quarantine_broken(self.path)
+                if kept:
+                    logger.warn("state.json 读取失败，已保留为 %s" % kept)
+            return
+        if data.get("version") != STATE_VERSION:
             return
         folders = data.get("folders")
         if isinstance(folders, list):
@@ -510,6 +547,45 @@ class TaskState:
             items = [dict(v, id=k) for k, v in self.batches.items()]
         items.sort(key=lambda r: (r.get("when") or ""), reverse=True)
         return items
+
+    def forget_paths(self, paths: List[str]) -> Dict[str, int]:
+        """
+        批量清掉若干路径的完成记录和批次记录。
+
+        供「清理已完成」用：用户勾了"同时清理处理报告"时调。
+        返回删掉的条数，界面要报"清理了多少"。
+
+        比对用 lower()：Windows 路径大小写不敏感，只在 case 上不同也算同一条。
+        """
+        bases = []
+        for p in paths:
+            if not p:
+                continue
+            bases.append(os.path.abspath(p).rstrip("\\/").lower())
+
+        def under_file(path: str) -> bool:
+            """文件记录：必须真的在这个目录**里面**（加分隔符，防止
+            G:\\x\\one 误匹配 G:\\x\\one2）。"""
+            low = os.path.abspath(path).lower()
+            return any(low.startswith(b + os.sep) or low.startswith(b + "/")
+                       for b in bases)
+
+        def is_self(path: str) -> bool:
+            """批次记录：存的就是目录本身，要**相等**而不是在里面。"""
+            return os.path.abspath(path).lower() in bases
+
+        removed_files = removed_batches = 0
+        with self._lock:
+            for src in [k for k in self.completed if under_file(k)]:
+                del self.completed[src]
+                removed_files += 1
+            for bid in [k for k, v in self.batches.items()
+                        if is_self(v.get("path") or "")]:
+                del self.batches[bid]
+                removed_batches += 1
+            if removed_files or removed_batches:
+                self._dirty = True
+        return {"files": removed_files, "batches": removed_batches}
 
     def forget(self, src_path: str) -> None:
         with self._lock:

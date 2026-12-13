@@ -812,6 +812,27 @@ class Engine:
         self._persist_folders()
         self._notify()
 
+    def drop_job(self, path: str) -> bool:
+        """
+        按路径摘掉**一条** job，返回是否摘到。
+
+        和 remove_folder 的区别：那个按路径把同名 job 全清掉。
+        批量清理已完成任务时，同一路径可能还挂着一条待执行的，
+        用 remove_folder 会误删，所以这里只摘第一条。
+
+        FolderJob 没有独立 id（和 QueueTask 靠 path 关联），
+        所以只能按路径匹配。
+        """
+        target = os.path.abspath(str(path or ""))
+        with self._lock:
+            for i, j in enumerate(self.jobs):
+                if j.path == target:
+                    self.jobs.pop(i)
+                    self._persist_folders()
+                    self._notify()
+                    return True
+        return False
+
     def clear_folders(self) -> None:
         with self._lock:
             self.jobs = []
@@ -2249,7 +2270,12 @@ class Engine:
 
     def _process_one(self, task: FileTask) -> None:
         """处理一个文件（在工作线程中执行）。"""
-        os.makedirs(task.out_dir, exist_ok=True)
+        # 这里**不建输出目录**。全跳过的任务根本不产出文件，
+        # 提前 makedirs 会留下一个空文件夹（用户 2026-12-13 指出）。
+        # 真正要写的时候由 _write_output 里的 makedirs 兜住 ——
+        # 那句在各个 _place_output 分支之前，覆盖所有写出路径。
+        # 别处的 isdir 判断（_collect_reusable_outputs / 清理）本来就
+        # 容忍目录不存在，所以这里去掉是安全的。
 
         # 每个文件都记一笔开始：万一崩在这个文件上，日志最后一行就是它
         try:
@@ -2282,8 +2308,15 @@ class Engine:
             return
 
         if task.plan.will_encode:
+            # 编码要往输出目录写成品，这里必须先把目录备好 ——
+            # _encode 内部不建目录（它只管调 ffmpeg）。
+            os.makedirs(task.out_dir, exist_ok=True)
             self._encode(task)
         else:
+            # 跳过分三种落地方式（不产出 / 复制 / 重封装），
+            # 要不要建目录、要不要写文件都由 _skip 自己判断 ——
+            # 纯跳过时它直接 return，不留空文件夹
+            # （用户 2026-12-13 指出：全跳过的任务不该创建 out）。
             self._skip(task)
 
         # ---- 自动重试 ----
@@ -2315,6 +2348,12 @@ class Engine:
                 task.status = Status.CANCELLED
                 return
             if task.plan.will_encode:
+                # 和首次调用一致：编码前确保目录在（第一次可能因为
+                # 权限/占用没建成，重试时再试一次）
+                try:
+                    os.makedirs(task.out_dir, exist_ok=True)
+                except OSError:
+                    pass
                 self._encode(task)
             else:
                 self._skip(task)
@@ -3074,6 +3113,10 @@ class Engine:
         空对象，并让所有路径回到"未扫描"，下次开始前会重新探测与采样。
         """
         self.cache = cache_mod.SampleCache(self.cache.path)
+        # 假任务必须先摘掉，而且要在取 folders 快照**之前**摘 ——
+        # 否则它们会被当成真实路径重新入队扫描，去扫 Z:\__VidSlim_调试样例
+        # 这个根本不存在的目录（2026-12-13 发现的隐患）。
+        _drop_fake_jobs(self)
         folders = list(self.jobs)
         self.state = cache_mod.TaskState(self.state.path)
         if not folders:
@@ -3096,6 +3139,35 @@ class Engine:
         if self.jobs:
             self.enqueue_scan(list(self.jobs))
         self._notify()
+
+
+def _drop_fake_jobs(engine) -> int:
+    """
+    摘掉调试用的假任务，返回摘掉几个。
+
+    为什么 engine 里要知道"假任务"这个概念：`reload_after_clear()` 会
+    把 self.jobs 里的每一项重新入队扫描。假任务的路径在
+    `Z:\\__VidSlim_调试样例`，那台机器上并不存在 —— 不清掉就会白跑一轮
+    扫描并报"路径不存在"（2026-12-13 发现的隐患）。
+
+    **不 import debugtools**：那个模块反过来依赖 engine，会形成环。
+    这里只认路径前缀，前缀常量与 debugtools.FAKE_ROOT 保持一致，
+    由 _dev/test_fake_data.py 核对两边相同。
+    """
+    root = "Z:\\__VidSlim_调试样例"
+    before = len(engine.jobs)
+    engine.jobs[:] = [j for j in engine.jobs
+                      if not str(getattr(j, "path", "")).startswith(root)]
+    # 队列里的假任务也一并摘掉，不然"已完成"页还留着几条僵尸行
+    try:
+        store = getattr(engine, "job_store", None)
+        if store is not None:
+            store.tasks[:] = [
+                t for t in store.tasks
+                if not str(getattr(t, "path", "")).startswith(root)]
+    except Exception:
+        pass
+    return before - len(engine.jobs)
 
 
 def _gb(size: int) -> str:

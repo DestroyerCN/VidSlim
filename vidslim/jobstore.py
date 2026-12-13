@@ -338,6 +338,24 @@ class JobStore:
             self.tasks = [t for t in self.tasks if t.id != task_id]
             return True
 
+    def done_tasks(self) -> List[QueueTask]:
+        """所有已完成的任务。批量清理用。"""
+        with self._lock:
+            return [t for t in self.tasks if t.state == DONE]
+
+    def remove_done(self) -> List[QueueTask]:
+        """
+        删掉所有已完成的任务，返回被删的那些（调用方要拿它们的路径
+        去摘引擎里的 job、决定要不要连报告一起清）。
+
+        只动 state == DONE 的：正在跑的、待执行的一条都不碰。
+        """
+        with self._lock:
+            gone = [t for t in self.tasks if t.state == DONE]
+            if gone:
+                self.tasks = [t for t in self.tasks if t.state != DONE]
+            return gone
+
     def move_task(self, task_id: str, delta: int) -> bool:
         """
         调整顺序。delta = -1 上移，+1 下移。
