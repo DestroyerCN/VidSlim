@@ -4,7 +4,31 @@
 
 ---
 
-## 0. 一句话
+## 0. 代码在哪
+
+```
+项目根目录（绝对路径）：  .
+后端源码：                ./vidslim\
+前端源码：                ./vidslim\web\
+文档：                    ./docs\
+测试与开发脚本：          ./_dev\
+```
+
+本文后续写的路径**都相对于 `.`**，例如
+`vidslim/encoder.py` 实际是 `./vidslim\encoder.py`。
+
+先确认能读到代码再看别的内容：
+
+```bash
+cd /d/VidSlim          # Git Bash
+# 或
+cd .          # PowerShell / cmd
+ls vidslim/*.py        # 应该能看到 35 个模块
+```
+
+---
+
+## 1. 一句话
 
 Windows 桌面工具：批量把文件夹里的视频压小（ffmpeg 硬编码 + VMAF 标定），
 界面是 pywebview + WebView2 承载的 HTML，后端 Python 只管数据。
@@ -15,9 +39,9 @@ Windows 桌面工具：批量把文件夹里的视频压小（ffmpeg 硬编码 +
 
 ---
 
-## 1. ⚠️ 先看这个：哪些文件不要 review
+## 2. ⚠️ 先看这个：哪些文件不要 review
 
-| 文件 | 说明 |
+| 路径（相对 `.`） | 说明 |
 |---|---|
 | `vidslim/web/index.html` | **构建产物（10.7k 行），gitignore 掉的**。`_dev/web_build.py` 把 body.html + style.css + 各 js 合并成它。**别 review，看源文件** |
 | `_internal/` | PyInstaller 打包产物 |
@@ -30,9 +54,9 @@ Windows 桌面工具：批量把文件夹里的视频压小（ffmpeg 硬编码 +
 **前端源文件**（review 这些）：
 
 ```
-vidslim/web/
+./vidslim\web\
 ├── body.html      1222  body 骨架（组件结构、i18n 的 data-i18n 标记）
-├── style.css      2284  全部样式（CSS 变量体系见 §5）
+├── style.css      2284  全部样式（CSS 变量体系见 §6）
 ├── app.js         1736  主逻辑
 ├── bridge.js      2564  与 Python 的通信层（同名但和 vidslim/bridge.py 是两端）
 ├── queue.js       1155  任务队列视图
@@ -46,7 +70,7 @@ vidslim/web/
 
 ---
 
-## 2. 后端模块地图
+## 3. 后端模块地图
 
 按"改了会炸的程度"排序。
 
@@ -56,7 +80,7 @@ vidslim/web/
 |---|---|---|---|
 | `engine.py` | 3176 | 任务调度引擎：扫描 → 采样 → 编码 → 校验 → 落盘 | 状态机复杂，暂停/取消/失败恢复都在这里 |
 | `bridge.py` | 2868 | 前后端桥接：把 Engine 状态推给界面，接住界面操作 | **118 个方法全部暴露给 JS**（`js_api=self.bridge`），是攻击面也是耦合点 |
-| `encoder.py` | 895 | ffmpeg 命令构造 | **参数名写错不会报错，只会被静默忽略**（§6.1） |
+| `encoder.py` | 895 | ffmpeg 命令构造 | **参数名写错不会报错，只会被静默忽略**（§7.1） |
 | `ffmpeg.py` | 640 | ffmpeg/ffprobe 调用封装 | 子进程管理、编码器探测 |
 | `verify.py` | 414 | 成品校验（VMAF + 可播放性） | "源文件只读"的最后一道保险 |
 
@@ -79,20 +103,20 @@ vidslim/web/
 
 | 模块 | 行数 | 职责 |
 |---|---|---|
-| `web_app.py` | 904 | 主窗口、WebView2 初始化、托盘、**启动自检（§6.2）** |
+| `web_app.py` | 904 | 主窗口、WebView2 初始化、托盘、**启动自检（§7.2）** |
 | `logger.py` | 1367 | 日志、崩溃捕获、启动打点 |
-| `gpu.py` | 365 | 显卡识别、**并发默认值推算**（§6.3） |
+| `gpu.py` | 365 | 显卡识别、**并发默认值推算**（§7.3） |
 | `single.py` | — | 单实例守护 |
 | `autostart.py` / `autoshutdown.py` / `power.py` | — | 开机自启、完成后关机、防休眠 |
 | `wingeom.py` | — | 窗口几何（记住上次位置，判断是否跑到屏幕外） |
 | `frameless.py` | — | 无边框窗口 |
 | `i18n.py` / `i18n_strings.py` | 3744 | 四语言（简/繁/英/日），后者是纯数据 |
-| `debugtools.py` / `debugtap.py` | 351 / — | 隐藏手势解锁的调试面板（§6.4） |
+| `debugtools.py` / `debugtap.py` | 351 / — | 隐藏手势解锁的调试面板（§7.4） |
 | `runtime.py` / `datafiles.py` / `subdirs.py` / `diagnostics.py` / `procstat.py` / `cli.py` | — | 杂项 |
 
 ---
 
-## 3. 数据流
+## 4. 数据流
 
 ```
 用户操作（HTML）
@@ -118,7 +142,7 @@ bridge.snapshot()  ← 每秒/每状态变化时推给前端
 
 ---
 
-## 4. 配置与数值在哪
+## 5. 配置与数值在哪
 
 | 想找什么 | 去哪 |
 |---|---|
@@ -128,11 +152,11 @@ bridge.snapshot()  ← 每秒/每状态变化时推给前端
 | 并发默认值 | `gpu.py` → `suggest_concurrency()` |
 | 窗口尺寸、超时 | `config.py` 顶部 |
 | 界面文案 | `i18n_strings.py` |
-| 颜色变量 | `web/style.css` 顶部 `:root`（§5） |
+| 颜色变量 | `web/style.css` 顶部 `:root`（§6） |
 
 ---
 
-## 5. 前端样式体系（review CSS 必看）
+## 6. 前端样式体系（review CSS 必看）
 
 全部颜色走 CSS 变量，**分层派生**：
 
@@ -155,7 +179,7 @@ bridge.snapshot()  ← 每秒/每状态变化时推给前端
 
 ---
 
-## 6. 近期改动集中区（建议重点 review）
+## 7. 近期改动集中区（建议重点 review）
 
 这些是 2026-12-13 一天内改的，可能有疏漏。全部已提交、已测试。
 
@@ -203,7 +227,7 @@ bridge.snapshot()  ← 每秒/每状态变化时推给前端
 
 ---
 
-## 7. 测试
+## 8. 测试
 
 ```bash
 _dev/venv313/Scripts/python.exe _dev/t.py all      # 全量（59 个文件）
@@ -243,7 +267,7 @@ _dev/venv313/Scripts/python.exe _dev/t.py engine   # 按组
 
 ---
 
-## 8. 已知的坑（顺手确认下我们有没有判断错）
+## 9. 已知的坑（顺手确认下我们有没有判断错）
 
 1. **ffmpeg 不自带**：用户拿到的 `bin/` 是空的，靠 `config.FFMPEG_DOWNLOAD_URL`
    引导下载。必须 full 版（essentials 缺 `libvmaf`，成品校验会被跳过）。
@@ -255,7 +279,7 @@ _dev/venv313/Scripts/python.exe _dev/t.py engine   # 按组
 
 ---
 
-## 9. Review 时希望重点回答的
+## 10. Review 时希望重点回答的
 
 1. **`bridge.py` 的 118 个方法**：有没有明显该合并/该拆的，
    以及前后端数据校验够不够（JS 传来的参数有没有做类型/边界检查）。
@@ -270,7 +294,7 @@ _dev/venv313/Scripts/python.exe _dev/t.py engine   # 按组
 
 ---
 
-## 10. 补充材料
+## 11. 补充材料
 
 - `docs/开发记录.md` — **最重要**。每条改动的"为什么"，含大量踩坑记录与
   当时被否决的方案。review 前扫一遍，能理解很多"看起来奇怪"的写法
