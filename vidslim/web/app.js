@@ -201,8 +201,12 @@ function renderReportList(){
     const note = noPath
       ? t('web.report.no_paths_note')
       : t('web.report.none_note');
+    /* 空状态与「添加路径」页保持同一套观感：
+       虚线框（由 .rlist.is-empty 提供）+ 图标 / 标题 / 说明竖排居中。
+       图标尺寸也从 34 提到 38，与 draft-empty 那个一致 ——
+       之前报告页图标偏小，两页切换时能看出差别（用户 2026-12-13）。 */
     box.innerHTML = `<div class="report-empty">
-        <div class="drop"><svg class="i" style="width:34px;height:34px;stroke-width:1.3"><use href="#i-report"/></svg></div>
+        <div class="drop"><svg class="i" style="width:38px;height:38px;stroke-width:1.3"><use href="#i-report"/></svg></div>
         <div class="big">${title}</div>
         <div class="empty-line">${note}</div>
       </div>`;

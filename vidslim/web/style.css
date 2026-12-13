@@ -904,7 +904,15 @@ tr.sub-row.collapsed{display:none}
    但没行的时候它会缩到只有提示文字那么高 —— 边框看着像画了一半，
    下面一大片空白（用户 2026-12-13 指出）。
    空状态本来就是"这块区域没有内容"，容器该占满整块才对。 */
-.rlist.is-empty{flex:1 1 auto}
+.rlist.is-empty{
+  /* 空状态改成和「添加路径」页一样的观感：虚线框 + 内容居中。
+     原来是实线边框 + 居中的图标文字，两页空状态长得不一样，
+     同一套界面上看着割裂（用户 2026-12-13 要求统一）。 */
+  flex:1 1 auto;
+  border:1.5px dashed var(--border);
+  background:transparent;
+  overflow:hidden;
+}
 /* 分块：路径一行、时间一行，靠左堆叠；右侧四个计数保持一行。
    用 align-items:center 让右侧那排数字在整块高度里居中，不贴顶。 */
 .rlist .rrow{
@@ -2259,15 +2267,16 @@ tr.sub-row.collapsed{display:none}
 .form-row.stack .label{font-size:12px}
 
 /* ============ 处理报告：空状态 ============
-   和 .empty 同一套观感（图标 → 标题 → 说明），
-   但它是列表容器里的占位，不是整页 dashed 框，
-   所以尺寸收小一点、不要虚线边框 */
+   与「添加路径」页的 .empty 对齐：虚线框（在 .rlist.is-empty 上）
+   + 图标 / 标题 / 说明 竖排居中。
+   图标 96px、间距 16/8px 都照抄 .empty，两页切换时看不出差别。 */
 .report-empty{
-  padding:56px 20px;text-align:center;
+  padding:46px 20px;text-align:center;
+  flex:1 1 auto;min-height:100%;
   display:flex;flex-direction:column;align-items:center;justify-content:center;
 }
 .report-empty .drop{
-  width:78px;height:78px;border-radius:14px;
+  width:96px;height:96px;border-radius:16px;
   background:var(--card);display:flex;align-items:center;justify-content:center;
   color:var(--text-3);margin:0 auto 16px;
 }

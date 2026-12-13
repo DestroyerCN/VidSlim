@@ -177,6 +177,34 @@ def main():
     # 暂停中禁用暂停键，避免"再点一次就开跑"
     check("暂停时禁用暂停键", "!snap.running || !!snap.paused" in brj)
 
+    print("\n[X] 空状态与「添加路径」页统一（2026-12-13 用户要求）")
+    css = open(os.path.join(ROOT, "vidslim", "web", "style.css"),
+               encoding="utf-8").read()
+    css_code = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
+
+    # .rlist.is-empty 要虚线框
+    i = css_code.find(".rlist.is-empty{")
+    body = css_code[i:css_code.find("}", i)] if i >= 0 else ""
+    check("报告空态容器有虚线", "dashed" in body, body[:200])
+    check("虚线宽度 1.5px", "1.5px dashed" in body, body[:200])
+    check("背景透明（露出底板）", "background:transparent" in body or
+          "background: none" in body, body[:250])
+
+    # .report-empty 撑满 + 居中
+    i2 = css_code.find(".report-empty{")
+    body2 = css_code[i2:css_code.find("}", i2)] if i2 >= 0 else ""
+    check("空态撑满容器", "flex:1 1 auto" in body2, body2[:200])
+    check("内容垂直居中", "justify-content:center" in body2, body2[:240])
+
+    # 图标尺寸与 .empty 一致（96px）
+    i3 = css_code.find(".report-empty .drop{")
+    body3 = css_code[i3:css_code.find("}", i3)] if i3 >= 0 else ""
+    check("图标 96px（与添加路径页一致）",
+          "width:96px" in body3 and "height:96px" in body3, body3[:200])
+
+    # 图标本身也调成 38
+    check("SVG 尺寸 38", "width:38px" in app, "未改到 38px")
+
     print()
     print("=" * 60)
     print("结果：通过 %d　失败 %d" % (PASS, FAIL))
