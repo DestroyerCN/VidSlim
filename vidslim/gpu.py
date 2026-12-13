@@ -51,13 +51,19 @@ def _find_nvidia_smi() -> Optional[str]:
 
 
 def _query() -> Dict[str, str]:
-    """问一次显卡的型号和算力；问不到就返回空字典。"""
+    """问一次显卡的型号、算力和显存；问不到就返回空字典。
+
+    显存（memory.total）是为了并发推荐里的「<4G 老卡降档」——
+    以前那行判断拿到的永远是 vram_mb=0，等于死代码
+    （2026-12-13 code review 的 M-1）。放在同一条 nvidia-smi 调用里取，
+    不多起子进程。
+    """
     exe = _find_nvidia_smi()
     if not exe:
         return {}
     try:
         res = subprocess.run(
-            [exe, "--query-gpu=name,compute_cap",
+            [exe, "--query-gpu=name,compute_cap,memory.total",
              "--format=csv,noheader,nounits"],
             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
             timeout=8,
@@ -75,7 +81,14 @@ def _query() -> Dict[str, str]:
                 cap = float(parts[1])
             except ValueError:
                 cap = None
-        return {"name": name, "cap": cap} if name else {}
+        vram_mb = 0
+        if len(parts) >= 3:
+            try:
+                vram_mb = int(float(parts[2]))
+            except ValueError:
+                vram_mb = 0
+        return ({"name": name, "cap": cap, "vram_mb": vram_mb}
+                if name else {})
     except (OSError, subprocess.SubprocessError):
         return {}
 
@@ -87,6 +100,7 @@ def detect(refresh: bool = False) -> Dict[str, Any]:
     结构：
       name      显卡型号（"NVIDIA GeForce RTX 4070 Ti"），探测不到为空串
       cap       算力等级（8.9），拿不到为 None
+      vram_mb   显存大小（MB），拿不到为 0
       av1       能否硬编 AV1
       hevc      能否硬编 HEVC（有 N 卡就算能，具体由 ffmpeg 再验一次）
       h264      能否硬编 H.264（同上，Kepler 起就支持）
@@ -102,7 +116,8 @@ def detect(refresh: bool = False) -> Dict[str, Any]:
 
     if not name:
         _cache = {
-            "name": "", "cap": None, "av1": False, "hevc": False, "h264": False,
+            "name": "", "cap": None, "vram_mb": 0,
+            "av1": False, "hevc": False, "h264": False,
             "reason": "没检测到 nvidia-smi（没有 N 卡或驱动未装）",
         }
         return _cache
@@ -119,8 +134,9 @@ def detect(refresh: bool = False) -> Dict[str, Any]:
 
     # h264：NVENC 从 Kepler（算力 3.x）起就支持，有 N 卡就算能。
     # 实际能不能用由 ffmpeg 再验一次（见 encoder.py 的可用性探测）。
-    _cache = {"name": name, "cap": cap, "av1": av1, "hevc": True,
-              "h264": True, "reason": why}
+    _cache = {"name": name, "cap": cap,
+              "vram_mb": int(raw.get("vram_mb") or 0),
+              "av1": av1, "hevc": True, "h264": True, "reason": why}
     return _cache
 
 
@@ -359,7 +375,7 @@ def suggested_defaults() -> Dict[str, int]:
 
     return suggest_concurrency(
         cap=d.get("cap"),
-        vram_mb=0,
+        vram_mb=int(d.get("vram_mb") or 0),
         name=d.get("name") or "",
         hw_vendor=detect_hw_vendor(),
     )

@@ -16,6 +16,19 @@ FIX = os.path.join(DEV, "fixtures")
 TMP_CACHE = os.path.join(DEV, "_eng_cache.json")
 TMP_STATE = os.path.join(DEV, "_eng_state.json")
 
+# 失败计数。以前这个测试用 print 打 ✓/✗ 但从不设退出码，
+# 而 _dev/t.py 判成败就是看 returncode —— 于是输出 ✗ 也记成"过"
+# （2026-12-13 code review 的 A-6）。下面每处判断都记账，main() 结尾退货。
+FAILS = []
+
+
+def verdict(ok, good, bad):
+    """打印 ✓/✗ 并记账。ok 为假时不再只打印、而是真的让测试失败。"""
+    print(f"  {good if ok else bad}")
+    if not ok:
+        FAILS.append(bad)
+    return ok
+
 
 def gb(n):
     if n >= 1024 ** 3:
@@ -101,7 +114,7 @@ def main():
     print("=" * 76)
     out_dir = job.out_dir
     if not os.path.isdir(out_dir):
-        print(f"  ✗ 输出目录未创建：{out_dir}")
+        verdict(False, "", f"输出目录未创建：{out_dir}")
     else:
         names = sorted(os.listdir(out_dir))
         # 只有"真的要压"的文件才该有产物。被判定跳过的（源文件已经够小，
@@ -117,7 +130,7 @@ def main():
             print(f"  跳过 {len(skipped)} 个（源已够小，不写文件）："
                   + "、".join(skipped))
         missing = src_names - out_names
-        print(f"  {'✓ 一一对应，不缺文件' if not missing else f'✗ 缺少：{missing}'}")
+        verdict(not missing, "✓ 一一对应，不缺文件", f"缺少：{missing}")
         for n in sorted(out_names):
             path = os.path.join(out_dir, n)
             info = probe.probe(path)
@@ -138,10 +151,11 @@ def main():
                        if t.status in (engine.Status.DONE, engine.Status.SKIPPED))
     pending = sum(1 for t in job2.tasks if t.status == engine.Status.PENDING)
     print(f"  识别为已完成 {done_already} / {len(job2.tasks)}，待处理 {pending}")
-    print(f"  {'✓ 不会重复劳动' if pending == 0 else f'✗ 仍有 {pending} 个待处理'}")
+    verdict(pending == 0, "✓ 不会重复劳动", f"仍有 {pending} 个待处理")
 
     started = eng2.start()
-    print(f"  再次点击开始 → {'✓ 无可处理任务，直接返回' if not started else '✗ 竟然启动了'}")
+    verdict(not started, "  再次点击开始 → ✓ 无可处理任务，直接返回",
+            "  再次点击开始 → 竟然启动了")
 
     # ============ 移除路径后加回：缓存应命中 ============
     print("\n" + "=" * 76)
@@ -160,6 +174,18 @@ def main():
     clean()
     print("\n临时产物已清理（fixtures\\vsOutput 与 cache/state 都删了）")
 
+    # 有失败就真的失败。没有这一句，_dev/t.py 看到的永远是 returncode 0，
+    # 输出里打多少 ✗ 都会被记成通过（code review A-6）。
+    if FAILS:
+        print("\n" + "=" * 60)
+        print("失败 %d 项：" % len(FAILS))
+        for f in FAILS:
+            print("  - " + f)
+        print("=" * 60)
+        return 1
+    print("\n全部通过")
+    return 0
+
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

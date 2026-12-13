@@ -114,6 +114,30 @@ def main():
         check("%s 仍用 -cq" % codec, cap.get("quality") == "-cq")
         check("%s 无 extra_rc" % codec, not cap.get("extra_rc"))
 
+    print("\n[6] SVT-AV1 的档位不能线性外推到崩坏区（code review A-7）")
+    # 原来把 NVENC 的 23-51 按比例拉到 0-63，得到 low=52、lowest=63，
+    # 后者直接撞上刻度顶、前者已在 SVT-AV1 画质崩坏区。
+    from vidslim import config as _cfg
+    av1_t = _cfg.QUALITY_CQ_TABLE["av1"]
+    svt = {k: int(encoder._quality_value("libsvtav1", v))
+           for k, v in av1_t.items()}
+    check("声明了偏移映射", "quality_offset" in
+          (encoder.ENCODER_CAPS.get("libsvtav1") or {}))
+    check("lowest 不触顶 63", svt["lowest"] < 63, svt["lowest"])
+    check("low 不进崩坏区（<50）", svt["low"] < 50, svt["low"])
+    check("high 落在社区推荐区间 30-36",
+          30 <= svt["high"] <= 36, svt["high"])
+    check("档位单调递增（质量越好值越小）",
+          svt["highest"] < svt["high"] < svt["medium"] < svt["low"] < svt["lowest"],
+          svt)
+    # x265/x264 的刻度本来就和 NVENC 同构，不应被改动
+    for codec, tbl in (("libx265", "hevc"), ("libx264", "h264")):
+        check("%s 不加偏移" % codec,
+              not (encoder.ENCODER_CAPS.get(codec) or {}).get("quality_offset"))
+        check("%s 原样透传" % codec,
+              encoder._quality_value(codec, 23) == "23",
+              encoder._quality_value(codec, 23))
+
     print()
     print("=" * 60)
     print("结果：通过 %d　失败 %d" % (PASS, FAIL))

@@ -945,14 +945,25 @@ class Engine:
 
         返回是否成功。可在后台线程调用。
 
-        ⚠️ 开头必须**清掉取消标志**：取消是给"当前这一批压缩"用的，扫完就
-        该复位。否则用户暂停/停止之后再添加路径，`detect()` 一进来就 return，
-        所有文件都探测不到、被填成"已取消"，进而整批标成失败 ——
+        ⚠️ 空闲时开头必须**清掉取消标志**：取消是给"当前这一批压缩"用的，
+        扫完就该复位。否则用户暂停/停止之后再添加路径，`detect()` 一进来就
+        return，所有文件都探测不到、被填成"已取消"，进而整批标成失败 ——
         表现为"刚加的路径莫名有 4 个失败"（2026-11-27 用户报过）。
+
+        ⚠️ 但**压缩中扫描绝不能清**（2026-12-13 code review 的 S-2）：
+        这两个事件是 cancel() 与 wait() 的唯一依据。扫描线程
+        （`_scan_worker_loop`）和压缩线程之间没有互斥，压缩时用户
+        从草稿区点「加入压缩任务」就会走到这里。无条件清掉的后果：
+          · run_encode() 里的 cancel_evt.is_set() 恒为 False，
+            用户点「取消」再也停不掉 ffmpeg；
+          · _finished 被清空且永不置位，wait() 永久阻塞。
+        所以只在**没在跑**的时候复位。
         """
-        # 只取消"压缩"，不取消"扫描"：新一次扫描代表用户又要看结果了
-        self._cancel_evt.clear()
-        self._finished.clear()
+        # 只取消"压缩"，不取消"扫描"：新一次扫描代表用户又要看结果了。
+        # 但压缩正在进行时，这两个标志属于那一批，不能动。
+        if not self._running:
+            self._cancel_evt.clear()
+            self._finished.clear()
         with self._lock:
             job.status = "scanning"
             job.error = ""
@@ -1798,6 +1809,28 @@ class Engine:
             if locked is not None and locked.state == jobstore.PENDING:
                 locked.state = jobstore.RUNNING
                 self.job_store.save()
+
+        # 恢复出来的暂停：批次已就绪（扫描完、任务在列表里），但仍挂着不动，
+        # 等用户点「继续压缩」。选完路径不该自己开跑。
+        if hold:
+            self.pause()
+            self._notify()
+            return True
+
+        # ---- 以下才是「真开跑」才该做的初始化 ----
+        #
+        # 这一整段原来在 hold 判断之前（和 locked.state 一起在锁内），
+        # 于是 hold 一 return 就留下了「_running=True 但派发线程没起」的
+        # 中间态（2026-12-13 code review 的 S-3）：
+        #   · is_running 为真 → 再点「开始」被 already_running 拒掉
+        #   · _finished 已 clear 且永不 set → wait() 永不返回，
+        #     cli.py 的 `while not eng.wait(1.0)` 变成死循环
+        # started_at / hw_stats 同理：提前置会让计时起点早于真正开跑。
+        #
+        # locked.state = RUNNING 保留在上面的锁内 —— 它不是"运行中"的
+        # 计时状态，而是「这条任务已锁定、不许移除/调序」，hold 期间
+        # 也需要这层保护。
+        with self._lock:
             self._running = True
             self._cancel_evt.clear()
             self._finished.clear()
@@ -1817,13 +1850,6 @@ class Engine:
             # 用 pending 的长度：这是"这一轮打算过一遍"的全部文件，
             # 不含已经复用的成品和历史完成记录。
             self.batch_total = len(pending)
-
-        # 恢复出来的暂停：批次已就绪（扫描完、任务在列表里），但仍挂着不动，
-        # 等用户点「继续压缩」。选完路径不该自己开跑。
-        if hold:
-            self.pause()
-            self._notify()
-            return True
 
         total_bytes = sum(t.src_size for t in pending)
         try:
@@ -1937,6 +1963,22 @@ class Engine:
         """取消：立即终止正在运行的 ffmpeg（会产生不完整文件，由引擎清理）。"""
         self._cancel_evt.set()
         self._notify()
+
+    def jobs_snapshot(self) -> List["FolderJob"]:
+        """
+        在锁内取一份 jobs 列表的副本，给界面层遍历用。
+
+        为什么需要：`bridge.snapshot()` 每秒遍历一次 `self.jobs`，
+        而 `remove_folder()` / `drop_job()` / `clear_folders()` 会在锁内
+        pop / 替换这个列表。CPython 下并发迭代 + 删除不抛异常，但会
+        **跳过元素** —— 表现为快照里少一条任务、界面闪一下
+        （2026-12-13 code review 的 M-6）。概率低但属于无保护共享状态。
+
+        调用方拿到的是浅拷贝：列表本身安全了，元素对象仍然共享
+        （它们是同一个 FolderJob，本来就是让界面读的）。
+        """
+        with self._lock:
+            return list(self.jobs)
 
     @property
     def is_running(self) -> bool:
@@ -2343,7 +2385,15 @@ class Engine:
                 pass
             # 等一会儿：给占用它的程序一点松手的时间。
             # 这会占住一个并发槽，但重试是少数情况，不值得为此单开调度。
-            time.sleep(config.RETRY_DELAY_SEC)
+            #
+            # 用 _cancel_evt.wait 而不是 time.sleep：取消要能立刻穿透。
+            # 裸 sleep 的话，用户点了取消还得等满 RETRY_DELAY_SEC，
+            # 而 pool.shutdown(wait=True) 会一起等，表现为"点了没反应"
+            # （2026-12-13 code review 的补充项）。
+            if self._cancel_evt.wait(config.RETRY_DELAY_SEC):
+                # wait 返回 True = 等待期间被 set 了 = 用户取消
+                task.status = Status.CANCELLED
+                return
             if self._cancel_evt.is_set():
                 task.status = Status.CANCELLED
                 return

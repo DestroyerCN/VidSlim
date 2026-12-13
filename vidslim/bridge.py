@@ -307,7 +307,7 @@ class Bridge:
     def snapshot(self) -> Dict[str, Any]:
         """引擎快照 → 界面直接能用的结构。"""
         raw = self.engine.snapshot()
-        jobs = [self._job(j, raw) for j in self.engine.jobs]
+        jobs = [self._job(j, raw) for j in self.engine.jobs_snapshot()]
         # 引擎里没有、但 state.json 里有完成记录的路径也要列出来 ——
         # 报告页是"翻历史"的地方，不能因为重启丢了内存对象就一片空白
         # （2026-12-13 用户报：昨晚压完都成功，报告页却是空的）。
@@ -764,7 +764,7 @@ class Bridge:
             # 所以先问引擎这条路径的 job —— 它有 out_dir 属性。
             out = ""
             try:
-                for job in self.engine.jobs:
+                for job in self.engine.jobs_snapshot():
                     if job.path == path:
                         out = job.out_dir
                         break
@@ -1217,7 +1217,7 @@ class Bridge:
         if not paths:
             return {"ok": False, "message": i18n.t("tip.refresh_hint")}
 
-        jobs = [j for j in self.engine.jobs if j.path in paths]
+        jobs = [j for j in self.engine.jobs_snapshot() if j.path in paths]
         for job in jobs:
             self.engine.cache.invalidate(job.path)
             self.engine.state.forget_folder(job.path)
@@ -1252,7 +1252,7 @@ class Bridge:
         if draft.state == jobstore.DRAFT_SCANNING:
             return {"ok": False, "message": i18n.t("tip.scanning")}
 
-        job = next((j for j in self.engine.jobs if j.path == path), None)
+        job = next((j for j in self.engine.jobs_snapshot() if j.path == path), None)
         if job is None:
             job = self.engine.add_folder(path, scan=False)
         if job is None:
@@ -1387,7 +1387,7 @@ class Bridge:
         draft = store.get_draft(path)
         if draft is None or draft.state != jobstore.DRAFT_SCANNING:
             return {"ok": False}
-        job = next((j for j in self.engine.jobs if j.path == path), None)
+        job = next((j for j in self.engine.jobs_snapshot() if j.path == path), None)
         if job is not None:
             self.engine.cancel_scan(job)
         store.set_draft_state(path, jobstore.DRAFT_IDLE)
@@ -1507,7 +1507,7 @@ class Bridge:
             rule = (self.engine.rules.get(d.rule_id) if d.rule_id
                     else self.engine.rules.active())
             # 子文件夹：右键菜单里"查看子文件夹"要用
-            job = next((j for j in self.engine.jobs if j.path == d.path), None)
+            job = next((j for j in self.engine.jobs_snapshot() if j.path == d.path), None)
             # 文件数 / 总体积：只读目录项，不探测内容，每次刷新都能调
             n_files, n_bytes = probe.quick_count(d.path)
             return {
@@ -1522,7 +1522,7 @@ class Bridge:
             }
 
         def task_view(t):
-            job = next((j for j in self.engine.jobs if j.path == t.path), None)
+            job = next((j for j in self.engine.jobs_snapshot() if j.path == t.path), None)
             if job is not None:
                 enc = job.encode_count
             else:
@@ -1565,7 +1565,7 @@ class Bridge:
 
         # 路径 → job 的索引。下面「可压缩」要按 job 的文件状态算，
         # 每个任务都去 jobs 里线性找一遍没必要（几十条任务 × 几十个路径）。
-        job_by_path = {j.path: j for j in self.engine.jobs}
+        job_by_path = {j.path: j for j in self.engine.jobs_snapshot()}
 
         def _encode_of(t):
             job = job_by_path.get(t.path)
@@ -2052,15 +2052,18 @@ class Bridge:
             return          # 一个都没有：留给编码阶段报错，界面全灰才对
         pick = usable[0]
         logger.warn(f"编码器 {rule.encoder} 在本机不可用，改为 {pick['key']}")
+        prev_encoder, prev_mode = rule.encoder, rule.encoder_mode
         rule.encoder = pick["key"]
-        if pick["hw_ok"]:
-            pass
-        elif pick["sw_ok"]:
+        if not pick["hw_ok"] and pick["sw_ok"]:
             rule.encoder_mode = "sw"
         try:
             self.engine.rules.save()
-        except Exception:
-            pass
+        except Exception as exc:
+            # 保存失败时内存已改、磁盘没改 —— 下次启动会回到那个不可用的
+            # 旧值，用户会以为"又坏了"。而且原来这里连日志都没有，
+            # 排查时完全看不出规则被改过（code review A-4）。
+            logger.warn("规则回退后保存失败，已回滚内存：%s" % exc)
+            rule.encoder, rule.encoder_mode = prev_encoder, prev_mode
 
     def _resolved_encoder(self) -> str:
         """当前规则指定的编码格式（av1 / hevc / h264）。"""
@@ -2160,7 +2163,7 @@ class Bridge:
         from . import debugtools
         if not debugtools.enabled():
             return {"enabled": False, "count": 0}
-        jobs = sum(1 for j in self.engine.jobs
+        jobs = sum(1 for j in self.engine.jobs_snapshot()
                    if str(getattr(j, "path", "")).startswith(debugtools.FAKE_ROOT))
         # 队列与报告批次也算进"假数据"总量 —— 界面上说的是一整套，
         # 只数文件夹任务会让人以为没造成功（2026-12-13）
@@ -2432,7 +2435,7 @@ class Bridge:
         task_id 给出时按任务取：报告的归属单位是任务，同一条路径跑过
         两次就是两份报告。不给 task_id 时退回按路径取（老入口兼容）。
         """
-        job = next((j for j in self.engine.jobs if j.path == path), None)
+        job = next((j for j in self.engine.jobs_snapshot() if j.path == path), None)
         if not job:
             # 引擎里没有这条路径（重启后 queue.json 恢复了任务，但 jobs
             # 是内存对象，没重建）。这时从 state.json 的完成记录凑一份报告，

@@ -11,12 +11,16 @@ sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 from vidslim import cache, config, probe  # noqa: E402
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _tutil import Result  # noqa: E402
+
 SRC_DIR = r"./testVideo"
 TMP_CACHE = r"./_dev\_test_cache.json"
 
 
 def main():
     files = probe.list_videos(SRC_DIR)
+    r = Result("test_cache")
     print(f"目录 {SRC_DIR}，共 {len(files)} 个视频\n")
 
     # --- 1. 指纹稳定性 ---
@@ -25,7 +29,8 @@ def main():
     print(f"1. 指纹稳定性")
     print(f"   正序 {fp1}")
     print(f"   逆序 {fp2}")
-    print(f"   {'✓ 与顺序无关' if fp1 == fp2 else '✗ 受顺序影响'}\n")
+    r.ok("指纹与顺序无关", fp1 == fp2, "受顺序影响")
+    print()
 
     # --- 2. 探测结果序列化往返 ---
     print("2. MediaInfo 序列化往返")
@@ -38,8 +43,8 @@ def main():
             sample_path = candidate
             break
     if sample_path is None:
-        print("  ✗ 目录里没有可探测的视频，跳过\n")
-        return
+        r.ok("目录里有可探测的视频", False, SRC_DIR)
+        return r.finish()
     print(f"  样本：{os.path.basename(sample_path)}")
     orig = probe.probe(sample_path)
     restored = probe.media_from_dict(sample_path, probe.media_to_dict(orig))
@@ -63,7 +68,7 @@ def main():
     for label, a, b in checks:
         ok = a == b
         all_ok &= ok
-        print(f"   {label:<10} {a:<18} {'✓' if ok else f'✗ 变成 {b}'}")
+        r.ok(f"往返一致：{label}", ok, f"变成 {b}")
     print(f"   {'✓ 往返无损' if all_ok else '✗ 存在差异'}\n")
 
     # --- 3. 缓存写入 / 命中 / 失效 ---
@@ -119,7 +124,8 @@ def main():
 
     os.remove(TMP_CACHE)
     print("\n清理临时缓存文件完成")
+    return r.finish()
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

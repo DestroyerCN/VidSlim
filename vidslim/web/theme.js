@@ -149,11 +149,31 @@
      srgb 空间的混合是线性加权，自己算既准又不依赖渲染。 */
   var _cvEl = null;
 
-  function _mixColor(str) {
+  /* 把一段 css 里的 var(--x) 全部换成它的实际值。
+     只为解析 color-mix 用 —— 百分比本身经常也是 var 来的，例如
+       --text-2: color-mix(in srgb, var(--text-source) var(--text-2-mix), var(--bg-base))
+     不展开的话 "var(--text-2-mix)" 会被当成一个颜色，权重算成 1/3。
+     （2026-12-13 code review 的 A-1。当前 _resolveColor 的调用点都
+     不经过 color-mix，所以是潜伏缺陷，趁早补上。） */
+  function _expandVars(str) {
+    var root = document.documentElement;
+    return String(str).replace(
+      /var\(\s*(--[\w-]+)\s*(?:,\s*([^)]*))?\)/g,
+      function (whole, name, fallback) {
+        var v = getComputedStyle(root).getPropertyValue(name).trim();
+        if (!v && fallback !== undefined) v = String(fallback).trim();
+        /* 展开结果里可能还有 var（嵌套），递归一次；防死循环限深度 */
+        if (/var\(/.test(v) && v !== whole) return _expandVars(v);
+        return v || whole;
+      });
+  }
+
+  function _mixColor(raw) {
+    var str = _expandVars(raw);
     var m = str.match(/^color-mix\(\s*in\s+srgb\s*,\s*(.+)\)$/i);
     if (!m) return null;
-    /* 拆成若干 "颜色 百分比" 项。颜色里不会有逗号（hex / rgb 除外），
-       本项目只用 hex 和 var(...)，够用。 */
+    /* 拆成若干「颜色 百分比」项。颜色里不会有逗号（hex / rgb 除外），
+       本项目只用 hex —— var() 已经在上面展开掉了。 */
     var parts = m[1].match(/([^,\s]+)\s*([\d.]+%)?/g);
     if (!parts || parts.length < 2) return null;
     var acc = [0, 0, 0], total = 0;
@@ -162,7 +182,7 @@
       if (!pm) return null;
       var c = _parseColor(pm[1].trim());
       if (!c) {
-        /* 可能是 var(--x)，交给浏览器求值后再解析 */
+        /* 可能是 rgb()/color() 这类，交给浏览器求值后再解析 */
         c = _resolveViaDom(pm[1].trim());
         if (!c) return null;
       }

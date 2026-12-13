@@ -46,6 +46,13 @@ def main():
         ("RTX 4070", 1), ("RTX 4060 Ti", 1), ("RTX 4060", 1),
         ("RTX 3090", 1), ("RTX 3060", 1), ("RTX 2060", 1),
         ("GTX 1660", 1), ("GTX 1650", 1),
+        # SUPER / Ti SUPER 后缀必须单独核对，否则会被父型号抢走。
+        # 2026-12-13 code review 曾报「4070 SUPER 应为 2 引擎」——
+        # 查官方规格与多家评测，4070 SUPER 仍是 **1 个**第 8 代 NVENC
+        # （只有 4070 Ti / Ti SUPER 是 2 个）。这里钉死，免得有人照着
+        # 那份报告把 4070 SUPER 改成 2，反而让并发推荐翻倍、实际跑不动。
+        ("RTX 4070 SUPER", 1), ("RTX 4070 Ti SUPER", 2),
+        ("RTX 4080 SUPER", 2),
     ]
     for n, want in engines:
         got = gpu.nvenc_engines(n)
@@ -236,11 +243,12 @@ def main():
           seg_c[:200])
 
     print("\n[8b] 编码器能力表：四套参数体系")
-    caps = gpu.__dict__.get("_x")  # 占位，避免误用
     from vidslim import encoder as ENC
     expect = {
         "av1_nvenc": ("nvidia", "-cq"),
-        "av1_amf": ("amd", "-qp"),
+        # AMF 的 -qp 在本机 ffmpeg 里不存在、会被静默忽略，
+        # 已改为 QVBR（2026-12-13，见 encoder.py 的注释）
+        "av1_amf": ("amd", "-qvbr_quality_level"),
         "av1_qsv": ("intel", "-global_quality"),
         "libsvtav1": ("sw", "-crf"),
     }

@@ -84,6 +84,10 @@ class EncodeCommand:
 #    抬 4-6 点；AV1 再抬 5-10 点。这些是社区经验值，各家 CQ 刻度并不严格
 #    等价（NVENC 是 rate factor，QSV 是 ICQ，AMF 是 quantizer），
 #    只适合当起点，不能当等价换算。
+# AMF 的速度档。五档（重复 balanced）是为了让 p4 落在 balanced ——
+# 映射公式是 round(lvl * (n-1))，四档时 p4 会落到 quality。
+_AMF_PRESETS = ("speed", "balanced", "balanced", "quality", "high_quality")
+
 ENCODER_CAPS: Dict[str, Dict[str, Any]] = {
     # ---- NVIDIA NVENC：-cq 0-51，preset p1-p7，支持 tune ----
     "av1_nvenc": {
@@ -114,25 +118,44 @@ ENCODER_CAPS: Dict[str, Dict[str, Any]] = {
     # 正确做法是走 QVBR：-rc qvbr 打开质量优先模式，
     # -qvbr_quality_level 的取值正好是 0-51，与我们的质量刻度一一对应，
     # 不需要再换算。hqvbr 是它的高质量变体，留作以后调优。
+    #
+    # presets 用**四个**档（原来只有三个）：三家 AMF 都有 high_quality，
+    # 而 quality 只是四档里的第三档 —— 只用三档的话，用户选 p7「最慢」
+    # 也只到 quality，拿不到 AMF 自己的最高画质。实测枚举：
+    #   hevc_amf: quality=0, balanced=5, speed=10, high_quality=15
+    #   av1_amf : high_quality=0, quality=30, balanced=70, speed=100
+    #   h264_amf: balanced=0, speed=1, quality=2, high_quality=3
+    # 数值范围三家不同，但**名字→语义是一致的**（speed 最快、
+    # high_quality 最好），ffmpeg 按名字查表，所以传名字没问题。
+    #
+    # ⚠️ 映射按 "round(lvl*(n-1))" 取整：四档时 p4（默认档）会落到
+    # 索引 2 = quality，把默认行为从 balanced 推到 quality，等于悄悄
+    # 改了 AMD 用户的默认设置。所以**重复 balanced** 凑成五档，
+    # 让 p4 稳在中间的 balanced：
+    #   p1 speed / p2 balanced / p3 balanced / p4 balanced
+    #   p5 quality / p6 quality / p7 high_quality
     "av1_amf": {
         "vendor": "amd", "quality": "-qvbr_quality_level",
         "quality_scale": (0, 51),
         "extra_rc": ("-rc", "qvbr"),
-        "preset": True, "presets": ("speed", "balanced", "quality"),
+        "preset": True,
+        "presets": _AMF_PRESETS,
         "tunes": None,
     },
     "hevc_amf": {
         "vendor": "amd", "quality": "-qvbr_quality_level",
         "quality_scale": (0, 51),
         "extra_rc": ("-rc", "qvbr"),
-        "preset": True, "presets": ("speed", "balanced", "quality"),
+        "preset": True,
+        "presets": _AMF_PRESETS,
         "tunes": None,
     },
     "h264_amf": {
         "vendor": "amd", "quality": "-qvbr_quality_level",
         "quality_scale": (0, 51),
         "extra_rc": ("-rc", "qvbr"),
-        "preset": True, "presets": ("speed", "balanced", "quality"),
+        "preset": True,
+        "presets": _AMF_PRESETS,
         "tunes": None,
     },
 
@@ -161,8 +184,13 @@ ENCODER_CAPS: Dict[str, Dict[str, Any]] = {
     },
 
     # ---- 软件编码：-crf，preset 体系各家不同 ----
+    # 软件 AV1。注意 quality_offset —— 它的刻度不能按比例拉伸，
+    # 只搬偏移。见 _quality_value() 的注释。
+    # 偏移取 6：社区同画质参照 libsvtav1 crf30-34 ≈ nvenc cq28-30，
+    # 我们 av1 的 high 档是 cq28 → 34，正好落在 SVT-AV1 的推荐区间中部。
     "libsvtav1": {
         "vendor": "sw", "quality": "-crf", "quality_scale": (0, 63),
+        "quality_offset": 6,
         "preset": True, "presets": tuple(str(i) for i in range(0, 14)),
         "tunes": None,
     },
@@ -283,13 +311,33 @@ def _quality_value(codec: str, cq: int) -> str:
     把规则里的 CQ 值映射到目标编码器的取值范围。
 
     规则里的 cq 是**按 NVENC 的 0-51 标定**的。别的编码器量表不同
-    （SVT-AV1 是 0-63），直接传会偏；先归一化再映射。
+    （SVT-AV1 是 0-63），直接传会偏。
+
+    ⚠️ 不能一律线性拉伸（2026-12-13 code review 的 A-7）。
+    QUALITY_CQ_TABLE 里的 av1 是 23–51 —— 这是**在 NVENC 上挑的
+    「肉眼还能看出差别」的区间**，不是 0–51 的百分比。把它按比例
+    拉到 SVT-AV1 的 0–63 会得到 low=52、lowest=63：落在 SVT-AV1
+    画质明显崩坏的区间。
+
+    正确做法：只搬运「相对偏移」而不是「相对比例」。
+    社区实测同画质参照是
+        libsvtav1 crf30-34 ≈ libx264 crf24 ≈ nvenc cq28-30
+    即 SVT-AV1 的刻度整体比 NVENC 高 5–8 点。所以对软件 AV1 用
+    固定偏移 + 上限夹取，区间形状保持不变。
     """
     cap = ENCODER_CAPS.get(codec)
     if not cap:
         return str(cq)
+
+    # 软件 AV1：偏移映射，不做比例拉伸
+    offset = cap.get("quality_offset")
+    if offset:
+        lo, hi = cap["quality_scale"]
+        # cq 本身已是 NVENC 刻度（0-51），加偏移后夹到目标区间
+        return str(max(lo, min(hi, int(round(cq + offset)))))
+
     lo, hi = cap["quality_scale"]
-    # 以 NVENC 的 0-51 为基准做线性映射
+    # 以 NVENC 的 0-51 为基准做线性映射（仅用于区间确实同构的编码器）
     ratio = max(0.0, min(1.0, cq / 51.0))
     return str(round(lo + ratio * (hi - lo)))
 

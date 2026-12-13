@@ -38,7 +38,9 @@ DATA = ["test_presets.py", "test_runtime.py", "test_jobstore.py",
 # 引擎：扫描/采样/编码/并发
 ENGINE = ["test_engine.py", "test_engine_parallel.py", "test_encode.py",
           "test_fixtures.py", "test_changes.py", "test_failure.py",
-          "test_encoder_support.py", "test_hwstats.py"]
+          "test_encoder_support.py", "test_hwstats.py",
+          # 状态机回归：hold 分支泄漏、扫描清压缩标志（code review S-2/S-3）
+          "test_engine_state.py"]
 # 队列链路
 QUEUE = ["test_queue_flow.py", "test_queue_run.py", "test_job_rule.py",
          "test_scan_cancel.py"]
@@ -72,7 +74,10 @@ GROUPS = {
     "queue": QUEUE,
     "crash": CRASH,
     "shutdown": SHUTDOWN,
-    "all": UI + I18N + DATA + ENGINE + QUEUE + CRASH + SHUTDOWN + LOST,
+    # all 要去重：test_i18n_ui.py 同时在 UI 和 I18N 里，
+    # 不去重会跑两遍（多耗约 24 秒，还会让"要跑 N 个"这个数虚高）
+    "all": list(dict.fromkeys(
+        UI + I18N + DATA + ENGINE + QUEUE + CRASH + SHUTDOWN + LOST)),
 }
 
 # ---- 按文件路径推断该测哪组 --------------------------------------------

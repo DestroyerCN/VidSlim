@@ -9,6 +9,9 @@ sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 from vidslim import config, encoder, probe, rules, verify  # noqa: E402
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _tutil import Result  # noqa: E402
+
 DEV = os.path.dirname(os.path.abspath(__file__))
 FIX = os.path.join(DEV, "fixtures")
 OUT = os.path.join(DEV, "_out")
@@ -16,6 +19,7 @@ os.makedirs(OUT, exist_ok=True)
 
 
 def main():
+    r = Result("test_fixtures")
     files = [f for f in sorted(os.listdir(FIX))
              if probe.is_video_file(f) and not f.startswith("_")]
 
@@ -45,12 +49,12 @@ def main():
             print(f"  备注 {'；'.join(cmd.notes)}")
 
         if not res.ok:
-            print(f"  ✗ 编码失败：{res.error}")
+            r.ok(f"{name} 编码成功", False, res.error)
             continue
 
         out_info = probe.probe(out)
         if not out_info.ok:
-            print(f"  ✗ 输出探测失败：{out_info.probe_error}")
+            r.ok(f"{name} 输出可探测", False, out_info.probe_error)
             continue
 
         ov = out_info.video
@@ -66,15 +70,17 @@ def main():
         # 方向一致性：输出显示尺寸应与源期望方向一致
         if sv.display_ratio > 0:
             drift = abs(ov.display_ratio - sv.display_ratio) / sv.display_ratio
-            flag = "✓" if drift < 0.01 else "✗"
-            print(f"  显示比例 {flag} 源 {sv.display_ratio:.4f} → 输出 {ov.display_ratio:.4f}")
+            r.ok(f"{name} 显示比例一致", drift < 0.01,
+                 f"源 {sv.display_ratio:.4f} → 输出 {ov.display_ratio:.4f}")
 
         if ov.rotation != 0:
             print(f"  ⚠ 输出仍带旋转标记 {ov.rotation}°（需确认播放是否双重旋转）")
 
         vr = verify.verify_output(src_info, plan, out)
-        print(f"  校验 {'✓ 通过' if vr.ok else '✗ 不通过'}：{vr.summary()}")
+        r.ok(f"{name} 成品校验", vr.ok, vr.summary())
+
+    return r.finish()
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
