@@ -24,11 +24,12 @@ import traceback
 import time
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Optional, Set, Tuple
 
 # 注意不要在这里 import report —— 它反过来引用本模块的 FileTask/Status，
 # 顶层互相 import 会形成环。用到它的地方在函数内部 import。
 from . import cache as cache_mod
+from . import hwstats
 from . import (config, encoder, failure, i18n, logger, presets, probe,
                jobstore, rules, runtime, sampler, verify)
 
@@ -503,6 +504,11 @@ class Engine:
 
         # 运行统计
         self.started_at = 0.0
+        self._started_wall = 0.0
+        # 本批次的硬件峰值/谷值/平均。放引擎而不是界面上：
+        # 批次收尾时要连同耗时一起写进 state.json（报告要持久化），
+        # 而落盘的活儿是引擎干的。
+        self.hw_stats = hwstats.HwStats()
         self.done_count = 0
         self.saved_bytes = 0
         # 本批次计划处理多少个文件。进度条按"本批次"算：
@@ -1648,6 +1654,61 @@ class Engine:
                 task.reason = reason
         self.job_store.save()
 
+    def _revive_jobs_for(self, paths: Set[str]) -> bool:
+        """
+        给队列里有、引擎里没有的路径补建 FolderJob 并异步扫描。
+
+        **为什么需要**：`self.jobs` 只活在内存里（没有 folders.json），
+        重启后必然是空的；而队列任务存在 queue.json，界面上照样显示
+        上次的 file_count，于是出现"界面正常、点开始没反应"
+        （2026-12-12 用户报的，日志是 start rejected reason=no_pending）。
+
+        返回 True 表示至少补建了一条，调用方应放弃本次启动 ——
+        扫描是异步的，等它扫完再由回调自动重新开始。
+        """
+        revived = 0
+        for path in paths:
+            if not os.path.isdir(path):
+                continue          # 目录没了，交给后面正常拒绝
+            with self._lock:
+                if any(j.path == path for j in self.jobs):
+                    continue
+                job = FolderJob(path=path)
+                job.rule = self.rule
+                job.encoder = self.encoder
+                job.encode_concurrency = self.run.encode_concurrency
+                self.jobs.append(job)
+            self._probe_subdirs(job)
+            revived += 1
+
+        if not revived:
+            return False
+
+        try:
+            logger.event("start: revived jobs", paths=",".join(sorted(paths)))
+        except Exception:
+            pass
+
+        # 扫完自动再点一次开始：用户已经按过开始，不该让他再按一次。
+        # 但要再确认一遍任务还在排队 —— 扫描可能跑几十秒，中途用户
+        # 完全可能取消勾选、删任务、或直接点了暂停。
+        def _resume_after_scan(_job):
+            try:
+                task = self.job_store.next_pending_task()
+                if task is None:
+                    return          # 队列空了或都取消了，别擅自开跑
+                if task.path != _job.path:
+                    return          # 队首换人了，交给用户自己决定
+                self.start()
+            except Exception:
+                logger.warn("auto start after revive failed: "
+                            + traceback.format_exc(limit=3))
+
+        self.enqueue_scan([j for j in self.jobs if j.path in paths],
+                          on_done=_resume_after_scan)
+        self._notify()
+        return True
+
     def start(self, paths: Optional[Iterable[str]] = None) -> bool:
         """开始处理。paths 给出本批次允许的路径；不传则处理全部。"""
         with self._lock:
@@ -1670,6 +1731,22 @@ class Engine:
                        if batch is None or job.path in batch
                        for t in job.tasks
                        if t.status == Status.PENDING]
+
+            # ---- 重启后 self.jobs 是空的（路径只存在 queue.json 里）----
+            # 队列任务的扫描结果（file_count 等）是上次写盘的，界面照样显示，
+            # 但引擎侧没有 FolderJob、也就没有 tasks，这里会判成"没东西可压"
+            # 直接拒绝，用户看到的就是"界面正常、点开始没反应"
+            # （2026-12-12 用户报的）。
+            #
+            # 处理：batch 里的路径在引擎里不存在就从磁盘补建一个，
+            # 并按当前规则重扫一遍，再重新收集 pending。
+            if not pending and batch:
+                revived = self._revive_jobs_for(batch)
+                if revived:
+                    pending = [t for job in self.jobs
+                               if job.path in batch
+                               for t in job.tasks
+                               if t.status == Status.PENDING]
             # 队列里待执行的任务可能还没扫描（tasks 为空），
             # 这时不要直接拒绝，交给上层提示"请先加入压缩任务"
             if not pending:
@@ -1704,6 +1781,11 @@ class Engine:
             self._cancel_evt.clear()
             self._finished.clear()
             self.started_at = time.monotonic()
+            # 起跑的真实时刻（墙上时间）。批次记录要用它当批次标识的一部分，
+            # started_at 是单调时钟，没法还原成日期。
+            self._started_wall = time.time()
+            # 新一批：上批的硬件统计清零，别把两批混在一起
+            self.hw_stats.start()
             self._paused_at = 0.0
             self._paused_total = 0.0
             self.finished_at = 0.0
@@ -1777,6 +1859,43 @@ class Engine:
             self._notify()
             return False
         return True
+
+    def _persist_batch(self, paths: Set[str]) -> None:
+        """
+        把这一批的耗时与硬件指标写进 state.json。
+
+        paths 是本批次涉及的路径（通常只有一条 —— 任务之间严格串行）。
+        每批记一条，同路径重跑是两条不同记录（batch_id 带起跑时刻）。
+        """
+        if not paths:
+            return
+        try:
+            hw = {
+                "enc": self.hw_stats.summary("enc"),
+                "io": self.hw_stats.summary("io"),
+                "speed": self.hw_stats.summary("speed"),
+            }
+            elapsed = self.elapsed_seconds()
+            started = time.strftime(
+                "%Y-%m-%d %H:%M:%S",
+                time.localtime(getattr(self, "_started_wall", 0)
+                               or time.time() - elapsed))
+            for path in paths:
+                job = next((j for j in self.jobs if j.path == path), None)
+                if job is None:
+                    continue
+                tasks = job.tasks
+                ok = sum(1 for t in tasks if t.status == Status.DONE)
+                skip = sum(1 for t in tasks if t.status == Status.SKIPPED)
+                err = sum(1 for t in tasks if t.status == Status.FAILED)
+                self.state.mark_batch(
+                    path=path, started_at=started, elapsed=elapsed,
+                    files=len(tasks), hw=hw, ok=ok, skip=skip, err=err)
+            self.state.save()
+        except Exception:
+            # 报告数据写失败不能影响收尾流程
+            logger.warn("persist batch failed: "
+                        + traceback.format_exc(limit=2))
 
     def elapsed_seconds(self) -> float:
         """
@@ -1953,12 +2072,19 @@ class Engine:
             pool.shutdown(wait=True)
             with self._lock:
                 self._running = False
+                # 下面写批次记录要用，先存一份再清空
+                finished_paths = set(self._batch_paths or ())
                 self._batch_paths = None
                 self._active_path = ""
                 self._active_rule_id = ""
                 if not self.finished_at:
                     self.finished_at = time.monotonic()
             self._finished.set()
+
+            # 批次级报告数据：耗时 + 硬件指标。以前只活在内存里，
+            # 重启就没了 —— 报告只剩"改了什么"，缺了"跑得怎么样"，
+            # 而后者恰恰是看报告的主要目的（用户 2026-12-13 指出）。
+            self._persist_batch(finished_paths)
 
             try:
                 tasks = [t for job in self.jobs for t in job.tasks]
@@ -2082,6 +2208,9 @@ class Engine:
                     out_size=task.out_size,
                     note=task.note,
                     rule_sig=_r.signature(self.encoder) if _r is not None else "",
+                    # 报告表的「耗时」列。跳过的不花时间，传 0。
+                    elapsed=(task.elapsed
+                             if task.status == Status.DONE else 0.0),
                 )
             elif task.status == Status.FAILED:
                 self.state.mark_done(
@@ -2089,6 +2218,7 @@ class Engine:
                     out_path=task.out_path if task.out_written else "",
                     src_size=task.src_size, out_size=task.out_size,
                     note=task.error,
+                    elapsed=task.elapsed,
                 )
 
         self.state.save()
@@ -2791,6 +2921,12 @@ class Engine:
                 "saved": sum(t.saved_bytes for t in all_tasks),
                 "current_file": current.filename if current else "",
                 "current_path": current.src_path if current else "",
+                # 状态栏的「正在压缩」要轮播所有在跑的文件，不能只看第一路。
+                # 单路时就是一条；并发多路时前端每 3 秒换一条。
+                "active_files": [
+                    {"name": t.filename, "path": t.src_path}
+                    for t in active
+                ],
                 "current_progress": current.progress if current else 0.0,
                 "current_speed": current.speed if current else 0.0,
                 "active_count": len(active),

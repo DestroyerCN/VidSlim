@@ -32,6 +32,7 @@ from typing import Any, Dict, List, Optional
 from . import encoder as encoder_mod
 from . import config
 from . import engine as engine_mod
+from . import hwstats
 from . import i18n
 from . import jobstore
 from . import logger
@@ -155,6 +156,11 @@ class Bridge:
 
         engine.on_change = self._mark_dirty
 
+    @property
+    def hw_stats(self):
+        """硬件统计实例归属引擎（批次收尾要落盘），这里只是转发。"""
+        return self.engine.hw_stats
+
     # ------------------------------------------------------------------
     # 生命周期
     # ------------------------------------------------------------------
@@ -233,6 +239,18 @@ class Bridge:
                            and s.get("count") else "—"),
                     "speed": (f"{speed:.1f}x" if speed > 0 else "—"),
                 }
+                # 同一份采样喂给报告统计（峰值/谷值/平均）。
+                # 传**原始数值**不传格式化字符串：统计要算 min/max，
+                # "12%" 这种带单位的字符串没法比大小。
+                # 拿不到的项传 None，add() 会跳过而不是记 0 —
+                # 记 0 会把谷值拉到底（首轮写入速率就是这样）。
+                self.hw_stats.add(
+                    enc=(float(gpu["enc"]) if isinstance(gpu.get("enc"),
+                                                         (int, float)) else None),
+                    io=(float(io_w) if io_w is not None
+                        and s.get("count") else None),
+                    speed=(speed if speed > 0 else None),
+                )
                 self._mark_dirty()
             except Exception:
                 logger.warn("hw sample failed: " + traceback.format_exc(limit=2))
@@ -290,6 +308,10 @@ class Bridge:
         """引擎快照 → 界面直接能用的结构。"""
         raw = self.engine.snapshot()
         jobs = [self._job(j, raw) for j in self.engine.jobs]
+        # 引擎里没有、但 state.json 里有完成记录的路径也要列出来 ——
+        # 报告页是"翻历史"的地方，不能因为重启丢了内存对象就一片空白
+        # （2026-12-13 用户报：昨晚压完都成功，报告页却是空的）。
+        jobs.extend(self._ghost_jobs(jobs, raw))
 
         totals = raw.get("totals") or {}
         total_files = raw.get("total") or 0
@@ -327,9 +349,26 @@ class Bridge:
             },
             "running": bool(raw.get("running")),
             "paused": bool(raw.get("paused")),
+            # 「在动」= 跑批 or 某条路径还在扫描/探测。
+            # 底栏的正在压缩/正在采样据此显示，都不动时两块一起隐藏
+            # （用户 2026-12-12 要求）。
+            "busy": bool(raw.get("running")) or any(
+                j.get("scan_stage") for j in raw.get("jobs") or []),
+            # 底栏「正在压缩 / 正在采样」用的正在处理的文件列表。
+            # active_files 是并发中的全部；sampling_files 是各条路径
+            # 当前正在探测/采样的文件（job.scan_current）。
+            "active_files": raw.get("active_files") or [],
+            "sampling_files": [
+                j.get("scan_current")
+                for j in raw.get("jobs") or []
+                if j.get("scan_current")
+            ],
             "saved": _human_size(raw.get("saved", 0)),
             "hw": self._hw or {},
             "auto_shutdown": bool(getattr(self.engine.run, "auto_shutdown", False)),
+            # 每条路径最后一次完成时间，报告列表显示用。
+            # 一次遍历整个 completed 表算好，别在 _job 里逐文件查（48 个×N 条路径）。
+            "last_done_at": self._last_done_index(),
             # 草稿区 + 任务队列一起带过来，省一次往返
             "queue": self.queue(),
             "rules": [{"id": r.id,
@@ -340,6 +379,156 @@ class Bridge:
                        "is_default": r.id == presets.DEFAULT_ID}
                       for r in self.engine.rules.rules],
         }
+
+    def _ghost_jobs(self, existing: List[Dict[str, Any]],
+                    raw: Dict) -> List[Dict[str, Any]]:
+        """
+        给"有历史记录但引擎里没有对应任务"的批次造只读行。
+
+        用途：报告页要能翻历史。self.jobs 是内存对象，重启即空，
+        而报告数据是持久的 —— 只列 jobs 的话重启之后报告页就只剩空的
+        （2026-12-13 用户报的）。
+
+        数据源两级：
+        1. **batches**（首选）：每批带耗时和硬件指标，同路径跑两次是两行
+           （用户 2026-12-13 定的：重复压缩时间不一样，可以区分）
+        2. **completed 按目录聚合**（兜底）：2026-12-13 之前跑的批次没有
+           batches 记录，用逐文件记录反推 —— 有时长和计数，但没有指标
+
+        id 用批次 id（或路径），点进去走 _report_from_state。
+        ghost=True 供前端区分：不参与勾选、不许开始。
+        """
+        have = {j.get("path") for j in existing}
+        out: List[Dict[str, Any]] = []
+
+        # ---- 1. 批次记录（有耗时 + 指标）----
+        batches = []
+        try:
+            batches = self.engine.state.batch_list()
+        except Exception:
+            batches = []
+        for b in batches:
+            path = b.get("path") or ""
+            if not path:
+                continue
+            out.append({
+                "id": b.get("id") or path,
+                "path": path,
+                "checked": False,
+                "expanded": False,
+                "files_count": b.get("files") or 0,
+                "encode": 0,
+                "skip": b.get("skip") or 0,
+                "duration": _human_duration(b.get("elapsed") or 0) or "—",
+                "size": "—",
+                "rule_id": "",
+                "done": (b.get("ok") or 0) + (b.get("skip") or 0),
+                "total": b.get("files") or 0,
+                "active": 0,
+                "scanning": False,
+                "scan_done": 0,
+                "scan_total": 0,
+                "error": "",
+                "last_done_at": b.get("when") or "",
+                "ok_count": b.get("ok") or 0,
+                "skip_count2": b.get("skip") or 0,
+                "err_count": b.get("err") or 0,
+                "elapsed": b.get("elapsed") or 0,
+                "hw": b.get("hw") or {},
+                "batch": True,
+                "ghost": True,
+                "files": [],
+            })
+
+        # 已经由 batches 覆盖的路径，不再从 completed 反推一遍
+        covered = {b.get("path") for b in batches}
+
+        # ---- 2. 兜底：只按 completed 聚合（老数据）----
+        try:
+            recs = list(self.engine.state.completed.items())
+        except Exception:
+            recs = []
+
+        agg: Dict[str, Dict[str, Any]] = {}
+        for src, rec in recs:
+            rec = rec or {}
+            folder = os.path.dirname(src)
+            if not folder or folder in have or folder in covered:
+                continue
+            item = agg.setdefault(folder, {
+                "files": 0, "ok": 0, "skip": 0, "err": 0,
+                "last": "", "size": 0,
+            })
+            item["files"] += 1
+            action = rec.get("action") or ""
+            if action in ("ok", "encoded"):
+                item["ok"] += 1
+            elif action == "skipped":
+                item["skip"] += 1
+            elif action == "failed":
+                item["err"] += 1
+            item["size"] += int(rec.get("src_size") or 0)
+            when = rec.get("when") or ""
+            if when > item["last"]:
+                item["last"] = when
+
+        for folder, it in agg.items():
+            out.append({
+                "id": folder,
+                "path": folder,
+                "checked": False,
+                "expanded": False,
+                "files_count": it["files"],
+                "encode": 0,
+                "skip": it["skip"],
+                "duration": "—",
+                "size": _human_size(it["size"]),
+                "rule_id": "",
+                "done": it["ok"] + it["skip"],
+                "total": it["files"],
+                "active": 0,
+                "scanning": False,
+                "scan_done": 0,
+                "scan_total": 0,
+                "error": "",
+                "last_done_at": it["last"],
+                # 前端据此把它当"历史记录"：不参与勾选/开始，只用来打开报告
+                "ghost": True,
+                # 历史路径不携带逐文件明细（那要读几十条记录），
+                # 直接给统计好的计数，前端优先用这几个数
+                "ok_count": it["ok"],
+                "skip_count2": it["skip"],
+                "err_count": it["err"],
+                "files": [],
+            })
+        # 最近的排前面
+        out.sort(key=lambda j: j.get("last_done_at") or "", reverse=True)
+        return out
+
+    def _last_done_index(self) -> Dict[str, str]:
+        """
+        {文件夹路径: 该路径下最晚的完成时间}。
+
+        报告列表要显示"这份报告什么时候生成的"，数据源是 state.json 的
+        completed 表（每个文件一条 {when: "2026-12-12 19:41:06"}）。
+        取每条路径下最大的 when 就是整批收尾的时刻。
+
+        when 是 "YYYY-MM-DD HH:MM:SS" 定长格式，字符串比较即时间比较，
+        不必解析成 datetime（快且不会因时区出错）。
+        """
+        try:
+            recs = list(self.engine.state.completed.items())
+        except Exception:
+            return {}
+        best: Dict[str, str] = {}
+        for src, rec in recs:
+            folder = os.path.dirname(src)
+            when = (rec or {}).get("when") or ""
+            if not when:
+                continue
+            if when > best.get(folder, ""):
+                best[folder] = when
+        return best
 
     def _job(self, job: engine_mod.FolderJob, raw: Dict) -> Dict[str, Any]:
         """单条路径 → 前端路径行 + 子行。"""
@@ -354,7 +543,6 @@ class Bridge:
                 "error": t.error or "",
                 "detail": t.detail or "",
             })
-
         # 前端按 "active>0" 判断这条路径正在跑（job.status 里没有 running）
         active = sum(1 for t in job.tasks if t.status == engine_mod.Status.ENCODING)
         done = sum(1 for t in job.tasks
@@ -381,6 +569,13 @@ class Bridge:
             "scan_done": job.scan_done,
             "scan_total": job.scan_total,
             "error": job.error or "",
+            # 这条路径最后一次处理完成的时间（报告列表显示用）。
+            # 取该路径下所有文件完成记录里最晚的 when —— 那就是"这份报告
+            # 是什么时候生成的"。没有记录就是空串（还没跑过）。
+            # 调试样例（debugtools）不落盘、没有 completed 记录，
+            # 它自己带 debug_done_at，这里优先用。
+            "last_done_at": (getattr(job, "debug_done_at", "")
+                             or (raw.get("last_done_at") or {}).get(job.path, "")),
             "files": files,
         }
 
@@ -1485,12 +1680,47 @@ class Bridge:
         return {"ok": bool(ok)}
 
     def pause(self) -> Dict[str, Any]:
-        if self.engine.is_paused:
-            self.engine.resume()
-        else:
+        """
+        暂停。**只暂停，不做切换**。
+
+        2026-12-12 之前这里是"点了就翻转"（暂停↔继续），于是同一个按钮
+        点两次就悄悄开始了压缩 —— 用户反馈"这像个开关，不像暂停键，
+        反直觉"。现在暂停和继续是两个明确动作：
+        暂停点这里，继续点工具栏的「继续压缩」（btn-start 在暂停态会换文案）。
+        重复调用幂等，已经在暂停就直接返回。
+        """
+        if not self.engine.is_paused:
             self.engine.pause()
         self._mark_dirty()
         return {"ok": True, "paused": self.engine.is_paused}
+
+    def resume(self) -> Dict[str, Any]:
+        """
+        继续压缩。和 pause() 配对，各自只做一件事。
+
+        暂停后工具栏主按钮会变成「继续压缩」并调这个，不调 start() ——
+        start() 是"开一批新的"，它会重置批次计数（done_count、started_at
+        等），中途接着跑会把进度条清零。resume() 只放开闸门。
+        """
+        if self.engine.is_paused:
+            self.engine.resume()
+        self._mark_dirty()
+        return {"ok": True, "paused": self.engine.is_paused}
+
+    def _hw_summary(self) -> Dict[str, Any]:
+        """本批次的硬件统计，给报告页用。取不到的项是 None。"""
+        try:
+            return {
+                "enc": self.hw_stats.summary("enc"),
+                "io": self.hw_stats.summary("io"),
+                "speed": self.hw_stats.summary("speed"),
+            }
+        except Exception:
+            return {"enc": None, "io": None, "speed": None}
+
+    def _hw_summary_for(self) -> Dict[str, Any]:
+        """兼容别名（老调用点用这个名字）。"""
+        return self._hw_summary()
 
     def set_rule(self, path: str, rule_id: str) -> Dict[str, Any]:
         """
@@ -2038,7 +2268,8 @@ class Bridge:
         except Exception:
             return {"ok": False, "message": "清理失败"}
 
-    def _report_from_state(self, path: str) -> Dict[str, Any]:
+    def _report_from_state(self, path: str,
+                           task_id: str = "") -> Dict[str, Any]:
         """
         引擎里没有这个 path 时，用 state.json 的完成记录拼一份报告。
 
@@ -2046,8 +2277,12 @@ class Bridge:
         `engine.jobs` 是内存对象，重启后是空的。这时用户点「查看报告」
         必须还能看到上次的结果 —— 报告的价值就在于"回头看"。
 
-        局限：state 里只存了汇总（action / 体积 / 备注），没有每条文件的
-        编码耗时和失败阶段，这些字段留空而不是编造。
+        task_id 是批次 id（"路径|起跑时刻"）时，只取那一批的文件：
+        同一条路径跑过两次是两个批次，点哪一行就该看哪一批，
+        否则两份报告内容完全一样（2026-12-13 加批次记录时一并修）。
+
+        局限：state 里只存了汇总（action / 体积 / 耗时 / 备注），
+        没有失败阶段，这个字段留空而不是编造。
         """
         # 用 '\\' 而不是 os.sep：这个项目的路径全是 Windows 形式（存盘时
         # 就是这么写的），而 os.sep 取决于**当前运行环境的**系统 ——
@@ -2067,6 +2302,24 @@ class Bridge:
         except Exception:
             recs = []
 
+        # 批次 id 形如 "路径|2026-12-13 05:00:00"。
+        # 给了就只保留"这一批起跑之后、下一批起跑之前"的记录 ——
+        # 否则同路径的两个批次会渲染出同一份明细。
+        win_start, win_end = "", ""
+        if task_id and "|" in task_id:
+            try:
+                batches = self.engine.state.batch_list()
+                starts = [b.get("when") or "" for b in batches
+                          if (b.get("path") or "").lower()
+                          == os.path.abspath(path).lower()]
+                starts = sorted(s for s in starts if s)
+                start = task_id.split("|", 1)[1]
+                win_start = start
+                later = [s for s in starts if s > start]
+                win_end = later[0] if later else ""
+            except Exception:
+                win_start = win_end = ""
+
         for src, rec in recs:
             # 只取直接子文件，别把子目录的文件算进来
             if not str(src).lower().startswith(prefix):
@@ -2074,6 +2327,11 @@ class Bridge:
             rest = str(src)[len(base) + 1:]
             if sep in rest or "/" in rest:
                 continue
+            # 限定在指定批次的时间窗内
+            if win_start:
+                when = rec.get("when") or ""
+                if when < win_start or (win_end and when >= win_end):
+                    continue
 
             action = (rec.get("action") or "")
             if action == "encoded":
@@ -2086,13 +2344,17 @@ class Bridge:
                 continue
 
             out_size = int(rec.get("out_size") or 0)
+            # 耗时：2026-12-13 起 state 里会存每条文件的 elapsed。
+            # 更早的记录没有这个字段，显示 "—" 而不是编一个数。
+            secs = float(rec.get("elapsed") or 0)
             rows.append({
                 "name": os.path.basename(src),
                 "state": state,
                 # 源体积直接从记录取，不用再探盘（文件可能已经不在了）
                 "size": _human_size(int(rec.get("src_size") or 0)),
                 "out_size": _human_size(out_size) if out_size else "—",
-                "elapsed": "—",       # state 里没存耗时，不编
+                "elapsed": (_human_duration(secs)
+                            if secs > 0 else "—"),
                 "error": rec.get("note") or "",
                 "detail": "",
                 "when": rec.get("when") or "",
@@ -2109,10 +2371,38 @@ class Bridge:
             "files": rows,
             "summary": {"total": len(rows), "ok": ok, "skip": sk, "err": er},
             "path": path,
+            # 硬件峰值/谷值/平均：从持久化的批次记录取（2026-12-13 起）。
+            # 取不到（2026-12-13 之前跑的批次）才退回内存里的本次统计，
+            # 再取不到就是空，前端显示"—"。
+            "hw": self._hw_for_path(path, task_id),
             # 这些记录都是终态，没有"还在跑"的文件
             "finished": True,
             "from_state": True,
         }
+
+    def _hw_for_path(self, path: str, task_id: str = "") -> Dict[str, Any]:
+        """
+        硬件指标：优先取指定批次，其次该路径最近一批，最后退回本次 session。
+
+        报告要能"回头看"，所以指标必须落盘（用户 2026-12-13 指出）。
+        老批次没有记录时退回内存统计 —— 至少同一个 session 里还看得到。
+        """
+        empty = {"enc": None, "io": None, "speed": None}
+        try:
+            target = os.path.abspath(path).lower()
+            for b in self.engine.state.batch_list():
+                if task_id and b.get("id") == task_id:
+                    hw = b.get("hw") or {}
+                    if any(hw.get(k) for k in empty):
+                        return {k: hw.get(k) for k in empty}
+                if (b.get("path") or "").lower() == target:
+                    hw = b.get("hw") or {}
+                    if any(hw.get(k) for k in empty):
+                        return {k: hw.get(k) for k in empty}
+                    break          # 只看最近一批，没有就往下走
+        except Exception:
+            pass
+        return self._hw_summary() or empty
 
     def report_rows(self, path: str, task_id: str = "") -> Dict[str, Any]:
         """
@@ -2127,7 +2417,9 @@ class Bridge:
             # 是内存对象，没重建）。这时从 state.json 的完成记录凑一份报告，
             # 否则「查看报告」返回 ok:false，前端静默什么都不显示 ——
             # 看起来就是"按钮点不了"（2026-12-11 用户报的）。
-            return self._report_from_state(path)
+            # task_id 在多批次场景下是批次 id，交给 _report_from_state
+            # 按它挑出对应的那一条（否则同路径点哪行都是同一份报告）。
+            return self._report_from_state(path, task_id)
 
         rows = []
         ok = sk = er = 0
@@ -2153,6 +2445,7 @@ class Bridge:
             "files": rows,
             "summary": {"total": len(job.tasks), "ok": ok, "skip": sk, "err": er},
             "path": job.path,
+            "hw": self._hw_summary(),
             "finished": job.processed,
         }
 

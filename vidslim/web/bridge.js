@@ -236,8 +236,134 @@
     }
   };
 
+  /* ============ 底栏：正在压缩 / 正在采样 ============
+     需求（用户 2026-12-12）：
+       · 只放"真在处理的文件"，路径+文件名原样抄过来
+       · 超长时慢速滚动，不截断成省略号（用户要看是哪个文件）
+       · 并发多路时每 3 秒换一条；单路不轮播
+       · 没任务时不显示，两块标签一起隐藏
+
+     ⚠️ 标签列宽由 CSS 定死（.now-label），不能跟着内容变 ——
+     否则切语言、换文件名时路径起点会左右跳。 */
+  const NOW_ROTATE_MS = 3000;
+  let nowRotateTimer = null;
+  let nowRotateIdx = 0;
+  let nowLastKey = '';       // 记录上一次渲染的"内容指纹"，没变就不重启动画
+
+  function _fitNowLine(boxId, text) {
+    const box = document.getElementById(boxId);
+    if (!box) return;
+    // 内容没变就不动 DOM，否则每 1 秒快照都会把滚动动画重置回开头
+    if (box.dataset.text === text) return;
+    box.dataset.text = text;
+
+    // 结构固定为「外层裁剪 + 内层滚动」：
+    // 外层管 overflow:hidden，内层管位移，两者分开动画才不会连带裁掉留白
+    let inner = box.querySelector('.now-inner');
+    if (!inner) {
+      box.textContent = '';
+      inner = document.createElement('span');
+      inner.className = 'now-inner';
+      box.appendChild(inner);
+    }
+    inner.textContent = text;
+    box.classList.remove('scrolling');
+
+    // 等一帧让浏览器算出真实宽度，再决定要不要滚
+    requestAnimationFrame(() => {
+      const over = inner.scrollWidth - box.clientWidth;
+      if (over <= 1) return;           // 没超长，正常显示
+      // 滚动距离 = 溢出量；速度约 40px/s，长文本读得完
+      const dist = over + 48;
+      box.style.setProperty('--marquee-dist', dist + 'px');
+      box.style.setProperty('--marquee-dur', Math.max(6, dist / 40) + 's');
+      box.classList.add('scrolling');
+    });
+  }
+
+  function renderNowBar(snap) {
+    const bar = document.getElementById('now-bar');
+    if (!bar) return;
+
+    const busy = !!snap.busy;
+    // 路径 + 文件名直接抄过来：src_path 就是完整路径，不再自己拼
+    const encList = (snap.active_files || [])
+      .map(f => f.path || f.name || '')
+      .filter(Boolean);
+    const samList = (snap.sampling_files || []).filter(Boolean);
+
+    // 都不在动 → 整块隐藏
+    if (!busy) {
+      if (!bar.hidden) {
+        bar.hidden = true;
+        clearInterval(nowRotateTimer);
+        nowRotateTimer = null;
+        nowRotateIdx = 0;
+        nowLastKey = '';
+      }
+      return;
+    }
+    bar.hidden = false;
+
+    /* 单行 + 压缩优先（用户 2026-12-12 明确要求）：
+       有在压的显示压缩，没有才显示采样；不做双行并列。
+       两件事同时发生时用户更关心"在压哪个文件"，采样只是扫描阶段的
+       背景动作，不值得单独占一行。 */
+    const showingEncode = encList.length > 0;
+    const list = showingEncode ? encList : samList;
+
+    // busy 为真但拿不到文件名 → 整块收起，别留个空标签杵在那
+    if (!list.length) {
+      bar.hidden = true;
+      clearInterval(nowRotateTimer);
+      nowRotateTimer = null;
+      return;
+    }
+
+    // 标签随类别切换。这里不走 data-i18n（一行里要显示两种文字），
+    // 由 JS 取当前语言的文案填进去
+    const labelEl = document.getElementById('now-label');
+    const nextLabel = window.t
+      ? window.t(showingEncode ? 'hw.now_encoding' : 'hw.now_sampling')
+      : '';
+    if (labelEl && nextLabel && labelEl.textContent !== nextLabel) {
+      labelEl.textContent = nextLabel;
+    }
+
+    const text = list[nowRotateIdx % list.length];
+    _fitNowLine('now-text', text);
+
+    // 轮播只看"当前显示的那一类"有几条：单条不轮
+    const multi = list.length > 1;
+    // 指纹带上类别：从"压 1 个"切到"采 1 个"时索引要复位，
+    // 否则 nowRotateIdx 还留着旧值，看起来像卡住了
+    const key = (showingEncode ? 'E' : 'S') + list.length;
+    if (key !== nowLastKey) {
+      nowLastKey = key;
+      nowRotateIdx = 0;
+    }
+
+    // 先清掉旧定时器再按需重建 —— 这个函数每次快照都会调，
+    // 不清就会出现 N 个定时器叠着跑，轮播快得看不清
+    if (nowRotateTimer) {
+      clearInterval(nowRotateTimer);
+      nowRotateTimer = null;
+    }
+    if (multi) {
+      nowRotateTimer = setInterval(() => {
+        nowRotateIdx += 1;
+        // 用最近一次快照重画（这段是轮播自己的心跳，不是数据变化）
+        if (window.LAST_SNAP) renderNowBar(window.LAST_SNAP);
+      }, NOW_ROTATE_MS);
+    } else {
+      nowRotateIdx = 0;
+    }
+  }
+
   /* 把后端结构转成 app.js 认得的结构 */
   function applySnapshot(snap) {
+    // 轮播定时器回调时要用最新快照，这里留一份引用
+    window.LAST_SNAP = snap;
     // 记住展开状态：后端不存这个，重绘时按前端自己的记录恢复
     const expandedBefore = {};
     (window.DATA || []).forEach(p => { expandedBefore[p.path] = p.expanded; });
@@ -260,6 +386,17 @@
       running: (j.active || 0) > 0,
       state: j.error ? 'err' : 'pending',
       scanning: j.scanning,
+      /* 报告列表显示"这份报告什么时候生成的"。
+         ⚠️ 这里是白名单重组，后端多给的字段不会自动透过来 ——
+         漏一行就等于该字段永远为空（2026-12-12 踩过：后端加了
+         last_done_at，这儿没写，界面上时间一直是空的）。 */
+      last_done_at: j.last_done_at || '',
+      /* 历史路径（有完成记录、但引擎里没有对应 job）。
+         报告列表靠它区分"能不能点开"和计数来源。 */
+      ghost: !!j.ghost,
+      ok_count: j.ok_count || 0,
+      skip_count2: j.skip_count2 || 0,
+      err_count: j.err_count || 0,
       files: (j.files || []).map(f => ({
         name: f.name,
         size: f.size,
@@ -1132,6 +1269,9 @@
     setHw('hw-io', hw.io);
     setHw('hw-speed', hw.speed);
 
+    /* 底栏中段：正在压缩 / 正在采样 */
+    renderNowBar(snap);
+
     // 完成后关机：跟随后端状态（每次触发后后端会自动复位）
     const chk = document.getElementById('opt-shutdown');
     if (chk && typeof snap.auto_shutdown === 'boolean') {
@@ -1584,7 +1724,11 @@
       }
     }
     if (btnPause) {
-      btnPause.disabled = !snap.running;
+      /* 只"没在跑"或"已经暂停"时禁用。
+         以前是开关语义（点一下暂停、再点一下继续），禁用了就点不到继续，
+         所以只在 !running 时禁。现在暂停和继续是两个按钮：
+         暂停中该点主按钮的「继续压缩」，暂停键自身禁用，语义才清楚。 */
+      btnPause.disabled = !snap.running || !!snap.paused;
     }
   }
 
@@ -2083,8 +2227,15 @@
        不够就弹确认框：确认 = 照常开始，取消 = 什么都不做
        （任务仍留在队列里，用户可以去清点文件再回来点开始）。 */
     start: function () {
+      /* 暂停中按主按钮 = 继续，不走 start。
+         start() 会重置批次（done_count / started_at），中途接着跑
+         会把进度条清零。按钮文案在 syncToolbar 里已经换成「继续压缩」。 */
+      if (window.LAST_SNAP && window.LAST_SNAP.paused) {
+        return call('resume');
+      }
       return checkDiskThen(function () { return call('start'); });
     },
+    /* 只暂停，不做切换。恢复走 start()（它内部按 paused 分流到 resume）。 */
     pause: function () { return call('pause'); },
 
     removeFolder: function (path) {

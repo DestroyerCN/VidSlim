@@ -542,7 +542,7 @@
           <div class="summary-cards" id="summary-cards"></div>
           <div class="report-list">
             <table>
-              <thead><tr><th data-i18n="web.report.col_name">文件名</th><th style="width:100px" data-i18n="web.tasks.col_status">状态</th><th style="width:100px" data-i18n="web.report.col_before">原始大小</th><th style="width:100px" data-i18n="web.report.col_after">压缩后</th><th style="width:80px" data-i18n="web.report.col_time">耗时</th></tr></thead>
+              <thead><tr><th data-i18n="web.report.col_name">文件名</th><th class="c-center" style="width:96px" data-i18n="web.tasks.col_status">状态</th><th style="width:110px" data-i18n="web.report.col_before">原始大小</th><th style="width:110px" data-i18n="web.report.col_after">压缩后</th><th style="width:88px" data-i18n="web.report.col_time">耗时</th></tr></thead>
               <tbody id="report-tbody"></tbody>
             </table>
           </div>
@@ -1016,7 +1016,18 @@
         <span class="hw-item"><span data-i18n="hw.disk_write">磁盘写</span> <b id="hw-io">—</b></span>
         <span class="hw-item"><span data-i18n="hw.speed">倍速</span> <b id="hw-speed">—</b></span>
       </div>
-      <span class="spacer"></span>
+      <!-- 底栏中段：正在压缩 / 正在采样。
+           **只有一行**：压缩优先 —— 有在压的显示压缩，否则显示采样，
+           都没有就整块隐藏（用户 2026-12-12 明确要求，不要双行）。
+
+           宽度策略：不用 spacer，改成 flex:1 吃掉左右之间的全部剩余空间，
+           左侧数字变宽时自动让位（左侧和右侧都锁 flex:none 不被压缩）。 -->
+      <div class="now-bar" id="now-bar" hidden>
+        <div class="now-line">
+          <span class="now-label" id="now-label">正在压缩：</span>
+          <span class="now-text" id="now-text"></span>
+        </div>
+      </div>
       <div class="shutdown-ctl">
         <!-- 顺序：文字 -> ⓘ -> 轨道。
              input/文字/轨道 必须同在一个 label 里当兄弟，勾选态的

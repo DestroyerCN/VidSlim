@@ -173,8 +173,16 @@ function renderReportList(){
        ① 根本没加路径 → 告诉用户去哪儿加
        ② 加了但一个都没跑完 → 说明是"还没报告"，不是"没路径"
      报告页看到"没添加路径"会莫名其妙（用户在报告页，不是添加页） */
-  const hasAnyDone = DATA.some(p => (p.files || []).some(
-    f => f.state && f.state !== 'pending' && f.state !== 'queued'));
+  /* 有没有"跑过"的路径。
+     ghost 行（有完成记录、引擎里没 job）**不带文件明细** —— 那要读几十条
+     记录，后端只给统计好的计数。所以原来的 `p.files.some(...)` 对 ghost
+     永远返回 false，界面直接走空状态、根本渲染不到下面（2026-12-13 踩过：
+     后端明明造了 ghost 行，报告页还是"当前没有报告"）。
+     有 ghost 就算有东西可看；普通行照旧看 file.state。 */
+  const hasAnyDone = DATA.some(p => p.ghost
+    ? (p.total || 0) > 0
+    : (p.files || []).some(
+        f => f.state && f.state !== 'pending' && f.state !== 'queued'));
   if(!DATA.length || !hasAnyDone){
     const noPath = !DATA.length;
     const title = noPath
@@ -192,7 +200,13 @@ function renderReportList(){
   }
   box.innerHTML = DATA.map(p=>{
     let ok=0, sk=0, er=0;
-    p.files.forEach(f=>{ if(f.state==='ok')ok++; else if(f.state==='skip')sk++; else if(f.state==='err')er++; });
+    if(p.ghost){
+      /* 历史路径（引擎里没这个 job，数据来自 state.json 的完成记录）：
+         不带逐文件明细，后端直接给好计数。 */
+      ok = p.ok_count || 0; sk = p.skip_count2 || 0; er = p.err_count || 0;
+    } else {
+      p.files.forEach(f=>{ if(f.state==='ok')ok++; else if(f.state==='skip')sk++; else if(f.state==='err')er++; });
+    }
     const failTxt = er
       ? t('web.report.fail', { n: `<b style="color:var(--err)">${er}</b>` })
       : t('web.report.fail', { n: 0 });
@@ -201,9 +215,19 @@ function renderReportList(){
        反斜杠当 JS 转义符吃掉：'G:\Videos\folder-c' 求值成 'G:Videos\u0002D'，
        DATA.find 永远匹配不上 → 点了没反应（踩过，用户 2026-12-10 报）。
        事件委托挂在容器上，id 从 dataset 取，原样传递不经任何转义。 */
+    /* 时间放在路径下面第二行，不挤在右侧那排数字里 ——
+       右侧要放 4 个计数，再加时间会把路径压得很短。
+       后端给的是 "2026-12-12 19:58:27"，这里保留年月日时分、去掉秒：
+       秒对"认出这是哪一批报告"没用，但**年份要留** ——
+       报告是长期留存的，跨年之后只写 12-12 分不清是哪一年
+       （用户 2026-12-12 问"能有年吗"）。 */
+    const when = (p.last_done_at || '').slice(0, 16);
     return `<div class="rrow" data-report-id="${escapeHtml(p.id)}">
-      <span class="rpath">${escapeHtml(p.path)}</span>
-      <span class="rmeta">${t('web.report.files', { n: p.files.length })}</span>
+      <span class="rmain">
+        <span class="rpath">${escapeHtml(p.path)}</span>
+        ${when ? `<span class="rtime">${escapeHtml(when)}</span>` : ''}
+      </span>
+      <span class="rmeta">${t('web.report.files', { n: p.ghost ? (p.total || 0) : p.files.length })}</span>
       <span class="rmeta">${t('web.report.ok', { n: `<b style="color:var(--ok)">${ok}</b>` })}</span>
       <span class="rmeta">${t('web.report.skip', { n: sk })}</span>
       <span class="rmeta">${failTxt}</span>
@@ -253,10 +277,16 @@ function _openReportInner(id){
   document.getElementById('report-body').style.display = 'flex';
 
   let ok=0, sk=0, er=0;
-  p.files.forEach(f=>{ if(f.state==='ok')ok++; else if(f.state==='skip')sk++; else if(f.state==='err')er++; });
+  /* ghost 行没有逐文件明细，用后端给好的计数，别先闪一串 0 */
+  if(p.ghost){
+    ok = p.ok_count || 0; sk = p.skip_count2 || 0; er = p.err_count || 0;
+  } else {
+    p.files.forEach(f=>{ if(f.state==='ok')ok++; else if(f.state==='skip')sk++; else if(f.state==='err')er++; });
+  }
+  const totalFiles = p.ghost ? (p.total || 0) : p.files.length;
   // 四个计数压成一行，不再各占一张卡
   document.getElementById('summary-cards').innerHTML = `
-    <span class="sum-item"><span class="num">${p.files.length}</span><span class="lbl">${t("web.hw.file_count")}</span></span>
+    <span class="sum-item"><span class="num">${totalFiles}</span><span class="lbl">${t("web.hw.file_count")}</span></span>
     <span class="sum-vsep"></span>
     <span class="sum-item ok"><span class="num">${ok}</span><span class="lbl">成功</span></span>
     <span class="sum-item skip"><span class="num">${sk}</span><span class="lbl">跳过</span></span>
@@ -268,11 +298,14 @@ function _openReportInner(id){
   renderReportRows(p.files.map(f=>({
     name: f.name, state: f.state, size: f.size,
     out_size: '—', elapsed: '—'
-  })), finished);
+  })), finished, null);   /* 硬件统计只有后端知道，先留空，下一步拉精确数据补上 */
 
   // 有后端时再拉一份精确数据（压缩后体积、耗时只有后端知道）
   if(typeof VSACT !== 'undefined' && typeof window.pywebview !== 'undefined'){
-    VSACT.openReport(p.path).then(res=>{
+    /* 第二个参数传 p.id：历史行（ghost）的 id 是批次 id，
+       后端据此只取那一批的文件和指标 —— 同路径跑过两次时，
+       点不同行要看不同结果。普通行的 id 就是路径，等价于不传。 */
+    VSACT.openReport(p.path, p.ghost ? p.id : '').then(res=>{
       if(res && res.ok && reportFor === id) renderReportData(res);
     });
   }
@@ -281,14 +314,14 @@ function _openReportInner(id){
 }
 
 /* 只重画表格行 */
-function renderReportRows(files, finished){
+function renderReportRows(files, finished, hw){
   document.getElementById('report-tbody').innerHTML = files.map(f=>`
     <tr><td>${escapeHtml(f.name)}</td>
-        <td>${badge(f.state)}</td>
+        <td class="c-center">${badge(f.state)}</td>
         <td>${f.size || '—'}</td>
         <td>${f.out_size || '—'}</td>
         <td>${f.elapsed || '—'}</td></tr>`).join('');
-  renderMetrics(finished);
+  renderMetrics(finished, hw);
 }
 
 /* 后端回报的完整报告数据 */
@@ -302,7 +335,7 @@ function renderReportData(res){
     <span class="sum-item err"><span class="num">${s.err||0}</span><span class="lbl">失败</span></span>`;
   const finished = !!res.finished;
   document.getElementById('report-warn').style.display = finished ? 'none' : 'flex';
-  renderReportRows(res.files || [], finished);
+  renderReportRows(res.files || [], finished, res.hw || null);
 }
 
 /* 从任务列表右键进入 */
@@ -311,20 +344,47 @@ function openReportCtx(){
 }
 
 /* 运行指标：整批完成时才有数字，未完成只写一句话 */
-function renderMetrics(finished){
+function renderMetrics(finished, hw){
   const grid = document.getElementById('metric-grid');
   if(!finished){
     grid.innerHTML = `<span class="v" style="grid-column:1/-1;color:var(--text-3)">${t("web.hw.pending")}</span>`;
     return;
   }
+  /* 数据来自后端 hwstats（底栏每 5 秒采一次的那批点），
+     不是写死的示例值。结构：{enc:{min,max,avg,n}, io:{...}, speed:{...}}。
+     取不到的项是 null（比如重开软件后看历史报告 —— 统计只在本次 session 里
+     累积），这时整行显示 —，不要编一个数字出来。 */
+  const fmt = (v, unit, digits) => (
+    typeof v === 'number' && isFinite(v)
+      ? v.toFixed(digits) + unit
+      : '—'
+  );
+  const pick = (key, unit, digits) => {
+    const s = (hw && hw[key]) || null;
+    if(!s) return ['—', '—', '—'];
+    return [fmt(s.max, unit, digits), fmt(s.min, unit, digits),
+            fmt(s.avg, unit, digits)];
+  };
   const rows = [
-    [t('web.hw.gpu_load'), '61%', '12%', '47%'],
-    [t('web.hw.write_rate'), '142.7 MB/s', '8.4 MB/s', '73.2 MB/s'],
-    [t('web.hw.speed'), '4.80x', '1.20x', '2.90x'],
+    [t('web.hw.gpu_load'), ...pick('enc', '%', 0)],
+    [t('web.hw.write_rate'), ...pick('io', ' MB/s', 1)],
+    [t('web.hw.speed'), ...pick('speed', 'x', 2)],
   ];
-  grid.innerHTML = `<span class="k">${t("web.hw.item")}</span><span class="k">${t("web.hw.peak")}</span><span class="k">${t("web.hw.low_avg")}</span>` +
+  /* 四列：项目 / 峰值 / 谷值 / 平均。
+     原来是三列，谷值和平均挤在同一格里写成 "12% / 47%" ——
+     两段文字长度不一，把列宽撑得忽宽忽窄，看上去"峰值离谷值太远、
+     平均又贴着谷值"（用户 2026-12-12 反馈）。
+     拆成独立的列 + 统一左对齐，每个数字各占一个固定宽度，列就齐了。 */
+  grid.innerHTML =
+    `<span class="k">${t("web.hw.item")}</span>` +
+    `<span class="k">${t("web.hw.peak")}</span>` +
+    `<span class="k">${t("web.hw.low")}</span>` +
+    `<span class="k">${t("web.hw.avg")}</span>` +
     rows.map(([k, peak, low, avg]) =>
-      `<span>${k}</span><span class="v">${peak}</span><span class="v">${low} / ${avg}</span>`
+      `<span class="mk">${k}</span>` +
+      `<span class="v">${peak}</span>` +
+      `<span class="v">${low}</span>` +
+      `<span class="v">${avg}</span>`
     ).join('');
 }
 

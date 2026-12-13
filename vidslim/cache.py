@@ -310,6 +310,12 @@ class TaskState:
         # 上次退出时是不是暂停状态。暂停是用户明确的选择，不该因为关了
         # 软件就变成"继续跑" —— 重启后按它恢复。
         self.paused: bool = False
+        # 批次级报告数据：{batch_id: {path, when, elapsed, files, hw}}。
+        # batch_id = "路径|起跑时刻"，同一条路径跑两次是不同的批次，
+        # 报告列表各占一行（用户 2026-12-13 定的：用时间区分）。
+        # 硬件指标（峰值/谷值/平均）只有这一层能存 —— 它们是整批统计的，
+        # 拆给单个文件没有意义。
+        self.batches: Dict[str, Dict[str, Any]] = {}
         self._dirty = False
         # 同 SampleCache：save() 序列化 completed 时，扫描线程可能正在
         # 读、处理线程正在 mark_done，需要加锁避免迭代中被改。
@@ -331,6 +337,9 @@ class TaskState:
                 and all(isinstance(v, int) for v in win)):
             self.window_pos = [int(win[0]), int(win[1])]
         self.paused = bool(data.get("paused"))
+        batches = data.get("batches")
+        if isinstance(batches, dict):
+            self.batches = batches
 
     def save(self) -> None:
         # 没变化就不写盘：减少无谓 IO，也避免多个实例互相覆盖
@@ -344,6 +353,7 @@ class TaskState:
                 "completed": self.completed,
                 "window_pos": self.window_pos,
                 "paused": self.paused,
+                "batches": self.batches,
             })
             self._dirty = False
 
@@ -417,7 +427,7 @@ class TaskState:
 
     def mark_done(self, src_path: str, action: str, out_path: str = "",
                   src_size: int = 0, out_size: int = 0, note: str = "",
-                  rule_sig: str = "") -> None:
+                  rule_sig: str = "", elapsed: float = 0.0) -> None:
         """
         action: encoded / skipped / failed
 
@@ -425,6 +435,10 @@ class TaskState:
         **必须记下来**：下次换一套参数（比如降质量）跑同一路径时，
         旧成品是用别的参数压的，不能直接当成"已完成"复用 ——
         否则成品体积会被当成预估，跳过判断就会永远说"够瘦了"。
+
+        elapsed 是这个文件实际耗时（秒）。跳过的文件不花时间，记 0。
+        报告表的「耗时」列靠它 —— 以前没存，那一列永远是"—"，
+        而耗时恰恰是看报告最想知道的东西之一（用户 2026-12-13 指出）。
         """
         with self._lock:
             self.completed[src_path] = {
@@ -434,9 +448,68 @@ class TaskState:
                 "out_size": out_size,
                 "note": note,
                 "rule_sig": rule_sig,
+                "elapsed": round(float(elapsed or 0.0), 1),
                 "when": time.strftime("%Y-%m-%d %H:%M:%S"),
             }
             self._dirty = True
+
+    # ---- 批次级报告数据 ----
+
+    # 上限：超过就滚掉最旧的。state.json 现在 33KB/101 条，
+    # 不设限的话长期使用会一直涨（用户 2026-12-13 定的 200）。
+    MAX_BATCHES = 200
+
+    @staticmethod
+    def batch_id(path: str, started_at: str) -> str:
+        """
+        批次标识 = 路径 + 起跑时刻。
+
+        同一条路径跑两次是两个不同的批次（时间必然不同），报告列表各占一行 ——
+        这是用户要的："重复压缩时间肯定不一样，所以可以区分"。
+        """
+        return "%s|%s" % (os.path.abspath(path), started_at)
+
+    def mark_batch(self, path: str, started_at: str, elapsed: float,
+                   files: int, hw: Dict[str, Any],
+                   ok: int = 0, skip: int = 0, err: int = 0) -> str:
+        """
+        记一批的汇总（含硬件指标），返回 batch_id。
+
+        hw 形如 {"enc": {"min","max","avg","n"}, "io": ..., "speed": ...}，
+        取不到的项可以是 None —— 报告里显示"—"，别编数字。
+        """
+        bid = self.batch_id(path, started_at)
+        with self._lock:
+            self.batches[bid] = {
+                "path": os.path.abspath(path),
+                "when": started_at,
+                "saved": time.strftime("%Y-%m-%d %H:%M:%S"),
+                "elapsed": round(float(elapsed or 0.0), 1),
+                "files": int(files or 0),
+                "ok": int(ok or 0),
+                "skip": int(skip or 0),
+                "err": int(err or 0),
+                "hw": hw or {},
+            }
+            self._trim_batches()
+            self._dirty = True
+        return bid
+
+    def _trim_batches(self) -> None:
+        """超过上限时按时间滚掉最旧的。调用方已持有锁。"""
+        if len(self.batches) <= self.MAX_BATCHES:
+            return
+        ordered = sorted(self.batches.items(),
+                         key=lambda kv: (kv[1].get("when") or ""))
+        for bid, _ in ordered[:len(self.batches) - self.MAX_BATCHES]:
+            del self.batches[bid]
+
+    def batch_list(self) -> List[Dict[str, Any]]:
+        """所有批次，最近的排前面。给报告列表用。"""
+        with self._lock:
+            items = [dict(v, id=k) for k, v in self.batches.items()]
+        items.sort(key=lambda r: (r.get("when") or ""), reverse=True)
+        return items
 
     def forget(self, src_path: str) -> None:
         with self._lock:

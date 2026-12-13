@@ -27,6 +27,7 @@
 
 import os
 import random
+import time
 from typing import List
 
 from . import engine as engine_mod
@@ -136,6 +137,13 @@ def build_jobs(seed: int = 20261210) -> List[FolderJob]:
         job.scan_done = len(job.tasks)
         job.scan_total = len(job.tasks)
         job.scan_stage = "done"
+        # 报告列表要显示"这份报告什么时候生成的"。真实数据取自
+        # state.json 的 completed 记录，而假任务不落盘、没有那条记录，
+        # 于是列表里这一格是空的（用户 2026-12-12 指出调试数据没时间）。
+        # 这里按序号倒排一个近期时间，看起来像刚跑完的几批。
+        job.debug_done_at = time.strftime(
+            "%Y-%m-%d %H:%M:%S",
+            time.localtime(time.time() - (len(_PLAN) - gi) * 1800))
         jobs.append(job)
 
     return jobs

@@ -345,6 +345,17 @@ tr.sub-row.collapsed{display:none}
 .badge{display:inline-flex;align-items:center;justify-content:center;gap:5px;
   font-size:12px;padding:3px 9px;border-radius:20px;font-weight:500;
   min-width:62px;white-space:nowrap}
+/* 报告表的「状态」列整体居中：内容（徽章）本来就是居中的，
+   偏的是**表头** —— 全局 thead th 是 text-align:left，于是"状态"
+   两个字贴着左边缘，徽章却在列中，看着就对不上（用户 2026-12-12 反馈）。
+   这里把这一列的表头和单元格一起居中，两者才在同一条竖中线上。
+   ⚠️ 别把徽章改成 justify-content:flex-start（试过）——
+   那是把内容也改成左对齐，方向反了。 */
+.report-list th.c-center,
+.report-list td.c-center{text-align:center}
+/* 宽度固定的窄列（状态/大小/耗时）用这一条统一居中，
+   数据短、列宽大，居中比左对齐更稳；文字长的「文件名」列保持左对齐。 */
+.report-list td.c-center .badge{justify-content:center}
 /* 未处理：中性灰，无底色强调 —— 它是最"无信息量"的状态 */
 .badge.pending{background:var(--skip-a14);color:var(--text-2)}
 /* 已跳过：加深一档的灰 + 更暗的底，与未处理拉开差异，且暗示"不会处理" */
@@ -395,17 +406,73 @@ tr.sub-row.collapsed{display:none}
 .strip-row2 .pct .sign{width:12px;text-align:left;flex:none}
 
 /* ============ 全局固定栏（所有页面常驻） ============ */
-/* 底栏：左右内距和内容区一致（--gutter），元素才和上方表格对齐 */
+/* 底栏：左右内距和内容区一致（--gutter），元素才和上方表格对齐。
+   文字整体上提 1px —— 实测各元素中线比栏中线偏下 0.5px（34px 高扣掉
+   1px 上边框后内容区 33px、中心落在 x.5，而文字行高取整），肉眼看略沉底。
+   ⚠️ 不能用 padding-top：加了 padding 内容区跟着变矮，中线一起下移，
+   相对偏移根本没变（试过，Δ 还是 0.5px）。必须用 transform 平移。 */
 .global-bar{
   display:flex;align-items:center;gap:16px;flex:none;
   padding:0 var(--gutter);height:34px;
   border-top:1px solid var(--border-soft);font-size:12px;color:var(--text-3);
   background:var(--window);
 }
+/* 只平移内容，不动盒子：盒子不动，边框和背景就不会跟着歪 */
+.global-bar>*{transform:translateY(-1px)}
 .global-bar .spacer{flex:1}
-.hw-group{display:flex;align-items:center;gap:18px}
-.hw-item{display:flex;align-items:center;gap:6px}
+/* 左右两组都不许被压缩：log 抢空间时不能把「磁盘写」「倍速」挤成两行。
+   flex:none = 不放大也不收缩，保持内容本来的宽度。 */
+.hw-group{display:flex;align-items:center;gap:18px;flex:none}
+.hw-item{display:flex;align-items:center;gap:6px;flex:none;white-space:nowrap}
 .hw-item b{color:var(--text-2);font-weight:600;font-variant-numeric:tabular-nums}
+
+/* ---- 底栏中段：正在压缩 / 正在采样 ----
+   占满左右两侧之间的全部剩余空间（flex:1），左宽就窄、左窄就宽。
+   空闲时 hidden，整块不占位，左右回到原来的分布。
+
+   min-width:0 是关键：flex 子项默认 min-width:auto（内容宽度），
+   不设 0 的话内容再长也压不下去，反而会把左侧数字挤走。
+
+   标签列定宽（不是 min-width）：中/英/日的「正在压缩：」「Encoding: 」
+   长短差很多，不定宽的话路径的起点会随语言跳，看起来像在抖。 */
+/* flex:1 1 0 = 基础宽度 0、只按剩余空间分配，这才是"吃满但不撑破"。
+   min-width:0 必须留着 —— flex 子项默认 min-width:auto（=内容宽），
+   不设 0 的话内容再长也压不下去，会把左侧数字挤走。
+
+   只有一行：压缩优先，两个状态共用这一行的标签和路径。 */
+.now-bar{
+  display:flex;flex-direction:column;justify-content:center;
+  flex:1 1 0;min-width:0;max-width:900px;
+  margin:0 4px;
+  line-height:15px;
+}
+.now-bar[hidden]{display:none}
+.now-line{
+  display:flex;align-items:center;
+  min-width:0;height:15px;
+}
+/* 标签不压缩、不换行。宽度取"最长那个语言"的富余量 */
+.now-label{
+  flex:none;width:70px;
+  color:var(--text-3);white-space:nowrap;
+}
+/* 路径格：单行，超出用跑马灯（由 JS 加 .scrolling） */
+.now-text{
+  flex:1;min-width:0;
+  color:var(--text-2);white-space:nowrap;
+  overflow:hidden;position:relative;
+}
+/* 跑马灯：内容整体左移。位移量与时长由 JS 按实际宽度算，
+   长文本走得快、短文本走得慢，保证"读得完"而不是按固定速度拖。 */
+.now-text .now-inner{display:inline-block;white-space:nowrap}
+.now-text.scrolling .now-inner{
+  animation:now-marquee var(--marquee-dur, 12s) linear infinite;
+  padding-right:48px;   /* 尾巴留白，滚动到末尾能和下一次接上 */
+}
+@keyframes now-marquee{
+  0%   {transform:translateX(0)}
+  100% {transform:translateX(calc(-1 * var(--marquee-dist, 0px)))}
+}
 .opt-check{display:flex;align-items:center;gap:7px;cursor:pointer;color:var(--text-2)}
 .cb-circle{
   appearance:none;-webkit-appearance:none;width:16px;height:16px;border-radius:50%;
@@ -779,22 +846,79 @@ tr.sub-row.collapsed{display:none}
 .sum-vsep{width:1px;height:14px;background:var(--border-soft)}
 
 /* ===== 报告列表（点侧边栏直接进入时显示） ===== */
-.rlist{flex:1;margin:0 22px 16px;overflow:auto;border:1px solid var(--border-soft);border-radius:var(--radius);background:var(--panel)}
-.rlist .rrow{display:flex;align-items:center;gap:14px;padding:13px 16px;border-bottom:1px solid var(--border-soft);cursor:pointer}
-.rlist .rrow:last-child{border-bottom:none}
-.rlist .rrow:hover{background:var(--card)}
-.rlist .rpath{flex:1;min-width:0;color:var(--text);font-weight:600;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* 底部不留 border：最后一行自己带 border-bottom，
+   两个都留会叠成 2px 的双线，看着比其它分割线粗一倍。
+   圆角处靠 overflow:hidden 收口，不会露出缺口。 */
+.rlist{
+  /* 按内容收缩，不撑满 —— flex:1 会把容器拉到页面最底部，
+     于是容器的底边框跑到几百像素之外，最后一行下面空一大片，
+     看起来就是"该收口的地方没有线"（用户 2026-12-12 两次反馈）。
+     这里改成 flex:0 + 高度自适应，容器正好裹住这几行，
+     底边框紧贴最后一行。行多到超出屏幕时由 max-height 兜住、内部滚动。 */
+  flex:0 1 auto;min-height:0;max-height:100%;
+  margin:0 22px 16px;overflow:auto;
+  border:1px solid var(--border);
+  border-radius:var(--radius);background:var(--panel);
+}
+/* 分块：路径一行、时间一行，靠左堆叠；右侧四个计数保持一行。
+   用 align-items:center 让右侧那排数字在整块高度里居中，不贴顶。 */
+.rlist .rrow{
+  display:flex;align-items:center;gap:14px;padding:11px 16px;
+  /* 分割线用 --border 而不是 --border-soft：soft 太淡，
+     只有一行时几乎看不出有行结构（用户 2026-12-12 反馈）。
+     队列列表也用 soft，但那边行更紧凑、有 hover，观感够；
+     报告行更松，同样的线就"消失"了。 */
+  border-bottom:1px solid var(--border);
+  cursor:pointer;transition:background .12s;
+}
+/* 最后一行不画底线：容器自身有完整的 1px 边框，底边就是那根"收口线"。
+   如果这里也画，会和容器边框叠成 2px 的双线，而且被圆角切掉两端。 */
+.rlist .rrow:last-child{
+  border-bottom:none;
+}
+.rlist .rrow:hover{background:var(--lift-2)}
+/* 左侧主块：路径 + 时间竖排 */
+.rlist .rmain{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.rlist .rpath{color:var(--text);font-weight:600;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* 时间：小一号、弱化，不抢路径的视觉重心 */
+.rlist .rtime{font-size:11.5px;color:var(--text-3);font-variant-numeric:tabular-nums}
 .rlist .rmeta{font-size:12px;color:var(--text-3);font-variant-numeric:tabular-nums;flex:none}
 .rlist .rmeta b{color:var(--text-2);font-weight:600}
 .rlist .rarrow{color:var(--text-3);font-size:12px;flex:none}
 .report-list{flex:1;margin:0 22px 16px;overflow:auto;border:1px solid var(--border-soft);border-radius:var(--radius);background:var(--panel)}
+/* 报告表的列宽：文件名列吃掉剩余空间，其余按 th 上的 width 固定。
+   没有 table-layout:fixed 时 width 只是"建议值"，"6298.1 MB" 这种长数字
+   会把「原始大小」挤到折行（用户 2026-12-13 截图指出）。
+   设成 fixed 后列宽严格按表头算，文件名列给 auto 兜住剩余宽度。 */
+.report-list table{table-layout:fixed}
+.report-list th{white-space:nowrap}
+.report-list td{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .report-warn{display:flex;gap:10px;align-items:center;margin:0 22px 16px;padding:12px 14px;border-radius:var(--radius);background:var(--warn-a12);color:var(--warn);font-size:13px;line-height:1.6}
 .report-warn .i{flex:none}
 .metrics{margin:0 22px 16px;border:1px solid var(--border-soft);border-radius:var(--radius);background:var(--panel);padding:14px 16px}
 .metrics h4{font-size:12.5px;font-weight:600;color:var(--text-2);margin-bottom:10px}
-.metric-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px 20px;font-size:12.5px;color:var(--text-2)}
-.metric-grid .k{color:var(--text-3);font-size:11.5px}
-.metric-grid .v{font-variant-numeric:tabular-nums}
+/* 运行指标：四列（项目 / 峰值 / 谷值 / 平均），各列独立定宽并左对齐。
+   原来三列、谷值和平均挤在一格写成 "12% / 47%"，两段长度不一，
+   列宽被内容撑得忽宽忽窄 —— 看起来就是"峰值离谷值太远、平均又贴着谷值"。
+   数值列用固定宽度而不是 1fr：'1fr' 会把三列拉到等分整个面板，
+   一旦某个值是 "—"（历史报告没有本次 session 的采样），
+   三个短横线就被摊得东一个西一个，隔着老远（用户 2026-12-13 指出）。
+   固定 96px 后数字靠在一起，读起来是一组而不是三根孤立的横线。 */
+.metric-grid{
+  display:grid;
+  grid-template-columns:minmax(120px,max-content) repeat(3, 96px);
+  gap:9px 24px;
+  font-size:12.5px;color:var(--text-2);
+  text-align:left;
+  justify-content:start;
+}
+.metric-grid .k{color:var(--text-3);font-size:11.5px;text-align:left}
+.metric-grid .mk{color:var(--text-3);font-size:12px;text-align:left}
+/* tabular-nums：数字等宽，列与列之间不会因为 "1" 比 "8" 窄而参差 */
+.metric-grid .v{
+  font-variant-numeric:tabular-nums;
+  text-align:left;
+}
 /* 系统滚动条不占布局（滚轮、键盘、拖动滚轮都照常能滚）。
    视觉上的滚动条由 overlayscroll.js 画成悬浮细条，
    表格宽度怎么算和它无关 —— 和腾讯文档的做法一致。 */
@@ -1542,7 +1666,10 @@ tr.sub-row.collapsed{display:none}
 
 /* 关机开关：文字 -> ⓘ -> 轨道（ⓘ 在 label 内参与排版，
    点击它不切开关由 app.js 拦住） */
-.shutdown-ctl{position:relative;display:flex;align-items:center;gap:5px}
+/* margin-left:auto 让它恒靠右 —— 底栏中段是 flex:1，没有它右侧会被
+   推着贴到 log 后面；空闲时（log 隐藏）也要留在最右。 */
+.shutdown-ctl{position:relative;display:flex;align-items:center;gap:5px;
+  margin-left:auto;flex:none;white-space:nowrap}
 
 /* 开关：轨道 34×18，滑块 14。开是品牌蓝，关是灰 */
 .switch{display:flex;align-items:center;gap:7px;cursor:pointer;user-select:none}
