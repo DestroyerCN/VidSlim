@@ -112,6 +112,44 @@ def main():
     check("不入队的路径也照常统计", s2["total"] == len(will2),
           "total=%s 应为 %d" % (s2["total"], len(will2)))
 
+    # ---------------------------------------------------------------
+    print("\n[4] 重启后（engine.jobs 为空）也要显示对的数")
+    # ---------------------------------------------------------------
+    # 这是 2026-12-13 用户第二次报的场景：关掉软件再打开，路径只在
+    # queue.json 里，engine.jobs 是空的。只数 job.tasks 会得 0，
+    # 界面就成了「0 / 0」而上面统计条还写着「可压缩 4」。
+    tmp3 = os.path.join(tmp, "c")
+    os.makedirs(tmp3, exist_ok=True)
+    qpath = os.path.join(tmp3, "q.json")
+    eng3 = make_engine(tmp3)
+    qt = eng3.job_store.add_task(FIX, "default", "默认规则")
+    qt.file_count = 27
+    qt.skip_count = 23
+    qt.checked = True
+    # 关键：不扫描，engine.jobs 保持为空，模拟重启
+    check("前置：engine.jobs 是空的", len(eng3.jobs_snapshot()) == 0,
+          len(eng3.jobs_snapshot()))
+    check("重启后按队列摘要算（file-skip）", eng3.snapshot()["total"] == 4,
+          "total=%s 应为 4" % eng3.snapshot()["total"])
+
+    qt.checked = False
+    check("重启后取消勾选归零", eng3.snapshot()["total"] == 0,
+          eng3.snapshot()["total"])
+    qt.checked = True
+    check("重启后重新勾选恢复", eng3.snapshot()["total"] == 4,
+          eng3.snapshot()["total"])
+
+    # 会话内已扫过的不该被重复数一遍（job.tasks 和 queue 各数一次）
+    eng4 = make_engine(os.path.join(tmp, "d"))
+    job4 = eng4.add_folder(FIX, scan=False)
+    eng4.job_store.add_task(FIX, "default", "默认规则")
+    eng4.enqueue_scan([job4])
+    eng4.scan_jobs_wait(timeout=180)
+    will4 = [t for t in job4.tasks
+             if t.status == "pending" and t.plan and t.plan.will_encode]
+    check("扫过的路径不重复计数", eng4.snapshot()["total"] == len(will4),
+          "total=%s 应为 %d" % (eng4.snapshot()["total"], len(will4)))
+
     print()
     print("=" * 60)
     print("结果：通过 %d　失败 %d" % (PASS, FAIL))

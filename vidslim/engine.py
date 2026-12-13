@@ -3008,10 +3008,34 @@ class Engine:
                 shown_done = self.done_count
                 progress = min(1.0, self.done_count / self.batch_total)
             else:
+                # 没跑过时按勾选状态实时数一遍要压的。
+                #
+                # ⚠️ 两种数据来源都要数，缺一不可：
+                #   ① engine.jobs 里的 task（本次会话扫过的）
+                #   ② queue.json 里的 QueueTask（**重启后**路径只在队列里，
+                #      engine.jobs 是空的 —— 只数 ① 会得 0，界面显示
+                #      "0 / 0" 而上面统计条明明写着"可压缩 4"）
+                # 2026-12-13 用户第二次报的就是这个：勾选了却显示 0/0。
+                #
+                # ② 的算法必须和 bridge.task_view() 一致：优先用 job 的
+                # encode_count，没有 job 就 file_count - skip_count
+                # （skip_count 已含"复用成品"，减法才对得上）。
+                counted_paths = {j.path for j in counted}
                 shown_total = sum(
                     1 for j in counted for t in j.tasks
                     if t.status == Status.PENDING
                     and t.plan and t.plan.will_encode)
+                try:
+                    for qt in self.job_store.tasks:
+                        if not getattr(qt, "checked", True):
+                            continue
+                        # 本次会话已经扫过这条路径：上面已经数过，别重复
+                        if qt.path in counted_paths:
+                            continue
+                        shown_total += max(0, int(qt.file_count or 0)
+                                           - int(qt.skip_count or 0))
+                except Exception:
+                    pass
                 shown_done = 0
                 progress = 0.0
 
