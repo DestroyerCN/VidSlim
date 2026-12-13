@@ -80,6 +80,17 @@ Availability is **probed, not inferred from the GPU model** — the program actu
 encodes a single test frame and only accepts what succeeds. Trust the badge shown
 in the UI. With no hardware encoder, software encoding still works — just slower.
 
+> Specs marked ⚠️ are derived rather than locally validated:
+> the quality-tier CQ values (`QUALITY_CQ_TABLE`) and the VMAF calibration
+> were measured on NVENC only; AMD / Intel and software encoders reuse them,
+> and their CQ scales are not strictly equivalent. The concurrent-encode
+> default uses an engine-count table for known dual-engine AMD / Intel models
+> and assumes one engine otherwise.
+>
+> ⚠️ 标注项未在本机验证：画质档位的 CQ 数值与 VMAF 标定均基于 NVENC；
+> AMD / Intel 与软件编码沿用同一组数值，各家 CQ 刻度并不严格等价。
+> 并发默认值对已知的双引擎 AMD / Intel 型号查表，其余按单引擎假设。
+
 ## 本地开发 | Local Development
 
 ```bash

@@ -9,7 +9,11 @@ Compress every video in a folder in a few steps, with minimal quality loss.
 - **Batch compression**：Process a whole folder in one run; videos are queued automatically.
 
 - **画质优先**：以 VMAF 为基准标定画质档位，压小体积的同时保持观感。
+  （档位在 NVIDIA 硬件编码上标定；AMD / Intel 与软件编码沿用同一套数值，
+  观感可能略有出入，可自行调整档位。）
 - **Quality first**：Quality tiers are calibrated against VMAF, so file size drops without visible loss.
+  (Tiers are calibrated on NVIDIA hardware encoding; AMD / Intel and software encoding reuse
+  the same values and may look slightly different — adjust the tier if needed.)
 
 - **先估算再压**：扫描后给出可压缩数量、预计压后体积与耗时，再决定是否开始。
 - **Estimate before encoding**：Scanning reports how many files will be compressed, the estimated output size and time, before anything starts.
@@ -145,6 +149,11 @@ H.264 体积最大（约为 AV1 的两倍）但兼容性最好 —— 老旧播�
 **关于编码方式**：「自动」会优先用硬件编码器，没有可用的才退到软件；
 「硬件编码」强制用硬件，本机没有就会报错（不会偷偷换软件，免得你以为硬件跑通了）；
 「软件编码」强制用 CPU，画质与体积可能略好，但速度约为硬件的十分之一。
+
+**关于画质档位**：五档的 CQ 数值是在 NVIDIA 硬件编码器上实测标定的
+（CQ 34 对应 VMAF 94）。AMD / Intel 的硬件编码器与软件编码沿用同一组数值 ——
+各家的 CQ 刻度并不完全等价，用这两类编码器时观感可能比标定值偏轻或偏重，
+觉得不合适就自己在界面上调一档。
 
 > 「跳过门槛」与「最小收益」是两个独立的判断：前者避免白跑一遍，
 > 后者防止跑完发现没省下空间。两者都可调，调宽后会有更多文件参与压缩。
