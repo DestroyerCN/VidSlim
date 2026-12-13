@@ -136,6 +136,75 @@
   }
 
   /* 读实际生效的强调色（可能是 --accent-source，也可能来自内置主题） */
+  /* 把任意 CSS 颜色表达式算成 [r,g,b]。
+     要处理三种情况：
+       1. 直接是 #hex / rgb()  → 正则解析
+       2. color-mix(in srgb, A p%, B)  → **自己算**，不指望浏览器
+       3. 其它（color(srgb …)）       → 挂临时元素让浏览器求值
+
+     为什么 color-mix 要自己算：把 `color-mix(...)` 赋给临时元素的 color
+     再读 computedStyle，在部分 WebView2 / headless 环境下拿回来仍是
+     原表达式（没求值），解析直接失败。整个可读性调整就静默失效，
+     界面上一点异常都看不出来（2026-12-13 折腾了很久才发现）。
+     srgb 空间的混合是线性加权，自己算既准又不依赖渲染。 */
+  var _cvEl = null;
+
+  function _mixColor(str) {
+    var m = str.match(/^color-mix\(\s*in\s+srgb\s*,\s*(.+)\)$/i);
+    if (!m) return null;
+    /* 拆成若干 "颜色 百分比" 项。颜色里不会有逗号（hex / rgb 除外），
+       本项目只用 hex 和 var(...)，够用。 */
+    var parts = m[1].match(/([^,\s]+)\s*([\d.]+%)?/g);
+    if (!parts || parts.length < 2) return null;
+    var acc = [0, 0, 0], total = 0;
+    for (var i = 0; i < parts.length; i++) {
+      var pm = parts[i].trim().match(/^(.+?)\s*([\d.]+%)?$/);
+      if (!pm) return null;
+      var c = _parseColor(pm[1].trim());
+      if (!c) {
+        /* 可能是 var(--x)，交给浏览器求值后再解析 */
+        c = _resolveViaDom(pm[1].trim());
+        if (!c) return null;
+      }
+      var w = pm[2] ? parseFloat(pm[2]) / 100 : (100 / parts.length) / 100;
+      acc[0] += c[0] * w; acc[1] += c[1] * w; acc[2] += c[2] * w;
+      total += w;
+    }
+    if (total <= 0) return null;
+    return [acc[0] / total, acc[1] / total, acc[2] / total];
+  }
+
+  function _resolveViaDom(cssColor) {
+    if (!cssColor) return null;
+    if (!_cvEl) {
+      _cvEl = document.createElement('span');
+      _cvEl.style.cssText =
+        'position:absolute;left:-9999px;top:0;width:0;height:0';
+      document.body.appendChild(_cvEl);
+    }
+    _cvEl.style.color = '';
+    _cvEl.style.color = cssColor;
+    return _parseColor(getComputedStyle(_cvEl).color);
+  }
+
+  function _resolveColor(cssColor) {
+    if (!cssColor) return null;
+    cssColor = String(cssColor).trim();
+    var direct = _parseColor(cssColor);
+    if (direct) return direct;
+    /* var(--x) 先换成实际值再递归 */
+    var vm = cssColor.match(/^var\(\s*(--[\w-]+)\s*(?:,\s*(.+))?\)$/);
+    if (vm) {
+      var vv = getComputedStyle(document.documentElement)
+        .getPropertyValue(vm[1]).trim();
+      if (!vv && vm[2]) vv = vm[2].trim();
+      return vv ? _resolveColor(vv) : null;
+    }
+    var mixed = _mixColor(cssColor);
+    if (mixed) return mixed;
+    return _resolveViaDom(cssColor);
+  }
+
   function _currentAccent() {
     var v = getComputedStyle(document.documentElement)
       .getPropertyValue('--accent-source').trim();
@@ -146,28 +215,43 @@
 
   function syncOnAccent() {
     var root = document.documentElement;
-    var rgb = _parseColor(_currentAccent());
+    var rgb = _resolveColor(_currentAccent());
     /* 拿不到颜色就别乱改，退回白字（深色强调是默认情况） */
     var onAccent = '#ffffff';
     if (rgb) onAccent = _luminance(rgb) > 0.55 ? '#101216' : '#ffffff';
     root.style.setProperty('--on-accent', onAccent);
   }
 
-  /* ---- 强调色当文字用时的可读性 ----
-     选中项（.nav-item.active / .n-item.active）的**文字就是强调色本身**。
-     用户把强调色调成浅色（浅黄、淡粉）后，这些字在白底上直接消失
-     —— 与"--on-accent"是同一个病的另一面：那个是"压在强调色上的字"，
-     这个是"把强调色当字"。2026-12-13 用户连着报了两处。
+  /* ---- 强调色只做一件事：保证"压在它上面的文字"读得清 ----
+     ⚠️ 不要去改 --accent 本身。
+     曾经做过"对比度不够就把强调色往黑压"，结果是用户选的亮色
+     （比如天蓝）被压成暗蓝，颜色白选了 —— 自定义强调色的意义就没了
+     （2026-12-13 用户指出）。
 
-     做法：量强调色与当前页面底色的对比度，不足 4.5:1 就逐步压深
-     （向黑色混），直到达标或到底。压深而不是换色 —— 保持色相不变，
-     用户选的还是那个颜色，只是深了一点。 */
+     正确分工：
+       · 强调色（--accent）   → 原样用，用户选什么就是什么
+       · 压在它上面的文字     → 由 --on-accent 按亮度自动取黑/白
+     内置强调色都是中等偏深的蓝，白字够对比；用户选亮色时，
+     这个函数会把文字换成深色，色块本身保持不变。
+     这是唯一需要控制的地方，其余控件一律不动。 */
+  /* ---- --accent-ink：强调色"当文字用"时的版本 ----
+     大量控件把强调色直接当前景色用（选中项文字、徽章、链接、状态字…），
+     约 20 处。用户把强调色调成亮色后这些字在白底上就消失。
+
+     ⚠️ 关键：**不动 --accent 本身**。
+     曾经试过"对比度不够就把 --accent 压深"，结果用户选的亮色被压成暗色，
+     等于自定义白选了（2026-12-13 用户指出）。
+
+     现在的分工：
+       --accent      色块、描边、对勾底色 → 原样，用户选什么就是什么
+       --accent-ink  强调色当**文字**时 → 保证可读，必要时向黑/白压
+     两者色相一致，只是亮度按需调整。CSS 里把 `color:var(--accent)`
+     换成 `color:var(--accent-ink)` 即可，色块那边一行都不用动。 */
   function _bgBase() {
     var v = getComputedStyle(document.documentElement)
       .getPropertyValue('--bg').trim();
-    var rgb = _parseColor(v);
+    var rgb = _resolveColor(v);
     if (rgb) return rgb;
-    /* 取不到就按主题猜：浅色 #f4f5f7，深色 #1a1c21 */
     var light = document.documentElement.dataset.theme === 'light';
     return light ? [244, 245, 247] : [26, 28, 31];
   }
@@ -178,31 +262,42 @@
     return (hi + 0.05) / (lo + 0.05);
   }
 
-  function syncAccentReadable() {
-    var root = document.documentElement;
-    var base = _bgBase();
-    var src = _parseColor(getComputedStyle(root)
-      .getPropertyValue('--accent-source').trim());
-
-    /* 没自定义就用 CSS 里那套（内置强调色已经调好，别多此一举） */
-    if (!src) {
-      root.style.removeProperty('--accent');
-      return;
-    }
-
-    /* 从原色开始，每次向黑压 8%，最多 12 步（96% 压深，几乎到黑） */
-    var best = src;
-    for (var i = 0; i <= 12; i++) {
-      var k = 1 - i * 0.08;
-      var cand = [src[0] * k, src[1] * k, src[2] * k];
-      if (_ratio(cand, base) >= 4.5) { best = cand; break; }
-      best = cand;
-    }
-    var hex = '#' + best.map(function (v) {
+  function _toHex(rgb) {
+    return '#' + rgb.map(function (v) {
       var s = Math.max(0, Math.min(255, Math.round(v))).toString(16);
       return s.length < 2 ? '0' + s : s;
     }).join('');
-    root.style.setProperty('--accent', hex);
+  }
+
+  function syncAccentInk() {
+    var root = document.documentElement;
+    var accent = _resolveColor(getComputedStyle(root)
+      .getPropertyValue('--accent').trim());
+    if (!accent) { root.style.removeProperty('--accent-ink'); return; }
+
+    var base = _resolveColor(getComputedStyle(root)
+      .getPropertyValue('--bg').trim()) || _bgBase();
+
+    /* 前提：强调色与底色的对比已经够（内置色、或用户选的深色），
+       直接原样用，不要无端改变观感。 */
+    if (_ratio(accent, base) >= 4.5) {
+      root.style.removeProperty('--accent-ink');
+      return;
+    }
+
+    /* 不够就调亮度：浅底往黑压、深底往白提。
+       每一步 8%，最多 12 步。找到第一个达标的就停 —— 尽量贴近原色。 */
+    var towardLight = _luminance(base) < 0.5;   // 深底 → 提亮
+    var best = accent;
+    for (var i = 1; i <= 12; i++) {
+      var k = i * 0.08;
+      var cand = accent.map(function (v) {
+        return towardLight ? v + (255 - v) * k : v * (1 - k);
+      });
+      best = cand;
+      if (_ratio(cand, base) >= 4.5) break;
+    }
+    root.style.setProperty('--accent-ink', _toHex(best));
   }
 
   function applyMode() {
@@ -215,8 +310,8 @@
        放这里是因为所有切主题的路径最终都会走 applyMode ——
        散在各处调容易漏（尤其自定义强调色那条）。 */
     try { syncOnAccent(); } catch (e) { /* 算不出来就用 CSS 里的默认值 */ }
-    /* 强调色当文字用时的可读性也要跟着算（用户自定义浅色强调色时必需） */
-    try { syncAccentReadable(); } catch (e) { /* 同上 */ }
+    /* 强调色当文字用时的可读版本（只影响 color，色块一律不动） */
+    try { syncAccentInk(); } catch (e) { /* 同上 */ }
     if (window.dispatchEvent) {
       window.dispatchEvent(new CustomEvent('vidslim:themechange',
         {detail: {mode: mode}}));

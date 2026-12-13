@@ -30,6 +30,24 @@ def strip_comments(src):
     return re.sub(r"//[^\n]*", "", src)
 
 
+def func_body(src, name):
+    """按花括号配对取出函数体（不含前面的注释）。"""
+    i = src.find("function " + name)
+    if i < 0:
+        return ""
+    depth = 0
+    j = i
+    while j < len(src):
+        if src[j] == "{":
+            depth += 1
+        elif src[j] == "}":
+            depth -= 1
+            if depth == 0:
+                return src[i:j + 1]
+        j += 1
+    return src[i:]
+
+
 def rule_body(css, selector):
     """取某条规则的声明块（不含注释）。"""
     i = css.find(selector + "{")
@@ -77,18 +95,42 @@ def main():
           [l for l in css_code.splitlines() if "190,196,208" in l])
     check("用 --surface 派生", "var(--surface)" in th, th[:250])
 
-    print("\n[3b] 强调色当文字用时的可读性（2026-12-13）")
-    # .nav-item.active / .n-item.active 的文字就是 --accent 本身。
-    # 用户把强调色调浅后这些字直接消失 —— 与 --on-accent 是同一个病的两面。
-    check("有 syncAccentReadable", "function syncAccentReadable" in theme)
-    seg_r = theme[theme.find("function syncAccentReadable"):]
-    seg_r = seg_r[:seg_r.find("\n  }") + 4]
-    check("目标对比度 4.5", "4.5" in seg_r, seg_r[:300])
-    check("压深而非换色", "0.08" in seg_r or "* k" in seg_r, seg_r[:400])
-    # 必须被 applyMode 调用
-    check("applyMode 会调它", "syncAccentReadable()" in seg, seg[:400])
-    # 内置强调色不该被动（CSS 已调好，多此一举反而走样）
-    check("没自定义时不改", "removeProperty('--accent')" in seg_r, seg_r[:400])
+    print("\n[3b] 强调色本身绝不改，只调「当文字用」的那一版")
+    # 2026-12-13 用户指出：之前"对比不够就把 --accent 压深"，导致用户
+    # 选的亮色被压成暗色，自定义等于白选。正确做法是引入 --accent-ink。
+    code_t = strip_comments(theme)
+    check("有 --accent-ink 概念", "--accent-ink" in code_t)
+    body_ink = func_body(code_t, "syncAccentInk")
+    check("只 set --accent-ink", "--accent-ink" in body_ink)
+    check("绝不 set --accent ", 
+          "setProperty('--accent'" not in body_ink
+          and 'setProperty("--accent"' not in body_ink, body_ink[:300])
+    # 达标时原样用（不无端改观感）
+    check("达标就原样", "removeProperty('--accent-ink')" in body_ink)
+    check("目标 4.5:1", "4.5" in body_ink)
+
+    print("\n[3c] 能解析 color-mix（否则整段静默失效）")
+    # 踩过：直接把 --accent 的值丢给 _parseColor，拿回来是
+    # "color-mix(in srgb, #00a8e1 94%, #000000)" 这种表达式，解析失败
+    # → 函数提前 return，界面上毫无异常。
+    check("有 _mixColor 自查", "function _mixColor" in code_t)
+    check("srgb 混合", "in\\s+srgb" in code_t or "in srgb" in code_t)
+    check("能处理 var()", "var\\(" in code_t or "var(" in code_t)
+    check("解析走 _resolveColor", "_resolveColor(" in body_ink, body_ink[:300])
+
+    print("\n[3d] CSS 里「强调色当文字」都用 ink")
+    ink_lines = [l for l in css_code.splitlines()
+                 if "color:var(--accent-ink)" in l]
+    check("至少 15 处已换", len(ink_lines) >= 15, len(ink_lines))
+    # 色块/描边必须还用 --accent，不能被换掉
+    plain = [l for l in css_code.splitlines()
+             if re.search(r"(?<!-)\bcolor:var\(--accent\)", l)
+             and "border" not in l and "accent-color" not in l]
+    check("没有漏网的 color:var(--accent)", not plain, plain[:4])
+    check("色块仍用 --accent",
+          "background:var(--accent)" in css_code)
+    check("--accent-ink 有默认值",
+          "--accent-ink:var(--accent)" in css_code)
 
     print("\n[4] 全局没有其它写死的白/黑前景色")
     # 只查"前景色"和"背景色"，阴影里的 rgba(0,0,0,…) 是允许的
