@@ -28,7 +28,9 @@ PY = os.path.join(DEV, "venv313", "Scripts", "python.exe")
 
 # ---- 分组 ---------------------------------------------------------------
 # 界面：要把窗口真的开起来量像素，慢
-UI = ["test_ui_overflow.py", "test_i18n_ui.py"]
+UI = ["test_ui_overflow.py", "test_i18n_ui.py",
+      # 清理按钮两段式确认（2026-12-14）
+      "test_clean_confirm.py"]
 # 多语言：静态扫源码，快；但改了文案必跑
 I18N = ["test_i18n_static.py", "test_i18n_ui.py"]
 # 数据/配置层：规则、运行时配置、任务队列、迁移

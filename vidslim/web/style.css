@@ -869,6 +869,17 @@ tr.sub-row.collapsed{display:none}
 /* 数据清理底部：提示 + 清理按钮 */
 .clean-foot{display:flex;align-items:center;gap:12px;margin-top:10px}
 .clean-foot .spacer{flex:1}
+/* 清理按钮的确认态：与任务队列移除按钮同款 ——
+   点一下原地变成「× 取消 / √ 确认」，√ 为红底白字 = 真的清。
+   slot 用 inline-flex，两个按钮并排，宽度随文字走。 */
+.clean-slot{display:inline-flex;align-items:center;gap:6px}
+.clean-slot.armed > .btn{height:30px}
+.clean-foot .btn.cl-yes{
+  color:var(--on-accent);background:var(--err);border-color:transparent;
+}
+.clean-foot .btn.cl-yes:hover{filter:brightness(1.08);background:var(--err)}
+.clean-foot .btn.cl-no{color:var(--text-2)}
+.clean-foot .btn.cl-no:hover{color:var(--text);background:var(--card-2)}
 .notice{display:flex;gap:10px;padding:12px 14px;border-radius:var(--radius);font-size:12.5px;background:var(--accent-soft);color:var(--text-2);margin-bottom:16px;line-height:1.6}
 .empty-tip{color:var(--text-3);font-size:12.5px;padding:10px 4px}
 .disabled-row{opacity:.45;pointer-events:none}
@@ -1371,7 +1382,10 @@ tr.sub-row.collapsed{display:none}
      / 预计节省 / 失败标记 / 状态 / 操作
      数字列三列各 54px，原来只有两列（文件、跳过）。
      失败标记列 16px：只放一个叹号，没有表头，平时空着。 */
-  grid-template-columns:34px 30px minmax(0,1fr) 28px 96px 58px 58px 54px 92px 16px 68px 96px;
+  /* 数字列用 minmax(..., max-content)：表头文字长的语言（日语
+     「ファイル総数」、英语「Actually saved」）会把列撑开，不折行。
+     上限给足，避免超长语言把「路径」列挤没。 */
+  grid-template-columns:34px 30px minmax(0,1fr) 28px 96px minmax(58px,max-content) minmax(58px,max-content) minmax(54px,max-content) minmax(92px,max-content) 16px 68px 96px;
   align-items:center;
 }
 /* 「已完成」页签：去掉勾选(34) 和序号(30) 两列 —— 只读列表用不上它们
@@ -1384,7 +1398,7 @@ tr.sub-row.collapsed{display:none}
    ② 表头里那两格 display:none，让它们不占 grid 的位置 */
 .queue-grid.tab-done .qg-head,
 .queue-grid.tab-done .queue-row{
-  grid-template-columns:minmax(0,1fr) 28px 96px 58px 58px 54px 92px 16px 68px 44px;
+  grid-template-columns:minmax(0,1fr) 28px 96px minmax(58px,max-content) minmax(58px,max-content) minmax(54px,max-content) minmax(92px,max-content) 16px 68px 44px;
 }
 .queue-grid.tab-done .qg-head > .q-all-cell,
 .queue-grid.tab-done .qg-head > .q-order-cell{
@@ -1418,6 +1432,9 @@ tr.sub-row.collapsed{display:none}
 
 }
 .queue-grid .qg-head > div.c{text-align:center}
+/* 表头不折行：日语「ファイル総数」这类字符多，折成两行会把表头撑高、
+   文字顶着上下边框。列宽由上面的 minmax(..., max-content) 撑开。 */
+.queue-grid .qg-head > div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 
 .queue-row{
   padding:11px 12px;font-size:13px;color:var(--text-2);

@@ -187,10 +187,34 @@ SCAN_JS = """
                     need: Math.round(tw), have: Math.round(r.width)});
       }
     });
+    // 表头折行：队列表头 / 报告表头等，文字超过一行高度就是折了。
+    // 日语「ファイル総数」这种 6 个全角字在 58px 列里会折成两行（2026-12-14
+    // 用户报的），这条守着它 —— 靠列宽 minmax(...,max-content) + nowrap 解决。
+    const wraps = [];
+    document.querySelectorAll('.qg-head > div, .report-head > *, .r-list-head > *').forEach(el => {
+      const st = getComputedStyle(el);
+      if (st.display === 'none' || st.visibility === 'hidden') return;
+      const txt = (el.textContent || '').trim();
+      if (!txt) return;
+      const r = el.getBoundingClientRect();
+      if (r.width === 0 || r.height === 0) return;
+      // 用 Range 取文字矩形：多行时会有多个 rect（或高度超过一行）
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const rects = Array.from(range.getClientRects())
+        .filter(x => x.width > 0 && x.height > 0);
+      if (rects.length > 1) {
+        wraps.push({cls: (el.className || '').slice(0, 20),
+                    text: txt.slice(0, 30), lines: rects.length});
+      }
+    });
+
     return JSON.stringify({ overflow: bad.slice(0, 30), overlap: sibs.slice(0, 20),
                             cut: cut.slice(0, 20), tight: tight.slice(0, 20),
+                            wraps: wraps.slice(0, 20),
                             totalOvf: bad.length, totalOvl: sibs.length,
-                            totalCut: cut.length, totalTight: tight.length });
+                            totalCut: cut.length, totalTight: tight.length,
+                            totalWrap: wraps.length });
 
 
 })()
@@ -246,7 +270,8 @@ def main():
                     p(lang, view, "解析失败", str(raw)[:80])
                     continue
                 total_bad = (d.get("totalOvf", 0) + d.get("totalOvl", 0)
-                             + d.get("totalCut", 0) + d.get("totalTight", 0))
+                             + d.get("totalCut", 0) + d.get("totalTight", 0)
+                             + d.get("totalWrap", 0))
                 # 选子目录弹窗也要查：四语言下标题/元信息可能放不下
                 if view == "drafts":
                     # 弹窗内容由后端给，这里直接塞一份样例进 DOM 检查排版
@@ -279,7 +304,8 @@ def main():
                     except Exception:
                         d2 = {}
                     bad2 = (d2.get("totalOvf", 0) + d2.get("totalOvl", 0)
-                            + d2.get("totalCut", 0) + d2.get("totalTight", 0))
+                            + d2.get("totalCut", 0) + d2.get("totalTight", 0)
+                            + d2.get("totalWrap", 0))
                     if bad2:
                         FAILS.append(
                             f"[{lang}] subpick: 溢出 {d2.get('totalOvf', 0)} "
@@ -293,7 +319,8 @@ def main():
                     FAILS.append(
                         f"[{lang}] {view}: 溢出 {d.get('totalOvf', 0)} "
                         f"重叠 {d.get('totalOvl', 0)} 截断 {d.get('totalCut', 0)} "
-                        f"放不下 {d.get('totalTight', 0)}")
+                        f"放不下 {d.get('totalTight', 0)} 折行 {d.get('totalWrap', 0)}"
+                        + "  " + str(d.get('wraps', []))[:200])
                 p("=" * 56)
                 p(f"[{lang}] {view}  溢出 {d.get('totalOvf', 0)}  重叠 {d.get('totalOvl', 0)}  截断 {d.get('totalCut', 0)}  放不下 {d.get('totalTight', 0)}")
                 for it in d.get("overflow", []):

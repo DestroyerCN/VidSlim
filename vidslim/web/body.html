@@ -790,7 +790,13 @@
                   <svg class="i i-xs"><use href="#i-folder"/></svg>
                   <span data-i18n="settings.data.open_folder">打开日志文件夹</span>
                 </button>
-                <button class="btn danger-soft" id="btn-clean" disabled onclick="doClean()" data-i18n="web.settings.clean.go">清理所选数据</button>
+                <!-- 清理按钮：点一下变 √/× 确认态（与任务移除同款），
+                     √ 才真的清理。防误触，不可逆操作必须有这道关。 -->
+                <span class="clean-slot" id="clean-slot">
+                  <button class="btn danger-soft" id="btn-clean" disabled onclick="armClean()">
+                    <span data-i18n="web.settings.clean.go">清理所选数据</span>
+                  </button>
+                </span>
               </div>
             </section>
 

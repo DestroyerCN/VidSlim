@@ -1091,9 +1091,10 @@ function cleanCount(){
   document.getElementById('clean-tip').textContent = n===0
     ? t('web.settings.data.selected_none')
     : t('web.settings.data.selected_n', { n });
-  // 未勾选任何类型时按钮不可点，避免误触
-  const btn = document.getElementById('btn-clean');
-  if(btn) btn.disabled = n === 0;
+  // 未勾选任何类型时按钮不可点，避免误触；
+  // 勾选变化时退出确认态（选的已经不是刚确认的那批了）
+  if(typeof cancelClean === 'function' && _cleanArmed) cancelClean();
+  if(typeof renderCleanButtons === 'function') renderCleanButtons();
 }
 
 /* ============================================================
@@ -1465,7 +1466,13 @@ function debugTapClear(){
 }
 
 /* 清理按钮：原型阶段只做样子，不真删数据 */
-function doClean(){
+/* 清理所选数据：两段式确认，与任务队列的移除按钮同款。
+   第一次点「清理所选数据」→ 按钮变成 √ / × 两个；
+   √（红色）= 真的清，× = 放弃。
+   不可逆操作必须有这道关（用户 2026-12-14 要求）。 */
+var _cleanArmed = false;
+
+function cleanPicked(){
   const rows = Array.from(document.querySelectorAll('#sec-clean .check-row'));
   const picked = [];
   rows.forEach(row=>{
@@ -1474,7 +1481,67 @@ function doClean(){
     const kind = kindOfEl(row.querySelector('.meta'));
     if(kind) picked.push({kind, row, cb});
   });
-  if(!picked.length) return;
+  return picked;
+}
+
+function renderCleanButtons(){
+  const slot = document.getElementById('clean-slot');
+  if(!slot) return;
+  const picked = cleanPicked();
+  const enabled = picked.length > 0;
+  if(!_cleanArmed){
+    // 常态：一枚「清理所选数据」。未勾选时禁用
+    slot.classList.remove('armed');
+    slot.innerHTML =
+      '<button class="btn danger-soft" id="btn-clean" onclick="armClean()"' +
+      (enabled ? '' : ' disabled') + '>' +
+      '<span data-i18n="web.settings.clean.go">' + escapeHtml(t('web.settings.clean.go')) +
+      '</span></button>';
+    return;
+  }
+  // 确认态：× 放弃 / √ 确认清理（红）
+  slot.classList.add('armed');
+  slot.innerHTML =
+    '<button class="btn cl-no" onclick="cancelClean()">' +
+    '<svg class="i" viewBox="0 0 16 16" aria-hidden="true">' +
+    '<path d="M4.1 4.1 L11.9 11.9 M11.9 4.1 L4.1 11.9" fill="none" ' +
+    'stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>' +
+    '<span>' + escapeHtml(t('btn.cancel')) + '</span></button>' +
+    '<button class="btn cl-yes" onclick="confirmClean()">' +
+    '<svg class="i" viewBox="0 0 16 16" aria-hidden="true">' +
+    '<path d="M3.1 8.4 L6.3 11.5 L12.9 4.4" fill="none" ' +
+    'stroke="currentColor" stroke-width="2.4" stroke-linecap="round" ' +
+    'stroke-linejoin="round"/></svg>' +
+    '<span>' + escapeHtml(t('settings.data.confirm_title')) + '</span></button>';
+}
+
+/* 进入确认态 */
+function armClean(){
+  if(!cleanPicked().length) return;
+  _cleanArmed = true;
+  renderCleanButtons();
+  // 5 秒没操作自动收回，防止一直挂着被误点（和移除按钮一致）
+  clearTimeout(window._cleanArmTimer);
+  window._cleanArmTimer = setTimeout(function(){
+    if(_cleanArmed){ cancelClean(); }
+  }, 5000);
+}
+
+/* 放弃确认 */
+function cancelClean(){
+  _cleanArmed = false;
+  clearTimeout(window._cleanArmTimer);
+  renderCleanButtons();
+}
+
+/* 真的清理 */
+function confirmClean(){
+  if(!_cleanArmed) return;
+  _cleanArmed = false;
+  clearTimeout(window._cleanArmTimer);
+  const picked = cleanPicked();
+  if(!picked.length) return ;
+
 
   const kinds = picked.map(x=>x.kind);
   const hasBackend = typeof VSACT !== 'undefined' && typeof window.pywebview !== 'undefined';
@@ -1482,8 +1549,7 @@ function doClean(){
   const done = (msg)=>{
     picked.forEach(x=>{ x.cb.checked = false; });
     document.getElementById('clean-tip').textContent = msg;
-    const btn = document.getElementById('btn-clean');
-    if(btn) btn.disabled = true;
+    renderCleanButtons();
   };
 
   if(!hasBackend){
@@ -1498,6 +1564,7 @@ function doClean(){
       setTimeout(refreshSettings, 300);
     } else {
       toast(t('web.settings.data.clear_failed'));
+      renderCleanButtons();
     }
   });
 }
