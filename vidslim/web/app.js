@@ -1471,6 +1471,7 @@ function debugTapClear(){
    √（红色）= 真的清，× = 放弃。
    不可逆操作必须有这道关（用户 2026-12-14 要求）。 */
 var _cleanArmed = false;
+var _cleanArmedWidth = 0;
 
 function cleanPicked(){
   const rows = Array.from(document.querySelectorAll('#sec-clean .check-row'));
@@ -1492,6 +1493,7 @@ function renderCleanButtons(){
   if(!_cleanArmed){
     // 常态：一枚「清理所选数据」。未勾选时禁用
     slot.classList.remove('armed');
+    slot.style.width = '';
     slot.innerHTML =
       '<button class="btn danger-soft" id="btn-clean" onclick="armClean()"' +
       (enabled ? '' : ' disabled') + '>' +
@@ -1499,25 +1501,32 @@ function renderCleanButtons(){
       '</span></button>';
     return;
   }
-  // 确认态：× 放弃 / √ 确认清理（红）
+  // 确认态：两个方形图标按钮 —— × 放弃 / √ 确认清理（红）。
+  // 总宽与常态的「清理所选数据」一致（宽度在进入确认态时量好写死，
+  // 否则按钮变窄会让右边整排往左跳）。
+  const w = _cleanArmedWidth || slot.offsetWidth;
   slot.classList.add('armed');
+  slot.style.width = w ? w + 'px' : '';
   slot.innerHTML =
-    '<button class="btn cl-no" onclick="cancelClean()">' +
-    '<svg class="i" viewBox="0 0 16 16" aria-hidden="true">' +
+    '<button class="del-btn cl-no" onclick="cancelClean()" title="' +
+    escapeHtml(t('btn.cancel')) + '">' +
+    '<svg viewBox="0 0 16 16" aria-hidden="true">' +
     '<path d="M4.1 4.1 L11.9 11.9 M11.9 4.1 L4.1 11.9" fill="none" ' +
-    'stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>' +
-    '<span>' + escapeHtml(t('btn.cancel')) + '</span></button>' +
-    '<button class="btn cl-yes" onclick="confirmClean()">' +
-    '<svg class="i" viewBox="0 0 16 16" aria-hidden="true">' +
+    'stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg></button>' +
+    '<button class="del-btn cl-yes" onclick="confirmClean()" title="' +
+    escapeHtml(t('settings.data.confirm_title')) + '">' +
+    '<svg viewBox="0 0 16 16" aria-hidden="true">' +
     '<path d="M3.1 8.4 L6.3 11.5 L12.9 4.4" fill="none" ' +
     'stroke="currentColor" stroke-width="2.4" stroke-linecap="round" ' +
-    'stroke-linejoin="round"/></svg>' +
-    '<span>' + escapeHtml(t('settings.data.confirm_title')) + '</span></button>';
+    'stroke-linejoin="round"/></svg></button>';
 }
 
 /* 进入确认态 */
 function armClean(){
   if(!cleanPicked().length) return;
+  // 量下常态按钮的宽度，确认态要维持同样总宽（否则右边按钮会跳位）
+  const slot = document.getElementById('clean-slot');
+  if(slot) _cleanArmedWidth = slot.offsetWidth;
   _cleanArmed = true;
   renderCleanButtons();
   // 5 秒没操作自动收回，防止一直挂着被误点（和移除按钮一致）
@@ -1531,6 +1540,8 @@ function armClean(){
 function cancelClean(){
   _cleanArmed = false;
   clearTimeout(window._cleanArmTimer);
+  const slot = document.getElementById('clean-slot');
+  if(slot) slot.style.width = '';
   renderCleanButtons();
 }
 

@@ -869,17 +869,19 @@ tr.sub-row.collapsed{display:none}
 /* 数据清理底部：提示 + 清理按钮 */
 .clean-foot{display:flex;align-items:center;gap:12px;margin-top:10px}
 .clean-foot .spacer{flex:1}
-/* 清理按钮的确认态：与任务队列移除按钮同款 ——
-   点一下原地变成「× 取消 / √ 确认」，√ 为红底白字 = 真的清。
-   slot 用 inline-flex，两个按钮并排，宽度随文字走。 */
-.clean-slot{display:inline-flex;align-items:center;gap:6px}
-.clean-slot.armed > .btn{height:30px}
-.clean-foot .btn.cl-yes{
+/* 清理按钮的确认态：与任务队列的移除按钮同款 —— 两个方形图标按钮
+   （× 放弃 / √ 红色确认），总宽与常态的「清理所选数据」一致。
+   宽度由 JS 在进入确认态时量好写死（app.js 的 armClean），
+   两个按钮各占一半（flex:1），切换时右边那排不会跳位。 */
+.clean-slot{display:inline-flex;align-items:center;gap:4px}
+.clean-slot.armed{justify-content:space-between}
+.clean-slot.armed .del-btn{width:auto;height:34px;flex:1;min-width:0}
+.clean-foot .del-btn.cl-yes{
   color:var(--on-accent);background:var(--err);border-color:transparent;
 }
-.clean-foot .btn.cl-yes:hover{filter:brightness(1.08);background:var(--err)}
-.clean-foot .btn.cl-no{color:var(--text-2)}
-.clean-foot .btn.cl-no:hover{color:var(--text);background:var(--card-2)}
+.clean-foot .del-btn.cl-yes:hover{filter:brightness(1.08);background:var(--err)}
+.clean-foot .del-btn.cl-no{color:var(--text-2)}
+.clean-foot .del-btn.cl-no:hover{color:var(--text);background:var(--card-2);border-color:var(--border)}
 .notice{display:flex;gap:10px;padding:12px 14px;border-radius:var(--radius);font-size:12.5px;background:var(--accent-soft);color:var(--text-2);margin-bottom:16px;line-height:1.6}
 .empty-tip{color:var(--text-3);font-size:12.5px;padding:10px 4px}
 .disabled-row{opacity:.45;pointer-events:none}

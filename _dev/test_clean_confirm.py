@@ -105,6 +105,44 @@ def main():
             check("出现 × 按钮", d2.get("no") is True, str(d2))
             check("出现 √ 按钮", d2.get("yes") is True, str(d2))
 
+            # 2b) 确认态总宽 == 常态宽（切换时不跳位）
+            v2b = js("""(function(){
+                var slot = document.getElementById('clean-slot');
+                var wArmed = slot ? slot.getBoundingClientRect().width : 0;
+                var yes = document.querySelector('#clean-slot .cl-yes');
+                var no = document.querySelector('#clean-slot .cl-no');
+                var wyn = yes ? yes.getBoundingClientRect().width : 0;
+                var wno = no ? no.getBoundingClientRect().width : 0;
+                return JSON.stringify({
+                    armed: Math.round(wArmed), yes: Math.round(wyn), no: Math.round(wno)
+                });
+            })()""")
+            d2b = json.loads(v2b)
+            # 先回常态量基准，再回来
+            v2c = js("""(function(){
+                var slot = document.getElementById('clean-slot');
+                var no = document.querySelector('#clean-slot .cl-no');
+                if (no) no.click();
+                var wNorm = slot ? slot.getBoundingClientRect().width : 0;
+                var b = document.getElementById('btn-clean');
+                if (b) b.click();
+                return JSON.stringify({norm: Math.round(wNorm)});
+            })()""")
+            d2c = json.loads(v2c)
+            check("确认态总宽 == 常态总宽",
+                  abs(d2b.get("armed", 0) - d2c.get("norm", 0)) <= 1,
+                  "armed=%s norm=%s" % (d2b.get("armed"), d2c.get("norm")))
+            check("确认态两按钮等宽",
+                  abs(d2b.get("yes", 0) - d2b.get("no", 0)) <= 1,
+                  "yes=%s no=%s" % (d2b.get("yes"), d2b.get("no")))
+            # 回到确认态继续后面的断言
+            js("""(function(){
+                var no = document.querySelector('#clean-slot .cl-no');
+                if (no) no.click();
+                var b = document.getElementById('btn-clean');
+                if (b) b.click();
+            })()""")
+
             # 3) 点 × → 回常态
             v3 = js("""(function(){
                 var no = document.querySelector('#clean-slot .cl-no');
