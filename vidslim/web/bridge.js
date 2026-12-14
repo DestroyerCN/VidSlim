@@ -2387,6 +2387,11 @@
       return call('rescan_task', taskId);
     },
 
+    /* 重新添加失败视频：把已完成任务里的失败文件重新入队 */
+    retryFailedVideos: function (taskId) {
+      return call('retry_failed_videos', taskId);
+    },
+
     /* 无边框窗口拖动：取原点 / 设位置 */
     windowPos: function () {
       return call('window_pos');

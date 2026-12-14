@@ -34,7 +34,9 @@ I18N = ["test_i18n_static.py", "test_i18n_ui.py"]
 # 数据/配置层：规则、运行时配置、任务队列、迁移
 DATA = ["test_presets.py", "test_runtime.py", "test_jobstore.py",
         "test_migrate.py", "test_rule_manual_save.py", "test_safe_output.py",
-        "test_cache.py", "test_reuse.py"]
+        "test_cache.py", "test_reuse.py",
+        # 重新添加失败视频 + 同路径任务共存（2026-12-14）
+        "test_retry_failed_videos.py"]
 # 引擎：扫描/采样/编码/并发
 ENGINE = ["test_engine.py", "test_engine_parallel.py", "test_encode.py",
           "test_fixtures.py", "test_changes.py", "test_failure.py",

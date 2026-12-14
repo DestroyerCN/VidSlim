@@ -1272,8 +1272,12 @@ class Bridge:
         self.engine.enqueue_scan([job], on_done=lambda j: self._finish_enqueue(j, rule))
         return {"ok": True}
 
-    def _finish_enqueue(self, job, rule) -> None:
-        """扫描结束（不管成功失败）后建任务或退回草稿。"""
+    def _finish_enqueue(self, job, rule) -> Optional[str]:
+        """扫描结束（不管成功失败）后建任务或退回草稿。
+
+        返回新建任务的 id；扫描失败或没建成时返回 None
+        （调用方如「重新添加失败视频」需要知道新任务是哪一条）。
+        """
         store = self.engine.job_store
         path = job.path
         if job.status == "error" or not job.tasks:
@@ -1288,7 +1292,7 @@ class Bridge:
             store.set_draft_state(path, jobstore.DRAFT_IDLE)
             store.save()
             self._mark_dirty()
-            return
+            return None
 
         task = store.add_task(path, job.rule_id, rule.name if rule else "")
         if task is None:
@@ -1298,7 +1302,7 @@ class Bridge:
                         queued=len(store.tasks))
             store.set_draft_state(path, jobstore.DRAFT_IDLE)
             store.save()
-            return
+            return None
         # 摘要 + 指纹：任务行直接显示，不用展开；指纹用于开工前复核
         task.file_count = len(job.tasks)
         # 用 job.skip_count 而不是自己数 plan.will_encode —— 必须是同一个口径。
@@ -1349,6 +1353,7 @@ class Bridge:
         # 刚加完就查一次空间 —— 加任务是人点的，此刻人一定在。
         # 扫完才算得准（output_need 依赖 plan），所以放在这里而不是 enqueue_draft 开头。
         self._nudge_disk_check()
+        return task.id
 
     def _nudge_disk_check(self) -> None:
         """
@@ -1498,6 +1503,59 @@ class Bridge:
     def _notify_queue_changed(self) -> None:
         self._mark_dirty()
 
+    def retry_failed_videos(self, task_id: str) -> Dict[str, Any]:
+        """
+        把一条「已完成且含失败文件」任务重新加回队列。
+
+        做法：按**原样**（同路径、同规则、同输出目录）建一条新任务，
+        它走普通的扫描流程。已成功的成品会被识别为可复用、直接跳过；
+        失败的那些（state.json 里 action == "failed"）不算完成，会重新压。
+
+        原任务保留不动，只在它身上记 failed_retried_id（界面显示"已重新添加"）。
+        已存在未完成的同路径任务时不重复添加 —— 那是重复排队。
+
+        注意：任务的扫描是异步的，这里返回成功只代表"已开始扫描"，
+        新任务要等扫描结束才会出现在队列里（与普通加入队列一致）。
+        """
+        store = self.engine.job_store
+        task = store.get_task(task_id)
+        if task is None:
+            return {"ok": False, "message": i18n.t("tip.task_locked")}
+        if task.state != jobstore.DONE or not task.failed_count:
+            return {"ok": False, "message": i18n.t("tip.retry_failed_none")}
+        if task.failed_retried_id:
+            # 已经重新添加过，不重复建
+            return {"ok": True, "already": True}
+
+        path = task.path
+        if store.has_task_for(path):
+            return {"ok": False, "message": i18n.t("tip.queued_already")}
+
+        # 规则：沿用原任务那条；规则可能已被删，那就退回当前激活的
+        rule = self.engine.rules.get(task.rule_id) if task.rule_id else None
+        if rule is None:
+            rule = self.engine.rules.active()
+
+        job = next((j for j in self.engine.jobs_snapshot()
+                    if j.path == path), None)
+        if job is None:
+            job = self.engine.add_folder(path, scan=False)
+        if job is None:
+            return {"ok": False, "message": i18n.t("tip.add_failed")}
+        job.rule_id = task.rule_id or ""
+
+        def _on_done(j) -> None:
+            new_id = self._finish_enqueue(j, rule)
+            if not new_id:
+                # 扫描失败 / 没建成任务：原任务标记不动，用户可以再试
+                return
+            task.failed_retried_id = new_id
+            store.save()
+            self._mark_dirty()
+
+        self.engine.enqueue_scan([job], on_done=_on_done)
+        return {"ok": True}
+
     def queue(self) -> Dict[str, Any]:
         """草稿区 + 任务队列的完整数据，供两个界面渲染。"""
         store = self.engine.job_store
@@ -1549,6 +1607,8 @@ class Bridge:
                 "done_count": t.done_count,
                 "saved_bytes": t.saved_bytes,
                 "failed_count": t.failed_count,
+                # 已执行过「重新添加失败视频」：有值就显示"已重新添加"
+                "failed_retried_id": t.failed_retried_id,
                 "reason": t.reason,
             }
 

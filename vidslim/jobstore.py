@@ -81,6 +81,9 @@ class QueueTask:
     fingerprint: Dict[str, List[Any]] = field(default_factory=dict)
     # 跳过原因（复核失败时为 "changed"）
     reason: str = ""
+    # 「重新添加失败视频」是否已执行过（有值就显示"已重新添加"）。
+    # 存的是新任务的 id，便于将来做跳转；非空即视为已处理。
+    failed_retried_id: str = ""
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -254,15 +257,25 @@ class JobStore:
     # ---- 队列 ----
 
     def has_task_for(self, path: str) -> bool:
+        """该路径是否**还有未完成**的任务（排队中 / 处理中 / 需重新扫描）。
+
+        已完成的不算 —— 用户在同一个路径里新放了视频，应该能再压一次。
+        只有"还没处理完"的才阻止重复入队（否则同一条会排两次，重复压）。
+        """
         path = os.path.abspath(path)
         with self._lock:
-            return any(t.path == path for t in self.tasks)
+            return any(t.path == path and t.state != DONE
+                       for t in self.tasks)
 
     def add_task(self, path: str, rule_id: str, rule_name: str) -> Optional[QueueTask]:
-        """建一条任务（排在队尾）。同一路径已有任务则返回 None。"""
+        """建一条任务（排在队尾）。
+
+        同一路径**还有未完成任务**时返回 None（防重复排队）；
+        已有已完成任务不挡 —— 允许同路径再次入队（用户在原路径新增了视频）。
+        """
         path = os.path.abspath(path)
         with self._lock:
-            if any(t.path == path for t in self.tasks):
+            if any(t.path == path and t.state != DONE for t in self.tasks):
                 return None
             task = QueueTask(
                 id="job-" + uuid.uuid4().hex[:10],

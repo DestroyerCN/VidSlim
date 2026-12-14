@@ -324,6 +324,9 @@
             <div class="c" id="qg-col-encode" data-i18n="web.queue.col_encode">可压缩</div>
             <div class="c" data-i18n="web.queue.col_skip">已跳过</div>
             <div class="c" id="qg-col-saved" data-i18n="web.queue.col_saved">预计节省</div>
+            <!-- 失败标记列：只在「已完成」且该任务有失败文件时才有内容。
+                 表头留空（它不是数据列），列宽只够放一个叹号。 -->
+            <div class="c q-fail-cell" id="qg-col-fail"></div>
             <div class="c" data-i18n="web.tasks.col_status">状态</div>
             <div class="c"></div>
           </div>
@@ -1118,6 +1121,8 @@
   <div class="item" id="ctx-item-subdir" style="display:none" onclick="ctxOpenSubdir();hideCtx()"><svg class="i i-sm"><use href="#i-subdir"/></svg><span data-i18n="menu.view_subdirs">查看子文件夹</span></div>
   <div class="sep"></div>
   <div class="item" onclick="ctxOpenLogs();hideCtx()"><svg class="i i-sm"><use href="#i-log"/></svg><span data-i18n="menu.open_logs">打开日志目录</span></div>
+  <div class="sep" id="ctx-sep-retry" style="display:none"></div>
+  <div class="item" id="ctx-item-retry" style="display:none" onclick="ctxRetryFailed();hideCtx()"><svg class="i i-sm"><use href="#i-tasks"/></svg><span data-i18n="web.queue.failed_retry">重新添加失败视频</span></div>
   <div class="sep"></div>
   <div class="item danger" onclick="ctxRemove();hideCtx()"><svg class="i i-sm"><use href="#i-trash"/></svg><span id="ctx-remove-label" data-i18n="menu.remove">移除此路径</span></div>
 </div>

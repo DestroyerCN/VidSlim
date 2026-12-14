@@ -491,7 +491,10 @@
         tr.addEventListener('contextmenu', function (e) {
           window.showQueueCtx(e, {
             kind: 'task', taskId: v.id, path: v.path,
-            subdirs: v.subdirs || [], locked: v.state === 'running'
+            subdirs: v.subdirs || [], locked: v.state === 'running',
+            state: v.state,
+            failedCount: v.failed_count || 0,
+            failedRetried: !!v.failed_retried_id
           });
         });
       });
@@ -579,9 +582,17 @@
     // 注意这里只能声明一次 —— 之前多写了一行同名的 var，后者把前者覆盖掉，
     // 而且用的是旧口径（2026-12-12 清理）。
     var allSkipped = !isDone && v.file_count > 0 && !v.encode_count;
-    var failedTag = (isDone && v.failed_count)
-      ? '<span class="q-fail" title="' + esc(t('web.queue.summary_failed',
-          { n: v.failed_count })) + '">!</span>' : '';
+    // 失败标记：独立一列（在「实际节省」与「状态」之间）。
+    // 只在「已完成」且该任务有失败文件时显示；平时这一格是空的。
+    // 已重新添加过的（failed_retried_id 有值）显示淡色，提示处理过了。
+    var hasFail = isDone && v.failed_count > 0;
+    var retried = !!(v.failed_retried_id);
+    var failedTag = hasFail
+      ? '<span class="q-fail' + (retried ? ' retried' : '') + '"' +
+        ' title="' + esc(retried
+          ? t('web.queue.failed_retried')
+          : t('web.queue.failed_tip', { n: v.failed_count })) + '">!</span>'
+      : '';
 
     // ---- 删除：垃圾桶 →（点一下）√ × 两个按钮 ----
     // 5 秒后 / 点别处 / 点 × → 回常态。和草稿区共用 trashCell()。
@@ -620,12 +631,13 @@
       '<div class="c">' + grip + '</div>' +
       '<div class="c"><span class="rule-name-cell">' +
       esc(v.rule_name || '') + '</span></div>' +
-      '<div class="c num' + (allSkipped ? ' dim' : '') + '">' + filesCell +
-      failedTag + '</div>' +
+      '<div class="c num' + (allSkipped ? ' dim' : '') + '">' + filesCell + '</div>' +
       '<div class="c num' + (allSkipped ? ' dim' : '') + '">' + encodeCell + '</div>' +
       '<div class="c num' + (allSkipped ? ' dim' : '') + '">' + skipCell + '</div>' +
       '<div class="c num' + (allSkipped ? ' dim' : '') + '">' + savedCell + '</div>' +
-      '<div class="c"><span class="' + st.cls + '">' + esc(stText) + '</span></div>' +
+      '<div class="c q-fail-cell">' + failedTag + '</div>' +
+      '<div class="c"><span class="' + st.cls + (hasFail ? ' has-fail' : '') + '">' +
+      esc(stText) + '</span></div>' +
       '<div class="c q-ops">' + (isStale
         ? '<button class="btn sm" data-tact="rescan">' +
           esc(t('web.queue.rescan')) + '</button>'
@@ -668,7 +680,8 @@
     // checked 必须算进签名：改了勾选但签名没变的话，界面就不会重绘，
     // 看起来像"点了没反应"（踩过）
     var ts = sigOf(state.tasks, ['id', 'state', 'done_count', 'failed_count',
-                                 'saved_bytes', 'file_count', 'checked']);
+                                 'saved_bytes', 'file_count', 'checked',
+                                 'failed_retried_id']);
     if (ts !== lastTaskSig) {
       lastTaskSig = ts;
       renderTasks();
@@ -1037,6 +1050,14 @@
     if (subWrap) subWrap.style.display = showSub ? '' : 'none';
     if (subSep) subSep.style.display = showSub ? '' : 'none';
 
+    // 重新添加失败视频：只在「已完成且含失败」的任务上有，已重新添加过的不显示
+    var retryWrap = document.getElementById('ctx-item-retry');
+    var retrySep = document.getElementById('ctx-sep-retry');
+    var showRetry = target.kind === 'task' && target.state === 'done' &&
+      target.failedCount > 0 && !target.failedRetried;
+    if (retryWrap) retryWrap.style.display = showRetry ? '' : 'none';
+    if (retrySep) retrySep.style.display = showRetry ? '' : 'none';
+
     // 移除：草稿行是"移除路径"，任务行是"移除任务"，锁定不许点
     var lbl = document.getElementById('ctx-remove-label');
     if (lbl) {
@@ -1084,6 +1105,20 @@
 
   window.ctxOpenLogs = function () {
     VSACT.openLogs();
+  };
+
+  /* 重新添加失败视频：把这条已完成任务里的失败文件，以一个新任务的形式
+     加回队列（同路径、同规则、同输出目录）。后端会把原任务的标记改成
+     "已重新添加"，界面上的叹号和"已完成"红色随之恢复。 */
+  window.ctxRetryFailed = function () {
+    if (!ctxTarget || !ctxTarget.taskId) return;
+    VSACT.retryFailedVideos(ctxTarget.taskId).then(function (r) {
+      if (!r || !r.ok) {
+        notify((r && r.message) || t('tip.task_locked'), 'warn');
+        return;
+      }
+      notify(t('web.queue.failed_retried'), 'ok');
+    });
   };
 
   window.ctxRemove = function () {

@@ -1327,6 +1327,8 @@ tr.sub-row.collapsed{display:none}
 .task-state{font-size:12px;color:var(--text-3);white-space:nowrap;display:inline-block}
 .task-state.running{color:var(--accent-ink)}
 .task-state.done{color:var(--ok)}
+/* 已完成但任务里有失败文件：绿色改红色，提醒还有东西没压成功 */
+.task-state.done.has-fail{color:var(--err)}
 /* 复核失败：黄字，和压缩失败的红色区分开 */
 .task-state.stale{color:var(--warn)}
 .queue-row.stale{background:var(--warn-a06)}
@@ -1366,9 +1368,10 @@ tr.sub-row.collapsed{display:none}
    英文 Sure? 更宽。列宽不够就会盖住左边「状态」列（踩过）。
    96px 可以容下大部分语言，更长的靠 ellipsis。 */
   /* 列顺序：勾选 / # / 路径 / 抓手 / 规则 / 文件总数 / 可压缩 / 已跳过
-     / 预计节省 / 状态 / 操作
-     数字列三列各 54px，原来只有两列（文件、跳过）。 */
-  grid-template-columns:34px 30px minmax(0,1fr) 28px 96px 58px 58px 54px 92px 68px 96px;
+     / 预计节省 / 失败标记 / 状态 / 操作
+     数字列三列各 54px，原来只有两列（文件、跳过）。
+     失败标记列 16px：只放一个叹号，没有表头，平时空着。 */
+  grid-template-columns:34px 30px minmax(0,1fr) 28px 96px 58px 58px 54px 92px 16px 68px 96px;
   align-items:center;
 }
 /* 「已完成」页签：去掉勾选(34) 和序号(30) 两列 —— 只读列表用不上它们
@@ -1381,7 +1384,7 @@ tr.sub-row.collapsed{display:none}
    ② 表头里那两格 display:none，让它们不占 grid 的位置 */
 .queue-grid.tab-done .qg-head,
 .queue-grid.tab-done .queue-row{
-  grid-template-columns:minmax(0,1fr) 28px 96px 58px 58px 54px 92px 68px 44px;
+  grid-template-columns:minmax(0,1fr) 28px 96px 58px 58px 54px 92px 16px 68px 44px;
 }
 .queue-grid.tab-done .qg-head > .q-all-cell,
 .queue-grid.tab-done .qg-head > .q-order-cell{
@@ -1438,7 +1441,15 @@ tr.sub-row.collapsed{display:none}
   position:relative;
 }
 .q-ops-lock{font-size:11px;color:var(--text-3);white-space:nowrap}
-.q-fail{color:var(--err);margin-left:3px;font-weight:600}
+/* 失败标记：独立一列（在「实际节省」与「状态」之间）。
+   列宽只有 16px，平时空着；有失败时放一个红色叹号，标题是悬浮提示。
+   状态列同时变红（见 .task-state.done.has-fail）。 */
+.q-fail{display:inline-flex;align-items:center;justify-content:center;
+  width:14px;height:14px;border-radius:50%;
+  background:var(--err-a15);color:var(--err);
+  font-size:11px;font-weight:700;line-height:1;cursor:default}
+/* 已重新添加：叹号变淡，提示"这个已经处理过了" */
+.q-fail.retried{background:transparent;color:var(--text-3);font-weight:600}
 
 /* 没勾选 = 等待排队：整行压暗，一眼看出它不会被跑 */
 .queue-row.unchecked{opacity:.5}
