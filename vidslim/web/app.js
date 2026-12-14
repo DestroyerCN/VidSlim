@@ -1508,17 +1508,17 @@ function renderCleanButtons(){
   slot.classList.add('armed');
   slot.style.width = w ? w + 'px' : '';
   slot.innerHTML =
-    '<button class="del-btn cl-no" onclick="cancelClean()" title="' +
-    escapeHtml(t('btn.cancel')) + '">' +
-    '<svg viewBox="0 0 16 16" aria-hidden="true">' +
-    '<path d="M4.1 4.1 L11.9 11.9 M11.9 4.1 L4.1 11.9" fill="none" ' +
-    'stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg></button>' +
     '<button class="del-btn cl-yes" onclick="confirmClean()" title="' +
     escapeHtml(t('settings.data.confirm_title')) + '">' +
     '<svg viewBox="0 0 16 16" aria-hidden="true">' +
     '<path d="M3.1 8.4 L6.3 11.5 L12.9 4.4" fill="none" ' +
     'stroke="currentColor" stroke-width="2.4" stroke-linecap="round" ' +
-    'stroke-linejoin="round"/></svg></button>';
+    'stroke-linejoin="round"/></svg></button>' +
+    '<button class="del-btn cl-no" onclick="cancelClean()" title="' +
+    escapeHtml(t('btn.cancel')) + '">' +
+    '<svg viewBox="0 0 16 16" aria-hidden="true">' +
+    '<path d="M4.1 4.1 L11.9 11.9 M11.9 4.1 L4.1 11.9" fill="none" ' +
+    'stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg></button>';
 }
 
 /* 进入确认态 */

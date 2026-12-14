@@ -129,6 +129,17 @@ def main():
                 return JSON.stringify({norm: Math.round(wNorm)});
             })()""")
             d2c = json.loads(v2c)
+            # 2b-顺序) √ 在左、× 在右（与参考一致）
+            v2o = js("""(function(){
+                var s = document.getElementById('clean-slot');
+                var k = s ? s.children : [];
+                return JSON.stringify({first: k[0] ? (k[0].className||'') : '',
+                                       last: k[k.length-1] ? (k[k.length-1].className||'') : ''});
+            })()""")
+            d2o = json.loads(v2o)
+            check("√ 在左、× 在右",
+                  'cl-yes' in d2o.get('first', '') and 'cl-no' in d2o.get('last', ''),
+                  str(d2o))
             check("确认态总宽 == 常态总宽",
                   abs(d2b.get("armed", 0) - d2c.get("norm", 0)) <= 1,
                   "armed=%s norm=%s" % (d2b.get("armed"), d2c.get("norm")))
