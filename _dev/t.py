@@ -57,6 +57,11 @@ CRASH = ["test_crash_log.py"]
 # 自动关机：状态机 + 浮窗。**这个测试开头就把 shutdown_system 打了桩**，
 # 跑多少次都不会真关机（2026-12-06 的教训，见 test_autoshutdown.py 文件头）
 SHUTDOWN = ["test_autoshutdown.py"]
+# 冒烟测试：起打包出来的 exe，看活不活、有没有黑窗。
+# **不进 all** —— 它要启动 exe（慢、且打包后才有效），与"回归测试"
+# 是两回事：t.py all 验功能逻辑，smoke 验"exe 能不能起来"
+# （2026-12-18 正名：原名 verify_startup.py，做的事就是冒烟测试）。
+SMOKE = ["smoke.py"]
 
 # 漏网之鱼：目录里有、但上面没登记进任何分组的测试。
 #
@@ -82,6 +87,8 @@ GROUPS = {
     "queue": QUEUE,
     "crash": CRASH,
     "shutdown": SHUTDOWN,
+    # 冒烟（起 exe）—— 不进 all，要单独跑：t.py smoke
+    "smoke": SMOKE,
     # all 要去重：test_i18n_ui.py 同时在 UI 和 I18N 里，
     # 不去重会跑两遍（多耗约 24 秒，还会让"要跑 N 个"这个数虚高）
     "all": list(dict.fromkeys(
