@@ -1226,7 +1226,10 @@
       <button class="vs-modal-close" id="dropfiles-x" aria-label="关闭">✕</button>
     </div>
     <div class="vs-modal-body">
-      <p id="dropfiles-count"></p>
+      <div class="dropfiles-summary">
+        <div id="dropfiles-count" class="dropfiles-count"></div>
+        <div id="dropfiles-meta" class="dropfiles-meta"></div>
+      </div>
       <div class="form-row" style="grid-template-columns:auto 1fr;margin-top:12px">
         <div class="label" data-i18n="dropfiles.rule">压缩规则</div>
         <div class="select rule-select" id="dropfiles-rule-select">

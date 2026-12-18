@@ -153,13 +153,25 @@ def main():
     with open(nonvideo, "w", encoding="utf-8") as fh:
         fh.write("x")
     r3 = b.handle_drop([f1, nonvideo])
-    check("混了非视频 → 拒绝 mixed", r3.get("kind") == "mixed", str(r3))
+    check("混了非视频 → 拒绝 not_video", r3.get("kind") == "not_video", str(r3))
     r4 = b.handle_drop([f1, os.path.join(src2, "x.mp4")])
     check("跨文件夹 → 拒绝 multi-folder",
           r4.get("kind") == "multi-folder", str(r4))
     r5 = b.handle_drop([src, f1])
     check("文件夹+文件混拖 → 拒绝 mixed", r5.get("kind") == "mixed", str(r5))
     check("空输入不崩", b.handle_drop([]).get("ok") is False)
+
+    print()
+    print("=" * 56)
+    print("⑤ drop_files_info 摘要")
+    print("=" * 56)
+    info = b.drop_files_info([f1, f2])
+    check("返回 ok", info.get("ok") is True)
+    check("count 正确", info.get("count") == 2, str(info))
+    check("有 size", bool(info.get("size")) and info.get("size") != "—",
+          str(info.get("size")))
+    check("有 duration", bool(info.get("duration")) and info.get("duration") != "—",
+          str(info.get("duration")))
 
     print()
     print("=" * 60)

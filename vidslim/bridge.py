@@ -744,14 +744,15 @@ class Bridge:
             return {"ok": True, "kind": "folders", "n": len(dirs)}
 
         if files:
-            # 只接受视频文件；混了非视频就不要
-            bad = [f for f in files if not probe.is_video_file(f)]
-            if bad or dirs:
-                # 混合拖拽（文件夹+文件，或视频+非视频）一律拒绝：
-                # 要么全是文件夹，要么全是同一文件夹的视频文件
-                # （老大 2026-12-18 定的）
+            # ① 文件夹 + 文件混拖：拒绝（要么全是文件夹，要么全是文件）
+            if dirs:
                 self._drop_reject("mixed")
-                return {"ok": False, "kind": "mixed",
+                return {"ok": False, "kind": "mixed", "n": len(files)}
+            # ② 全是文件但混了非视频（txt 等）：拒绝
+            bad = [f for f in files if not probe.is_video_file(f)]
+            if bad:
+                self._drop_reject("not_video")
+                return {"ok": False, "kind": "not_video",
                         "n": len(files), "bad": len(bad)}
             # 必须来自同一个文件夹（Windows 一次拖拽只会来自一个窗口，
             # 这里再兜一道 —— 有人用别的工具构造拖放就绕过去了）
@@ -1534,6 +1535,35 @@ class Bridge:
         self._mark_dirty()
         self._notify_queue_changed()
         return {"ok": True}
+
+    def drop_files_info(self, files: List[str]) -> Dict[str, Any]:
+        """
+        拖入文件弹窗用的摘要：文件数、总大小、总时长。
+        探测是便宜的（ffprobe 只读文件头），弹窗打开时调一次。
+        """
+        files = [os.path.abspath(p) for p in (files or []) if p]
+        total_bytes = 0
+        total_sec = 0.0
+        ok_n = 0
+        for f in files:
+            try:
+                total_bytes += os.path.getsize(f)
+            except OSError:
+                pass
+            try:
+                info = probe.probe(f)
+                if info and info.ok:
+                    ok_n += 1
+                    total_sec += float(info.duration or 0)
+            except Exception:
+                pass
+        return {
+            "ok": True,
+            "count": len(files),
+            "size": _human_size(total_bytes),
+            "duration": _human_duration(total_sec),
+            "duration_sec": round(total_sec, 1),
+        }
 
     def create_files_task(self, files: List[str], rule_id: str = "") -> Dict[str, Any]:
         """

@@ -2338,7 +2338,24 @@
 
     var cnt = document.getElementById('dropfiles-count');
     if (cnt) {
-      cnt.textContent = t('dropfiles.count', { n: _dropFiles.length });
+      // 数字用强调色：先拿文案，把 {n} 替换成 span
+      var raw = t('dropfiles.count', { n: '\u0000N\u0000' });
+      cnt.innerHTML = escapeHtml(raw).replace('\u0000N\u0000',
+        '<span class="dropfiles-n">' + _dropFiles.length + '</span>');
+    }
+    // 总大小 / 总时长：后端探测，异步填（弹窗先出来，不卡）
+    var meta = document.getElementById('dropfiles-meta');
+    if (meta) meta.textContent = '';
+    if (typeof VSACT !== 'undefined' && VSACT.dropFilesInfo) {
+      VSACT.dropFilesInfo(_dropFiles).then(function (r) {
+        if (!r || !r.ok || !meta) return;
+        var parts = [];
+        if (r.size && r.size !== '—') parts.push(r.size);
+        if (r.duration && r.duration !== '—') parts.push(r.duration);
+        if (parts.length) {
+          meta.textContent = t('dropfiles.total_meta', { parts: parts.join(' · ') });
+        }
+      });
     }
 
     // 规则下拉：沿用当前选中的规则作为默认项
@@ -2446,9 +2463,13 @@
     /* 拖放被拒绝（混合拖文件夹+文件、或文件跨了文件夹）。弹提示，
        否则用户拖了没反应，不知道为什么。 */
     onDropRejected: function (kind) {
-      var key = kind === 'multi_folder'
-        ? 'dropfiles.multi_folder' : 'dropfiles.mixed';
-      if (typeof toast === 'function') toast(t(key), 'warn');
+      var map = {
+        multi_folder: 'dropfiles.multi_folder',
+        not_video: 'dropfiles.not_video',
+        mixed: 'dropfiles.mixed'
+      };
+      var key = map[kind] || 'dropfiles.mixed';
+      if (typeof notify === 'function') notify(t(key), 'err');
     },
 
     refreshChecked: function () {
@@ -2519,6 +2540,11 @@
     /* 重新添加失败视频：把已完成任务里的失败文件重新入队 */
     retryFailedVideos: function (taskId) {
       return call('retry_failed_videos', taskId);
+    },
+
+    /* 拖入文件弹窗的摘要：文件数/总大小/总时长（后端探测） */
+    dropFilesInfo: function (files) {
+      return call('drop_files_info', files);
     },
 
     /* 无边框窗口拖动：取原点 / 设位置 */
