@@ -38,7 +38,9 @@ DATA = ["test_presets.py", "test_runtime.py", "test_jobstore.py",
         "test_migrate.py", "test_rule_manual_save.py", "test_safe_output.py",
         "test_cache.py", "test_reuse.py",
         # 重新添加失败视频 + 同路径任务共存（2026-12-14）
-        "test_retry_failed_videos.py"]
+        "test_retry_failed_videos.py",
+        # 拖拽文件建任务 + 同路径任务共存（2026-12-18）
+        "test_drop_files_task.py"]
 # 引擎：扫描/采样/编码/并发
 ENGINE = ["test_engine.py", "test_engine_parallel.py", "test_encode.py",
           "test_fixtures.py", "test_changes.py", "test_failure.py",

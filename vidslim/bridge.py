@@ -721,6 +721,47 @@ class Bridge:
                 skipped += 1
         return {"ok": True, "added": added, "skipped": skipped}
 
+    def handle_drop(self, paths: List[str]) -> Dict[str, Any]:
+        """
+        窗口拖放的总入口（pywebview 拿到真实路径后调这里）。
+
+        三种情况：
+          · 全是文件夹       → 走 add_folder + 子目录弹窗（与「添加文件夹」一致）
+          · 全是视频文件     → 通知前端弹「是否直接创建任务」
+          · 混合 / 跨文件夹  → 拒绝，提示原因
+        """
+        paths = [p for p in (paths or []) if p]
+        if not paths:
+            return {"ok": False, "kind": ""}
+
+        dirs = [p for p in paths if os.path.isdir(p)]
+        files = [p for p in paths if os.path.isfile(p)]
+
+        if dirs and not files:
+            # 文件夹：和点「添加文件夹」同一条路
+            self._eval_js("window.VSACT && VSACT.onFoldersDropped(%s)"
+                          % self._json(dirs))
+            return {"ok": True, "kind": "folders", "n": len(dirs)}
+
+        if files:
+            # 只接受视频文件；混了非视频就不要（老大定的：
+            # 非视频要么剔除、要么整个拒绝，这里选更保守的整个拒绝）
+            bad = [f for f in files if not probe.is_video_file(f)]
+            if bad or dirs:
+                return {"ok": False, "kind": "mixed",
+                        "n": len(files), "bad": len(bad)}
+            # 必须来自同一个文件夹（Windows 一次拖拽只会来自一个窗口，
+            # 这里再兜一道 —— 有人用别的工具构造拖放就绕过去了）
+            parents = {os.path.abspath(os.path.dirname(f)).lower()
+                       for f in files}
+            if len(parents) != 1:
+                return {"ok": False, "kind": "multi-folder", "n": len(files)}
+            self._eval_js("window.VSACT && VSACT.onFilesDropped(%s)"
+                          % self._json(files))
+            return {"ok": True, "kind": "files", "n": len(files)}
+
+        return {"ok": False, "kind": ""}
+
     def add_folder(self, path: str) -> Dict[str, Any]:
         """
         加一条路径到**草稿区**，不扫描。
@@ -1294,7 +1335,8 @@ class Bridge:
             self._mark_dirty()
             return None
 
-        task = store.add_task(path, job.rule_id, rule.name if rule else "")
+        task = store.add_task(path, job.rule_id, rule.name if rule else "",
+                              only_files=getattr(job, "only_files", None))
         if task is None:
             logger.warn("enqueue add_task returned None",
                         path=logger.short(path),
@@ -1481,6 +1523,65 @@ class Bridge:
         self._notify_queue_changed()
         return {"ok": True}
 
+    def create_files_task(self, files: List[str], rule_id: str = "") -> Dict[str, Any]:
+        """
+        拖拽视频文件后的「直接创建任务」（2026-12-18 用户要求）。
+
+        文件必须：都是存在的视频、且来自同一个文件夹。
+        建一条只含这几个文件的 job（only_files），扫描完立刻成队列任务，
+        流程与普通任务完全一致（采样 → 排队 → 执行 → 报告）。
+
+        「同一文件夹」由 Windows 一次拖拽必然满足（只有一个激活窗口
+        能提供拖拽源），这里再校验一次是兜底 —— 用别的工具构造拖放
+        就绕过了。
+        """
+        store = self.engine.job_store
+        files = [os.path.abspath(p) for p in (files or []) if p]
+        if not files:
+            return {"ok": False, "message": i18n.t("dropfiles.empty")}
+
+        # 1. 必须都是视频
+        if any(not probe.is_video_file(f) for f in files):
+            return {"ok": False, "message": i18n.t("dropfiles.not_video")}
+        # 2. 必须都存在
+        missing = [f for f in files if not os.path.isfile(f)]
+        if missing:
+            return {"ok": False, "message": i18n.t("dropfiles.missing")}
+        # 3. 必须来自同一个文件夹
+        parents = {os.path.dirname(f).lower() for f in files}
+        if len(parents) != 1:
+            return {"ok": False, "message": i18n.t("dropfiles.multi_folder")}
+
+        folder = os.path.dirname(files[0])
+        rule = self.engine.rules.get(rule_id) if rule_id else None
+        if rule is None:
+            rule = self.engine.rules.active()
+
+        # 建 job（带 only_files），扫描完由 _finish_enqueue 建任务
+        job = self.engine.add_folder(folder, scan=False,
+                                     only_files=files)
+        if job is None:
+            return {"ok": False, "message": i18n.t("tip.add_failed")}
+        job.rule_id = rule.id if rule else ""
+        job.only_files = list(files)
+
+        def _on_done(j) -> None:
+            new_id = self._finish_enqueue(j, rule)
+            if not new_id:
+                return
+            # 老大要求"直接开始采样"—— 扫描完成后自动开跑。
+            # 仅在没在跑、没暂停时自动启动，否则交给用户手动点开始
+            # （避免打断正在进行的批处理）。
+            try:
+                if not self.engine.is_running and not self.engine.is_paused:
+                    self.engine.start()
+            except Exception:
+                logger.warn("auto start after drop failed: "
+                            + traceback.format_exc(limit=2))
+
+        self.engine.enqueue_scan([job], on_done=_on_done)
+        return {"ok": True}
+
     def rescan_task(self, task_id: str) -> Dict[str, Any]:
         """
         重新扫描一条"文件有变化"的任务。
@@ -1609,6 +1710,8 @@ class Bridge:
                 "failed_count": t.failed_count,
                 # 已执行过「重新添加失败视频」：有值就显示"已重新添加"
                 "failed_retried_id": t.failed_retried_id,
+                # 拖拽文件建的任务：只含这几个文件（空 = 普通任务）
+                "only_files": list(getattr(t, "only_files", None) or []),
                 "reason": t.reason,
             }
 

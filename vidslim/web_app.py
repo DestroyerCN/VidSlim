@@ -344,6 +344,7 @@ class WebApp:
                      lambda: self.bridge.attach_window(self),
                      # 位置校正必须在 attach_window 之后：那时才拿得到主窗口句柄
                      self._apply_geometry,
+                     self._bind_window_drop,
                      self.bridge.push_now,
                      self.bridge.start_push,
                      self.bridge.maybe_resume_on_start):
@@ -354,9 +355,54 @@ class WebApp:
                             + getattr(step, "__name__", "?")
                             + "\n" + traceback.format_exc(limit=2))
 
-    # ------------------------------------------------------------------
-    # 系统托盘
-    # ------------------------------------------------------------------
+    def _bind_window_drop(self) -> None:
+        """
+        绑窗口的文件拖放（把文件夹/视频文件从资源管理器拖进窗口）。
+
+        必须用 pywebview 的 DOM API（`window.dom.get_element().on('drop', ...)`）：
+        只有它绑的事件，pywebview 才会把 dataTransfer.files 的真实路径
+        通过额外对象传给 Python（`file['pywebviewFullPath']`）。
+        前端自己 addEventListener('drop') 拿不到路径 —— WebView2 里
+        没有 File.path（2026-12-18 核对过 api.js / util.py 的实现）。
+
+        拖进来之后交给 bridge.handle_drop(paths)，由它决定走哪条流程
+        （文件夹 → 添加路径；视频文件 → 建任务弹窗）。
+
+        挂在 **window**（document 根）上而不是某个具体元素：拖拽可能落在
+        窗口任意位置。前端那边另有 dragover 的 preventDefault 防止浏览器
+        默认行为（导航到被拖入的文件），见 web/bridge.js 的 initDropGuard。
+        """
+        win = getattr(self, "window", None)
+        if win is None:
+            return
+        try:
+            dom = getattr(win, "dom", None)
+            if dom is None:
+                return
+            target = dom.get_element("body")
+            if target is None:
+                return
+
+            def _on_drop(e):
+                try:
+                    paths = []
+                    for f in ((e or {}).get("dataTransfer") or {}).get(
+                            "files", []) or []:
+                        p = f.get("pywebviewFullPath") or ""
+                        if p:
+                            paths.append(p)
+                    if not paths:
+                        return
+                    self.bridge.handle_drop(paths)
+                except Exception:
+                    logger.warn("window drop failed: "
+                                + traceback.format_exc(limit=2))
+
+            target.on("drop", _on_drop)
+        except Exception:
+            logger.warn("bind window drop failed: "
+                        + traceback.format_exc(limit=2))
+
 
     @staticmethod
     def _make_tray_image(size: int = 64):

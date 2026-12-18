@@ -1216,6 +1216,34 @@
   </div>
 </div>
 
+<!-- 拖入视频文件后的确认框：是否直接按所选规则创建任务。
+     确定 = 建任务并立刻扫描（跳到任务队列）；取消 = 什么都不做。 -->
+<div class="vs-modal-mask" id="dropfiles-modal">
+  <div class="vs-modal" role="dialog" aria-modal="true" aria-labelledby="dropfiles-title">
+    <div class="vs-modal-head">
+      <svg class="i i-sm"><use href="#i-tasks"/></svg>
+      <span class="vs-modal-title" id="dropfiles-title" data-i18n="dropfiles.title">是否直接创建任务</span>
+      <button class="vs-modal-close" id="dropfiles-x" aria-label="关闭">✕</button>
+    </div>
+    <div class="vs-modal-body">
+      <p id="dropfiles-count"></p>
+      <div class="form-row" style="grid-template-columns:auto 1fr;margin-top:12px">
+        <div class="label" data-i18n="dropfiles.rule">压缩规则</div>
+        <div class="select rule-select" id="dropfiles-rule-select">
+          <div class="select-box sm"><span id="dropfiles-rule-label"></span>
+            <span class="chev">▼</span></div>
+          <div class="select-menu" id="dropfiles-rule-menu"></div>
+        </div>
+      </div>
+    </div>
+    <div class="vs-modal-foot">
+      <div class="spacer"></div>
+      <button class="btn" id="dropfiles-cancel" onclick="closeDropFilesModal(false)" data-i18n="btn.cancel">取消</button>
+      <button class="btn primary" id="dropfiles-ok" onclick="closeDropFilesModal(true)" data-i18n="dropfiles.confirm">创建任务</button>
+    </div>
+  </div>
+</div>
+
 <div class="vs-modal-mask" id="confirm-modal">
   <div class="vs-modal" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
     <div class="vs-modal-head">

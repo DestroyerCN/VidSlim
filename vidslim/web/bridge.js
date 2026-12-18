@@ -1885,6 +1885,64 @@
     return call('add_folder', p);
   }
 
+  /* 把一组文件夹路径收进草稿区：逐个子目录探测 → 需要时合并弹窗挑 →
+     加草稿。点「添加文件夹」和拖拽文件夹都走这里，保证行为一致。 */
+  function ingestFolders(paths) {
+    var ok = 0, msgs = [];
+
+    // 第一步：把所有路径都探一遍。
+    // 以前是"探一个弹一个"，选了 3 个带子目录的文件夹就得连续关 3 个窗，
+    // 用户不知道后面还有几个。现在先探完，需要挑的**合并成一份**一次弹。
+    var probes = [];
+    var chain = Promise.resolve();
+    paths.forEach(function (p) {
+      chain = chain.then(function () {
+        return call('probe_subdirs', p).then(function (probe) {
+          probes.push({ path: p, probe: probe || {} });
+        });
+      });
+    });
+
+    return chain.then(function () {
+      var needPick = probes.filter(function (x) {
+        return x.probe && x.probe.needs_pick;
+      });
+      var plain = probes.filter(function (x) {
+        return !(x.probe && x.probe.needs_pick);
+      });
+
+      // 不需要挑的直接加
+      var c2 = Promise.resolve();
+      plain.forEach(function (x) {
+        c2 = c2.then(function () {
+          return addOne(x.path).then(function (r) {
+            if (r && r.ok) ok += 1;
+            else if (r && r.message) msgs.push(r.message);
+          });
+        });
+      });
+
+      return c2.then(function () {
+        if (!needPick.length) return null;
+
+        // 需要挑的合并成一个弹窗（多根目录时按根分组、可折叠）
+        var merged = mergeProbes(needPick);
+        return openSubPick(merged).then(function (chosen) {
+          if (!chosen || !chosen.length) return null;
+          return call('add_folders', chosen).then(function (r) {
+            if (!r) return;
+            ok += (r.added || 0);
+            if (r.skipped) msgs.push(t('web.drafts.skipped_n', { n: r.skipped }));
+          });
+        });
+      });
+    }).then(function () {
+      if (msgs.length === 1) toast(msgs[0]);
+      else if (msgs.length > 1) toast(msgs[0] + ' 等 ' + msgs.length + ' 项无法添加');
+      if (ok > 1) toast(t('web.drafts.added_many', { n: ok }));
+    });
+  }
+
   /* ---------- 选子目录弹窗 ----------
      弹窗数据来自 probe_subdirs：
        dirs: [{path, name, rel, count, size, current}]
@@ -2249,6 +2307,106 @@
     });
   }
 
+  /* ---------- 窗口拖放：挡住浏览器默认行为 ----------
+     没有 preventDefault 的话，把文件夹拖到窗口上会触发 WebView2 的
+     默认导航 —— 打开该目录的索引页，整个界面被顶掉（2026-12-18 用户报）。
+     真正的路径由 pywebview 的 DOM API 拿（web_app._bind_window_drop），
+     这里只管把默认动作拦住。 */
+  function initDropGuard() {
+    var guard = function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    window.addEventListener('dragover', guard, false);
+    window.addEventListener('drop', guard, false);
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initDropGuard);
+  } else {
+    initDropGuard();
+  }
+
+  /* ---------- 拖入文件 → 「是否直接创建任务」弹窗 ----------
+     pywebview 把拖进来的视频文件路径送到这里。弹窗里选规则，
+     确定 = 建任务并立刻采样（跳到任务队列），取消 = 什么都不做。 */
+  var _dropFiles = null;
+
+  window.openDropFilesModal = function (paths) {
+    var mask = document.getElementById('dropfiles-modal');
+    if (!mask || !paths || !paths.length) return;
+    _dropFiles = paths.slice();
+
+    var cnt = document.getElementById('dropfiles-count');
+    if (cnt) {
+      cnt.textContent = t('dropfiles.count', { n: _dropFiles.length });
+    }
+
+    // 规则下拉：沿用当前选中的规则作为默认项
+    var rules = window.RULES || [];
+    var cur = (RULE_STATE && RULE_STATE.active) || '';
+    if (!cur && rules.length) cur = rules[0].id;
+    var menu = document.getElementById('dropfiles-rule-menu');
+    if (menu) {
+      menu.innerHTML = rules.map(function (r) {
+        return '<div class="opt' + (r.id === cur ? ' active' : '') +
+          '" data-value="' + escapeHtml(r.id) + '">' +
+          escapeHtml(r.name) + '</div>';
+      }).join('');
+      menu.querySelectorAll('.opt').forEach(function (opt) {
+        opt.addEventListener('click', function () {
+          menu.querySelectorAll('.opt').forEach(function (o) {
+            o.classList.remove('active');
+          });
+          opt.classList.add('active');
+          var lbl = document.getElementById('dropfiles-rule-label');
+          if (lbl) lbl.textContent = opt.textContent;
+          var box = document.querySelector('#dropfiles-rule-select .select-box');
+          if (box) box.classList.remove('is-open');
+          menu.classList.remove('is-open');
+        });
+      });
+    }
+    var sel = document.getElementById('dropfiles-rule-select');
+    if (sel) {
+      var box = sel.querySelector('.select-box');
+      if (box) box.addEventListener('click', function () {
+        var open = menu.classList.toggle('is-open');
+        box.classList.toggle('is-open', open);
+      });
+    }
+    var lbl = document.getElementById('dropfiles-rule-label');
+    var curRule = rules.find(function (r) { return r.id === cur; });
+    if (lbl) lbl.textContent = curRule ? curRule.name : ((rules[0] || {}).name || '');
+
+    mask.classList.add('show');
+  };
+
+  window.closeDropFilesModal = function (ok) {
+    var mask = document.getElementById('dropfiles-modal');
+    if (mask) mask.classList.remove('show');
+    if (!ok) { _dropFiles = null; return; }
+    var files = _dropFiles;
+    _dropFiles = null;
+    if (!files || !files.length) return;
+
+    // 取选中规则
+    var active = document.querySelector('#dropfiles-rule-menu .opt.active');
+    var ruleId = active ? active.dataset.value : '';
+    if (!ruleId) {
+      var rules = window.RULES || [];
+      ruleId = rules.length ? rules[0].id : '';
+    }
+
+    // 建任务 + 立刻扫描，然后跳到任务队列
+    return call('create_files_task', files, ruleId).then(function (r) {
+      if (!r || !r.ok) {
+        toast((r && r.message) || t('dropfiles.failed'), 'warn');
+        return;
+      }
+      if (typeof switchView === 'function') switchView('tasks');
+    });
+  };
+
   window.VSACT = {
     /* 添加文件夹：系统选择框支持多选，逐个交给后端。
 
@@ -2265,61 +2423,24 @@
         var paths = res.paths && res.paths.length ? res.paths
           : (res.path ? [res.path] : []);
         if (!paths.length) return;
-
-        var ok = 0, msgs = [];
-
-        // 第一步：把所有路径都探一遍。
-        // 以前是"探一个弹一个"，选了 3 个带子目录的文件夹就得连续关 3 个窗，
-        // 用户不知道后面还有几个。现在先探完，需要挑的**合并成一份**一次弹。
-        var probes = [];
-        var chain = Promise.resolve();
-        paths.forEach(function (p) {
-          chain = chain.then(function () {
-            return call('probe_subdirs', p).then(function (probe) {
-              probes.push({ path: p, probe: probe || {} });
-            });
-          });
-        });
-
-        return chain.then(function () {
-          var needPick = probes.filter(function (x) {
-            return x.probe && x.probe.needs_pick;
-          });
-          var plain = probes.filter(function (x) {
-            return !(x.probe && x.probe.needs_pick);
-          });
-
-          // 不需要挑的直接加
-          var c2 = Promise.resolve();
-          plain.forEach(function (x) {
-            c2 = c2.then(function () {
-              return addOne(x.path).then(function (r) {
-                if (r && r.ok) ok += 1;
-                else if (r && r.message) msgs.push(r.message);
-              });
-            });
-          });
-
-          return c2.then(function () {
-            if (!needPick.length) return null;
-
-            // 需要挑的合并成一个弹窗（多根目录时按根分组、可折叠）
-            var merged = mergeProbes(needPick);
-            return openSubPick(merged).then(function (chosen) {
-              if (!chosen || !chosen.length) return null;
-              return call('add_folders', chosen).then(function (r) {
-                if (!r) return;
-                ok += (r.added || 0);
-                if (r.skipped) msgs.push(t('web.drafts.skipped_n', { n: r.skipped }));
-              });
-            });
-          });
-        }).then(function () {
-          if (msgs.length === 1) toast(msgs[0]);
-          else if (msgs.length > 1) toast(msgs[0] + ' 等 ' + msgs.length + ' 项无法添加');
-          if (ok > 1) toast(t('web.drafts.added_many', { n: ok }));
-        });
+        return ingestFolders(paths);
       });
+    },
+
+    /* 拖拽文件夹进窗口（pywebview 的 drop 回调把它调到这里）。
+       与「添加文件夹」走同一条路：子目录探测 → 需要时弹选择框 → 加草稿。 */
+    onFoldersDropped: function (paths) {
+      if (typeof switchView === 'function') switchView('drafts');
+      if (!paths || !paths.length) return;
+      ingestFolders(paths);
+    },
+
+    /* 拖拽视频文件进窗口：弹「是否直接创建任务」框。 */
+    onFilesDropped: function (paths) {
+      if (!paths || !paths.length) return;
+      if (typeof openDropFilesModal === 'function') {
+        openDropFilesModal(paths);
+      }
     },
 
     refreshChecked: function () {

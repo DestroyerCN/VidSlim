@@ -159,6 +159,28 @@ def _stage_from_error(text: str) -> str:
 # 任务模型
 # --------------------------------------------------------------------------
 
+def _same_scope(job, only_files) -> bool:
+    """
+    job 与「一组文件清单」是否属于同一范围。
+
+    普通任务 only_files 为空；拖拽文件建的任务带着文件清单。
+    同 path 可以并存两条 job（普通 + 文件），找的时候必须用这个区分，
+    否则会拿错 job（2026-12-18 为「拖文件建任务」加的）。
+    """
+    a = tuple(sorted(os.path.abspath(p).lower() for p in (only_files or [])))
+    b = tuple(sorted(os.path.abspath(p).lower()
+                     for p in (getattr(job, "only_files", None) or [])))
+    return a == b
+
+
+def _find_job(jobs, path, only_files=None):
+    """在 jobs 里按 path 找 —— 有 only_files 时按范围精确匹配。"""
+    for j in jobs:
+        if j.path == path and _same_scope(j, only_files):
+            return j
+    return None
+
+
 class Status:
     PENDING = "pending"
     ENCODING = "encoding"
@@ -259,6 +281,10 @@ class FolderJob:
     encoder: str = ""
     # 扫描时的编码并发（快照），只用于估算耗时；0 = 用引擎当前值
     encode_concurrency: int = 0
+    # 拖拽文件建的任务（2026-12-18）：只处理这几个文件，不列整个目录。
+    # 空 = 普通任务（处理 path 这一层全部视频）。
+    # 同 path 可能同时存在普通 job 和文件 job —— 查找时要按这个字段区分。
+    only_files: List[str] = field(default_factory=list)
 
     @property
     def has_subdirs(self) -> bool:
@@ -607,7 +633,9 @@ class Engine:
         只重扫这一条，别的路径不动 —— 各路径的规则本来就是独立的，
         为了一条路径换规则去重扫全部，白等。
         """
-        job = next((j for j in self.jobs if j.path == path), None)
+        job = _find_job(self.jobs, path, None)
+        if job is None:
+            job = next((j for j in self.jobs if j.path == path), None)
         if job is None:
             return False, i18n.t("engine.rule_missing")
         # 已经被占用（正在压这条路径里的文件）就不许换：
@@ -764,20 +792,27 @@ class Engine:
     # 路径管理
     # ==================================================================
 
-    def add_folder(self, path: str, scan: bool = True) -> Optional[FolderJob]:
+    def add_folder(self, path: str, scan: bool = True,
+                   only_files: Optional[List[str]] = None) -> Optional[FolderJob]:
         """
         添加一个路径（只处理当前层，不进子目录）。
 
         scan=False 只登记不扫描 —— 队列化之后，扫描由「加入压缩任务」
         显式触发，加路径只是把这个路径摆到草稿区，用户还没决定要不要它。
+
+        only_files 非空 = 拖拽文件建的任务（只处理这几个文件，
+        2026-12-18）；同 path 可并存普通 job 与文件 job，按范围区分。
         """
         path = os.path.abspath(path)
         if not os.path.isdir(path):
             return None
+        scope = [os.path.abspath(p) for p in (only_files or [])]
         with self._lock:
-            job = next((j for j in self.jobs if j.path == path), None)
+            # 普通任务（scope 空）只复用「普通 job」；
+            # 文件任务按 same scope 复用 —— 同路径不同范围不能混用。
+            job = _find_job(self.jobs, path, scope)
             if job is None:
-                job = FolderJob(path=path)
+                job = FolderJob(path=path, only_files=list(scope))
                 self.jobs.append(job)
         # 磁盘 I/O 放在锁外面：目录不可读时不能拖住其它线程
         self._probe_subdirs(job)
@@ -981,13 +1016,19 @@ class Engine:
         # 顺手刷新一下子文件夹情况（用户可能在加完之后才往里放了子目录）
         self._probe_subdirs(job)
 
-        try:
-            files = probe.list_videos(job.path)
-        except OSError as exc:
-            job.status = "error"
-            job.error = i18n.t("engine.dir_unreadable", error=exc)
-            self._notify()
-            return False
+        if job.only_files:
+            # 拖拽文件建的任务：只处理这几个，不列整个目录。
+            # 按清单过滤掉已经不存在的（拖进来后被删掉/移走）。
+            files = [p for p in job.only_files
+                     if os.path.isfile(p) and probe.is_video_file(p)]
+        else:
+            try:
+                files = probe.list_videos(job.path)
+            except OSError as exc:
+                job.status = "error"
+                job.error = i18n.t("engine.dir_unreadable", error=exc)
+                self._notify()
+                return False
 
         if job.scan_cancelled:
             # 用户取消了：把已经扫出来的东西全部丢掉。
@@ -1666,7 +1707,8 @@ class Engine:
         task = self.job_store.next_pending_task()
         if task is None:
             return None
-        if not any(j.path == task.path for j in self.jobs):
+        if _find_job(self.jobs, task.path,
+                     getattr(task, "only_files", None)) is None:
             # 队列里有、引擎里没有：路径被移走过，跳过这条
             return None
         # 只处理这一条：并发在任务内部，任务之间严格串行
@@ -1702,10 +1744,19 @@ class Engine:
         for path in paths:
             if not os.path.isdir(path):
                 continue          # 目录没了，交给后面正常拒绝
+            # 重启后补建时也要带上 only_files（拖拽文件建的任务）：
+            # 不带的话会把整个目录的视频都扫进来，把"只压这几个"变成"全压"。
+            scope = None
+            if self.job_store is not None:
+                for qt in self.job_store.tasks:
+                    if qt.path == path and getattr(qt, "only_files", None):
+                        scope = qt.only_files
+                        break
             with self._lock:
-                if any(j.path == path for j in self.jobs):
+                if _find_job(self.jobs, path, scope) is not None:
                     continue
-                job = FolderJob(path=path)
+                job = FolderJob(path=path,
+                                only_files=list(scope) if scope else [])
                 job.rule = self.rule
                 job.encoder = self.encoder
                 job.encode_concurrency = self.run.encode_concurrency
@@ -1931,7 +1982,13 @@ class Engine:
                 time.localtime(getattr(self, "_started_wall", 0)
                                or time.time() - elapsed))
             for path in paths:
-                job = next((j for j in self.jobs if j.path == path), None)
+                # 同 path 可能并存普通 job 与文件 job（拖拽文件建的）。
+                # 这里只拿到了 path，优先取「非文件任务」的那条 —— 文件任务
+                # 的批次归各自 job 的 tasks，靠 mark_batch 的 path 区分不了，
+                # 但不影响计数（mark_batch 只记汇总，用于报告展示）。
+                job = _find_job(self.jobs, path, None)
+                if job is None:
+                    job = next((j for j in self.jobs if j.path == path), None)
                 if job is None:
                     continue
                 tasks = job.tasks
@@ -2071,7 +2128,8 @@ class Engine:
 
     def _settle_task(self, task: "jobstore.QueueTask") -> None:
         """按这条路径的实际结果结算任务（写回数字供界面显示）。"""
-        job = next((j for j in self.jobs if j.path == task.path), None)
+        job = _find_job(self.jobs, task.path,
+                        getattr(task, "only_files", None))
         if job is None:
             self.finish_task(task, jobstore.DONE, "missing")
             return

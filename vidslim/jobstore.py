@@ -84,6 +84,9 @@ class QueueTask:
     # 「重新添加失败视频」是否已执行过（有值就显示"已重新添加"）。
     # 存的是新任务的 id，便于将来做跳转；非空即视为已处理。
     failed_retried_id: str = ""
+    # 拖拽文件建的任务（2026-12-18）：只处理这几个文件，空 = 普通任务。
+    # 同 path 可能并存「普通任务」和「文件任务」，靠它区分。
+    only_files: List[str] = field(default_factory=list)
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -267,20 +270,31 @@ class JobStore:
             return any(t.path == path and t.state != DONE
                        for t in self.tasks)
 
-    def add_task(self, path: str, rule_id: str, rule_name: str) -> Optional[QueueTask]:
+    def add_task(self, path: str, rule_id: str, rule_name: str,
+                 only_files: Optional[List[str]] = None) -> Optional[QueueTask]:
         """建一条任务（排在队尾）。
 
         同一路径**还有未完成任务**时返回 None（防重复排队）；
         已有已完成任务不挡 —— 允许同路径再次入队（用户在原路径新增了视频）。
+
+        only_files 非空 = 拖拽文件建的任务（只处理这几个文件）。
+        同 path 的普通任务与文件任务可以并存（范围不同，不冲突）。
         """
         path = os.path.abspath(path)
+        scope = sorted(os.path.abspath(p).lower() for p in (only_files or []))
         with self._lock:
-            if any(t.path == path and t.state != DONE for t in self.tasks):
-                return None
+            for t in self.tasks:
+                if t.path != path or t.state == DONE:
+                    continue
+                # 同路径 + 同范围 才算重复；普通任务和文件任务范围不同
+                other = sorted(os.path.abspath(p).lower()
+                               for p in (getattr(t, "only_files", None) or []))
+                if other == scope:
+                    return None
             task = QueueTask(
                 id="job-" + uuid.uuid4().hex[:10],
                 path=path, rule_id=rule_id, rule_name=rule_name,
-                created=_now())
+                created=_now(), only_files=list(only_files or []))
             self.tasks.append(task)
             return task
 
