@@ -1911,6 +1911,18 @@
         return !(x.probe && x.probe.needs_pick);
       });
 
+      // 整棵树（含根层）都没有视频 → 空文件夹 / 无视频可压。
+      // 直接红字提示，不创建路径行、不弹子目录窗（2026-12-18 用户要求）。
+      var empties = plain.filter(function (x) {
+        return x.probe && x.probe.empty;
+      });
+      plain = plain.filter(function (x) {
+        return !(x.probe && x.probe.empty);
+      });
+      if (empties.length) {
+        notify(t('dropfiles.no_video_here'), 'err');
+      }
+
       // 不需要挑的直接加
       var c2 = Promise.resolve();
       plain.forEach(function (x) {

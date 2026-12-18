@@ -160,3 +160,34 @@ def has_subdir_videos(root: str) -> bool:
     except OSError:
         return False
     return False
+
+
+def has_any_video(root: str) -> bool:
+    """
+    整棵树（含 root 自己）里有没有任何视频文件。
+
+    用于拖入文件夹时判断"这个目录还有没有可压的东西"：
+      · 空文件夹，或只有图片/文档之类的 → False
+      · 根层有视频，或任一子孙目录有视频   → True
+
+    与 has_subdir_videos 的区别：后者只看**子目录**（用于决定弹不弹窗），
+    这里包含根层 —— 目的是"整个路径有没有可压的视频"。
+    同样跳过 vsOutput，同样限层数（防御异常深的目录树）。
+    """
+    root = os.path.abspath((root or "").strip())
+    if not os.path.isdir(root):
+        return False
+
+    from .probe import is_video_file
+
+    base_depth = root.rstrip("\\/").count(os.sep)
+    try:
+        for cur, dirnames, filenames in os.walk(root):
+            dirnames[:] = [d for d in dirnames if not _is_output_dir(d)]
+            if any(is_video_file(f) for f in filenames):
+                return True
+            if cur.rstrip("\\/").count(os.sep) - base_depth >= MAX_DEPTH:
+                dirnames[:] = []
+    except OSError:
+        return False
+    return False

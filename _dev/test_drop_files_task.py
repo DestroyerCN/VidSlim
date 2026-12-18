@@ -174,6 +174,37 @@ def main():
           str(info.get("duration")))
 
     print()
+    print("=" * 56)
+    print("⑥ 空文件夹 / 整棵树无视频 → probe_subdirs 返回 empty")
+    print("=" * 56)
+    empty_dir = os.path.join(tmp, "emptyfolder")
+    os.makedirs(empty_dir, exist_ok=True)
+    r_empty = b.probe_subdirs(empty_dir)
+    check("空文件夹 empty=True", r_empty.get("empty") is True, str(r_empty))
+    check("空文件夹 needs_pick=False", r_empty.get("needs_pick") is False)
+
+    # 只有非视频（txt）的目录
+    txt_dir = os.path.join(tmp, "txtonly")
+    os.makedirs(txt_dir, exist_ok=True)
+    with open(os.path.join(txt_dir, "readme.txt"), "w", encoding="utf-8") as fh:
+        fh.write("hello")
+    r_txt = b.probe_subdirs(txt_dir)
+    check("只有 txt 的目录 empty=True", r_txt.get("empty") is True, str(r_txt))
+
+    # 子目录里有视频（但根层没有）→ not empty、needs_pick=True（会弹子目录窗）
+    sub_dir = os.path.join(tmp, "withsub")
+    os.makedirs(os.path.join(sub_dir, "sub1"), exist_ok=True)
+    shutil.copy2(os.path.join(FIX, "f_rotate90.mp4"),
+                 os.path.join(sub_dir, "sub1", "s.mp4"))
+    r_sub = b.probe_subdirs(sub_dir)
+    check("子目录有视频 → needs_pick=True", r_sub.get("needs_pick") is True,
+          str({k: v for k, v in r_sub.items() if k != "dirs"}))
+
+    # 根层有视频
+    r_root = b.probe_subdirs(src)
+    check("有视频的目录 empty=False", r_root.get("empty") is False, str(r_root))
+
+    print()
     print("=" * 60)
     print("结果：通过 %d　失败 %d" % (PASS, FAIL))
     print("=" * 60)

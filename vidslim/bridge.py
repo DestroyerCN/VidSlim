@@ -698,7 +698,14 @@ class Bridge:
             need = False
 
         if not need:
-            return {"ok": True, "needs_pick": False, "root": path}
+            # 整棵树（含根层）都没有视频 → 空文件夹 / 没有可压的东西。
+            # 拖入时前端据此直接红字提示、不建草稿行（2026-12-18 用户要求）。
+            try:
+                empty = not subdirs_mod.has_any_video(path)
+            except Exception:
+                empty = False
+            return {"ok": True, "needs_pick": False, "root": path,
+                    "empty": empty}
 
         data = subdirs_mod.list_video_dirs(path)
         data["needs_pick"] = True
