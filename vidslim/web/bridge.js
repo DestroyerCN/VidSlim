@@ -2443,6 +2443,14 @@
       }
     },
 
+    /* 拖放被拒绝（混合拖文件夹+文件、或文件跨了文件夹）。弹提示，
+       否则用户拖了没反应，不知道为什么。 */
+    onDropRejected: function (kind) {
+      var key = kind === 'multi_folder'
+        ? 'dropfiles.multi_folder' : 'dropfiles.mixed';
+      if (typeof toast === 'function') toast(t(key), 'warn');
+    },
+
     refreshChecked: function () {
       return call('refresh_checked').then(r => {
         if (r && r.message) toast(r.message);

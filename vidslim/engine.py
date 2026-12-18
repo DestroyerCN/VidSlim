@@ -820,6 +820,31 @@ class Engine:
         self._notify()
         return job
 
+    def add_files_job(self, files: List[str]) -> Optional[FolderJob]:
+        """
+        拖拽视频文件建任务的 job（2026-12-18）。
+
+        **不走 add_folder**：那是给「文件夹」用的 —— 它会探查子文件夹
+        （_probe_subdirs）等目录相关的逻辑，对纯文件任务没意义，还可能
+        在界面显示"有子文件夹"的提醒（这任务根本不扫目录）。
+        这里只建一个带 only_files 的 job，范围就是这几个文件。
+
+        同 path 可并存普通 job 和文件 job，靠 only_files 区分；
+        已存在相同范围（同一组文件）的 job 就复用。
+        """
+        scope = sorted({os.path.abspath(p) for p in (files or []) if p})
+        if not scope or not os.path.isdir(os.path.dirname(scope[0])):
+            return None
+        path = os.path.dirname(scope[0])
+        with self._lock:
+            job = _find_job(self.jobs, path, scope)
+            if job is None:
+                job = FolderJob(path=path, only_files=list(scope))
+                self.jobs.append(job)
+        self._persist_folders()
+        self._notify()
+        return job
+
     def has_folder(self, path: str) -> bool:
         """路径是否已经在列表里（加之前先查，用来区分「新增」和「重复」）。"""
         path = os.path.abspath(path)

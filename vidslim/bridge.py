@@ -744,10 +744,13 @@ class Bridge:
             return {"ok": True, "kind": "folders", "n": len(dirs)}
 
         if files:
-            # 只接受视频文件；混了非视频就不要（老大定的：
-            # 非视频要么剔除、要么整个拒绝，这里选更保守的整个拒绝）
+            # 只接受视频文件；混了非视频就不要
             bad = [f for f in files if not probe.is_video_file(f)]
             if bad or dirs:
+                # 混合拖拽（文件夹+文件，或视频+非视频）一律拒绝：
+                # 要么全是文件夹，要么全是同一文件夹的视频文件
+                # （老大 2026-12-18 定的）
+                self._drop_reject("mixed")
                 return {"ok": False, "kind": "mixed",
                         "n": len(files), "bad": len(bad)}
             # 必须来自同一个文件夹（Windows 一次拖拽只会来自一个窗口，
@@ -755,12 +758,21 @@ class Bridge:
             parents = {os.path.abspath(os.path.dirname(f)).lower()
                        for f in files}
             if len(parents) != 1:
+                self._drop_reject("multi_folder")
                 return {"ok": False, "kind": "multi-folder", "n": len(files)}
             self._eval_js("window.VSACT && VSACT.onFilesDropped(%s)"
                           % self._json(files))
             return {"ok": True, "kind": "files", "n": len(files)}
 
         return {"ok": False, "kind": ""}
+
+    def _drop_reject(self, kind: str) -> None:
+        """拖放被拒绝时通知前端弹提示（否则用户拖了毫无反应）。"""
+        try:
+            self._eval_js("window.VSACT && VSACT.onDropRejected(%s)"
+                          % self._json(kind))
+        except Exception:
+            pass
 
     def add_folder(self, path: str) -> Dict[str, Any]:
         """
@@ -1552,18 +1564,16 @@ class Bridge:
         if len(parents) != 1:
             return {"ok": False, "message": i18n.t("dropfiles.multi_folder")}
 
-        folder = os.path.dirname(files[0])
         rule = self.engine.rules.get(rule_id) if rule_id else None
         if rule is None:
             rule = self.engine.rules.active()
 
-        # 建 job（带 only_files），扫描完由 _finish_enqueue 建任务
-        job = self.engine.add_folder(folder, scan=False,
-                                     only_files=files)
+        # 建 job（带 only_files），不走 add_folder —— 那是给文件夹用的
+        # （会探查子文件夹等），纯文件任务不用走那条逻辑
+        job = self.engine.add_files_job(files)
         if job is None:
             return {"ok": False, "message": i18n.t("tip.add_failed")}
         job.rule_id = rule.id if rule else ""
-        job.only_files = list(files)
 
         def _on_done(j) -> None:
             new_id = self._finish_enqueue(j, rule)

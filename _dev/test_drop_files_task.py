@@ -129,6 +129,19 @@ def main():
 
     print()
     print("=" * 56)
+    print("③b 文件 job 不走 add_folder（不探查子文件夹）")
+    print("=" * 56)
+    # 区分度：在 src 下造一个子目录，再用 add_files_job 建一个新 job ——
+    # 若走了 add_folder，_probe_subdirs 会把子目录名填进 subdir_names
+    os.makedirs(os.path.join(src, "subA"), exist_ok=True)
+    fj2 = eng.add_files_job([f1])
+    check("文件 job 的 subdir_names 为空（未走 add_folder 的探子目录）",
+          fj2 is not None and not getattr(fj2, "subdir_names", None),
+          str(getattr(fj2, "subdir_names", None) if fj2 else None))
+    check("engine 有 add_files_job", hasattr(eng, "add_files_job"))
+
+    print()
+    print("=" * 56)
     print("④ handle_drop 分流")
     print("=" * 56)
     # 没接窗口时 _eval_js 什么都不做，但返回值仍是分布的结论
