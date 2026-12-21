@@ -101,6 +101,30 @@ def main():
 
         print()
         print("=" * 56)
+        print("⑤ 已完成任务的老路径不再迁移（2026-12-21 用户报）")
+        print("=" * 56)
+        # 老 version 的 state.folders 里留着一批已经完成（state=done）的路径。
+        # 按 has_task_for 判断时 —— 它只认"未完成" —— 会把这些路径再 add_folder
+        # 一次，建出一条只有空壳的 job，把报告页的 ghost 行顶掉：
+        # 行变成「0 文件 0 成功 0 跳过」且没有生成时间，点进去是空的。
+        # 所以这里要按「队列里有该路径的任务（任意状态）」来跳过。
+        pd_ = os.path.join(tmp, "已完成D")
+        os.makedirs(pd_)
+        pd_abs = os.path.abspath(pd_)
+        js.tasks.append(J.QueueTask(id="done-1", path=pd_abs, state=J.DONE))
+        stt3.set_folders([pd_])
+        stt3.save()
+        eng.state = cache.TaskState(state_path)
+        eng.jobs.clear()
+        moved5 = eng.migrate_old_folders()
+        check("已完成任务的老路径不搬进草稿", moved5 == 0, str(moved5))
+        check("草稿里没有它",
+              not any(d.path == pd_abs for d in js.drafts))
+        check("引擎里没被建出空 job",
+              not any(j.path == pd_abs for j in eng.jobs))
+
+        print()
+        print("=" * 56)
         print(f"结果：通过 {PASS}　失败 {FAIL}")
         print("=" * 56)
         return 0 if FAIL == 0 else 1

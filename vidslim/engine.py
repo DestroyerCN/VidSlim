@@ -3278,7 +3278,15 @@ class Engine:
         for path in self.state.folders:
             if not os.path.isdir(path):
                 continue
-            if self.job_store.get_draft(path) or self.job_store.has_task_for(path):
+            # 「已在队列里」要按**任意状态**判断（含已完成）：老路径列表里
+            # 的路径如果已经有任务记录，就说明迁移早就没必要了。
+            # 以前这里用 has_task_for() —— 它只认「未完成」的任务，
+            # 已完成的被漏过去，于是又 add_folder 建出一条只有空壳的 job。
+            # 那条空 job 会把报告页的历史行（ghost）顶掉：行变成
+            # 「0 文件 0 成功 0 跳过」、没有生成时间，点进去也是空的
+            # （2026-12-21 用户报：删了 vsOutput 后报告全空）。
+            if (self.job_store.get_draft(path)
+                    or self.job_store.task_of_path(path) is not None):
                 continue
             if not any(j.path == path for j in self.jobs):
                 self.add_folder(path, scan=False)
