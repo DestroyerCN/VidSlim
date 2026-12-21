@@ -181,5 +181,54 @@ ptxt = report.build_report([mk_job(1)], 100.0, hw_summary=partial,
                            finished=True)
 check("只有一项时只写一行", "运行指标" in ptxt and "写入速率" not in ptxt)
 
+# ----------------------------------------------------------------------
+print("\n[G] 多条任务连跑：各自都有批次记录（2026-12-21 用户报）")
+# ----------------------------------------------------------------------
+# 以前 _persist_batch 只在整轮 run_encode 结束时写一次，而且用的是
+# 被最后一条覆盖的 _batch_paths —— 多条任务连跑时，只有最后一条有
+# 运行指标，前几条报告里全是「—」。
+# 现在换成 _advance_queue 每换一条就为当前这条写一次。
+import tempfile as _tf  # noqa: E402
+from vidslim import cache as _cache, jobstore as _js, presets as _pr  # noqa: E402
+from vidslim import runtime as _rt  # noqa: E402
+
+_tmp = _tf.mkdtemp(prefix="hwmulti_")
+try:
+    _eng = engine.Engine(
+        sample_cache=_cache.SampleCache(os.path.join(_tmp, "c.json")),
+        state=_cache.TaskState(os.path.join(_tmp, "s.json")),
+        rule_store=_pr.RuleStore(os.path.join(_tmp, "r.json")),
+        runtime_store=_rt.RuntimeStore(os.path.join(_tmp, "rt.json")),
+        job_store=_js.JobStore(os.path.join(_tmp, "q.json")),
+    )
+    import time as _time
+    for _p, _ok, _skip in [("G:\\多任务A", 2, 1), ("G:\\多任务B", 1, 1)]:
+        _eng._batch_paths = {_p}
+        _eng._task_started_wall = _time.time() - 30
+        _eng._task_started_mono = _time.monotonic() - 30
+        _eng.hw_stats.add(enc=50.0, io=80.0, speed=3.0)
+        _j = engine.FolderJob(path=_p)
+        _j.tasks = [
+            engine.FileTask(
+                src_path=os.path.join(_p, "f%d.mp4" % _k), folder=_p,
+                out_dir=os.path.join(_p, "vsOutput"),
+                status=(engine.Status.DONE if _k < _ok
+                        else engine.Status.SKIPPED))
+            for _k in range(_ok + _skip)
+        ]
+        _eng.jobs.append(_j)
+        _eng._persist_batch({_p})
+        _eng.hw_stats.start()
+    _bs = _eng.state.batch_list()
+    check("两条任务各有一条批次记录", len(_bs) == 2, str(len(_bs)))
+    _paths = {b["path"] for b in _bs}
+    check("两条路径都在 batches 里",
+          _paths == {"G:\\多任务A", "G:\\多任务B"}, str(_paths))
+    check("每条都带硬件指标",
+          all((b.get("hw") or {}).get("enc") for b in _bs))
+finally:
+    import shutil as _sh
+    _sh.rmtree(_tmp, ignore_errors=True)
+
 print(f"\n结果：通过 {PASS}　失败 {FAIL}")
 sys.exit(0 if FAIL == 0 else 1)

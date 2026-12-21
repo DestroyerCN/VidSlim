@@ -531,12 +531,20 @@ class Engine:
         # 运行统计
         self.started_at = 0.0
         self._started_wall = 0.0
+        # 当前这条队列任务自己的起跑时刻（墙上 + 单调）。
+        # 一条任务跑完时用它当批次 id 的时间部分、算这条任务的耗时 ——
+        # 多条任务连跑时若都用整轮的 started_at，条目的时间都是同一个、
+        # 耗时也都是累计值（2026-12-21 加批次落盘时一并修正）。
+        self._task_started_wall = 0.0
+        self._task_started_mono = 0.0
         # 本批次的硬件峰值/谷值/平均。放引擎而不是界面上：
         # 批次收尾时要连同耗时一起写进 state.json（报告要持久化），
         # 而落盘的活儿是引擎干的。
         self.hw_stats = hwstats.HwStats()
         self.done_count = 0
         self.saved_bytes = 0
+        # 本轮是否已经为「最后一条任务」写过批次记录（防重复写，见 finally）
+        self._batch_persisted = False
         # 本批次计划处理多少个文件。进度条按"本批次"算：
         # 复用的成品和历史跳过不该算进本次进度，否则一点开始就显示 91%
         # （2026-12-11 用户提的）。start() 时按 pending 数量填。
@@ -1914,8 +1922,12 @@ class Engine:
             # 起跑的真实时刻（墙上时间）。批次记录要用它当批次标识的一部分，
             # started_at 是单调时钟，没法还原成日期。
             self._started_wall = time.time()
+            # 第一条任务也从这一刻算起（换任务时由 _advance_queue 更新）
+            self._task_started_wall = self._started_wall
+            self._task_started_mono = self.started_at
             # 新一批：上批的硬件统计清零，别把两批混在一起
             self.hw_stats.start()
+            self._batch_persisted = False
             self._paused_at = 0.0
             self._paused_total = 0.0
             self.finished_at = 0.0
@@ -1992,6 +2004,9 @@ class Engine:
 
         paths 是本批次涉及的路径（通常只有一条 —— 任务之间严格串行）。
         每批记一条，同路径重跑是两条不同记录（batch_id 带起跑时刻）。
+
+        起跑时刻优先用**当前这条任务**的 `_task_started_wall`（多条任务
+        连跑时每条各记各的）；没有时退回整轮的 `_started_wall`。
         """
         if not paths:
             return
@@ -2001,11 +2016,21 @@ class Engine:
                 "io": self.hw_stats.summary("io"),
                 "speed": self.hw_stats.summary("speed"),
             }
-            elapsed = self.elapsed_seconds()
-            started = time.strftime(
-                "%Y-%m-%d %H:%M:%S",
-                time.localtime(getattr(self, "_started_wall", 0)
-                               or time.time() - elapsed))
+            # 单条任务的耗时：从它自己起跑算起（暂停时长同样剔除）。
+            # 整轮总耗时（elapsed_seconds）在换任务时会把前一条的时间也算进来。
+            mono = getattr(self, "_task_started_mono", 0.0) or 0.0
+            wall = getattr(self, "_task_started_wall", 0.0) or 0.0
+            if mono and wall:
+                end = self.finished_at or time.monotonic()
+                elapsed = max(0.0, end - mono)
+                started = time.strftime("%Y-%m-%d %H:%M:%S",
+                                        time.localtime(wall))
+            else:
+                elapsed = self.elapsed_seconds()
+                started = time.strftime(
+                    "%Y-%m-%d %H:%M:%S",
+                    time.localtime(getattr(self, "_started_wall", 0)
+                                   or time.time() - elapsed))
             for path in paths:
                 # 同 path 可能并存普通 job 与文件 job（拖拽文件建的）。
                 # 这里只拿到了 path，优先取「非文件任务」的那条 —— 文件任务
@@ -2130,6 +2155,15 @@ class Engine:
         task = self.job_store.running_task()
         if task is not None:
             self._settle_task(task)
+            # 当前这条任务跑完了：把它的耗时与硬件指标落盘。
+            # 以前只在整轮 run_encode 结束时写一次 —— 多条任务连跑时
+            # `_batch_paths` 清空后只剩最后一条，前几条的数据全丢，
+            # 报告页只剩「指标 —」（2026-12-21 用户报）。
+            # 落盘后把统计清零，给下一条任务一轮干净的采样。
+            # 记下已经写过：finally 里不再重复写同一份。
+            self._persist_batch(set(self._batch_paths or ()))
+            self._batch_persisted = True
+            self.hw_stats.start()
 
         nxt = self.job_store.next_pending_task()
         if nxt is None:
@@ -2148,6 +2182,9 @@ class Engine:
         self.mark_task_running(nxt)
         self._batch_paths = {nxt.path}
         self._active_path = ""
+        # 新任务的起跑时刻（耗时与批次 id 的时间部分都按它算）
+        self._task_started_wall = time.time()
+        self._task_started_mono = time.monotonic()
         self._notify()
         return True
 
@@ -2233,7 +2270,10 @@ class Engine:
             # 批次级报告数据：耗时 + 硬件指标。以前只活在内存里，
             # 重启就没了 —— 报告只剩"改了什么"，缺了"跑得怎么样"，
             # 而后者恰恰是看报告的主要目的（用户 2026-12-13 指出）。
-            self._persist_batch(finished_paths)
+            # 正常跑完时 _advance_queue 已经为最后一条任务写过（_batch_persisted），
+            # 这里只兜底「没走 _advance_queue 就退出」的情况（如取消）。
+            if not getattr(self, "_batch_persisted", False):
+                self._persist_batch(finished_paths)
 
             try:
                 tasks = [t for job in self.jobs for t in job.tasks]
