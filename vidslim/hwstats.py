@@ -44,7 +44,10 @@ class HwStats:
         # 某项这次没采到（None）就不往它的列表里加，保持一一对应。
         self._times: Dict[str, List[float]] = {k: [] for k in self.KEYS}
         self._samples = 0
-        self._t0 = 0.0
+        # 基准时刻（第一次采样时的 at）。用 None 而不是 0 —— 第一个采样点
+        # 的 at 常常正好是 0.0，拿 0 当"未初始化"的哨兵会让第二次又重设基准，
+        # 于是前两个点的进度都是 0（2026-12-23 发现）。
+        self._t0: Optional[float] = None
 
     def start(self) -> None:
         """新批次开始：清空上一批的累积。"""
@@ -52,7 +55,7 @@ class HwStats:
             self._values = {k: [] for k in self.KEYS}
             self._times = {k: [] for k in self.KEYS}
             self._samples = 0
-            self._t0 = 0.0
+            self._t0 = None
 
     def add(self, enc: Optional[float] = None,
             io: Optional[float] = None,
@@ -71,8 +74,8 @@ class HwStats:
             if at is None:
                 at = (self._times["enc"][-1] + 5.0
                       if self._times["enc"] else 0.0)
-            if self._t0 <= 0.0:
-                self._t0 = at
+            if self._t0 is None:
+                self._t0 = float(at)
             rel = max(0.0, float(at) - self._t0)
             for key, value in (("enc", enc), ("io", io), ("speed", speed)):
                 if value is None:

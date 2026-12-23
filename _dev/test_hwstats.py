@@ -251,6 +251,16 @@ check("点数超过上限时分桶", _p2 and len(_p2) <= hwstats.MAX_POINTS,
       str(len(_p2 or [])))
 # 没有数据时返回 None（前端不画曲线）
 check("没数据返回 None", hwstats.HwStats().points("enc") is None)
+# 第一个采样点的 at 正好是 0.0 —— 基准哨兵不能用 0 当代价（2026-12-23 踩过：
+# 第二个点会把 _t0 重设成 5、进度又变 0，前两个点重合）
+_h0 = hwstats.HwStats()
+for _i in range(3):
+    _h0.add(enc=90.0, at=float(_i * 5))
+_p0 = _h0.points("enc")
+check("首点 at=0 时进度单调递增",
+      _p0 and _p0[0][0] == 0.0 and _p0[-1][0] == 100.0
+      and _p0[0][0] < _p0[1][0] < _p0[-1][0],
+      str([round(p[0], 2) for p in _p0 or []]))
 # min==max 的点也能画（归一化不除 0，由前端兜；这里只验点列本身）
 _h3 = hwstats.HwStats()
 for _i in range(3):
