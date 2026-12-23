@@ -379,31 +379,147 @@ function renderMetrics(finished, hw){
   );
   const pick = (key, unit, digits) => {
     const s = (hw && hw[key]) || null;
-    if(!s) return ['—', '—', '—'];
-    return [fmt(s.max, unit, digits), fmt(s.min, unit, digits),
-            fmt(s.avg, unit, digits)];
+    if(!s) return ['—', '—'];
+    return [fmt(s.max, unit, digits), fmt(s.avg, unit, digits)];
   };
   const rows = [
     [t('web.hw.gpu_load'), ...pick('enc', '%', 0)],
     [t('web.hw.write_rate'), ...pick('io', ' MB/s', 1)],
     [t('web.hw.speed'), ...pick('speed', 'x', 2)],
   ];
-  /* 四列：项目 / 峰值 / 谷值 / 平均。
-     原来是三列，谷值和平均挤在同一格里写成 "12% / 47%" ——
-     两段文字长度不一，把列宽撑得忽宽忽窄，看上去"峰值离谷值太远、
-     平均又贴着谷值"（用户 2026-12-12 反馈）。
-     拆成独立的列 + 统一左对齐，每个数字各占一个固定宽度，列就齐了。 */
+  /* 三列：项目 / 峰值 / 平均。
+     原来四列（项目 / 峰值 / 谷值 / 平均）。谷值对用户没意义（一个跑满
+     编码的任务，谷值永远是 0 或个位数，只是噪音），2026-12-23 用户
+     要求去掉，平均列左移补位，右侧腾出空间画曲线。
+     数值列固定 96px 而不是 1fr：'1fr' 会把三列拉成等分整个面板，
+     一旦某个值是 "—"，三个短横线隔着老远（用户 2026-12-13 指出）。 */
   grid.innerHTML =
     `<span class="k">${t("web.hw.item")}</span>` +
     `<span class="k">${t("web.hw.peak")}</span>` +
-    `<span class="k">${t("web.hw.low")}</span>` +
     `<span class="k">${t("web.hw.avg")}</span>` +
-    rows.map(([k, peak, low, avg]) =>
+    rows.map(([k, peak, avg]) =>
       `<span class="mk">${k}</span>` +
       `<span class="v">${peak}</span>` +
-      `<span class="v">${low}</span>` +
       `<span class="v">${avg}</span>`
     ).join('');
+
+  /* 右侧曲线：三条线叠在同一个视图里。
+     每条线各自归一化（按自身 min–max 映射到 0–100%），否则三种量纲
+     混在一起，百分数会顶到天花板、倍速会压在地上，没法看。
+     绝对数值靠悬停时的提示框显示 —— 外面只留峰值和平均两列。 */
+  renderMetricChart(hw && hw.points, hw);
+}
+
+/* 运行指标曲线（报告页右侧）。
+   points 结构：{enc: [[进度%, 值], ...], io: [...], speed: [...]}，
+   进度是 0–100 的百分比（任务总时长的占比，短任务长任务都铺满横轴）。
+   鼠标在图上移动时，按横向位置取对应进度的实测值显示提示框；
+   鼠标离开就隐藏。 */
+const HW_CHART = { lines: [
+  { key: 'enc', labelKey: 'web.hw.gpu_load', color: 'var(--hw-enc)',
+    fmt: (v) => v.toFixed(0) + '%' },
+  { key: 'io', labelKey: 'web.hw.write_rate', color: 'var(--hw-io)',
+    fmt: (v) => v.toFixed(1) + ' MB/s' },
+  { key: 'speed', labelKey: 'web.hw.speed', color: 'var(--hw-speed)',
+    fmt: (v) => v.toFixed(2) + 'x' },
+] };
+
+function renderMetricChart(points, hw){
+  const box = document.getElementById('metric-chart');
+  if(!box) return;
+  const lines = HW_CHART.lines.filter(l => points && points[l.key] && points[l.key].length);
+  if(!lines.length){
+    box.innerHTML = '';
+    box.style.display = 'none';
+    return;
+  }
+  box.style.display = '';
+
+  const W = 460, H = 104, PAD = 2;            // 画布与内边距
+  const plotW = W - PAD * 2, plotH = H - PAD * 2;
+
+  /* 每条线按自己的 min/max 归一化到 0–1（纵向）。
+     min == max 时（整批稳定不变）放中间，别除 0。 */
+  const norm = (vals) => {
+    let mn = Infinity, mx = -Infinity;
+    vals.forEach(([, v]) => { if(v < mn) mn = v; if(v > mx) mx = v; });
+    const span = mx - mn;
+    return (v) => span > 0 ? (v - mn) / span : 0.5;
+  };
+
+  /* 采样点 → SVG 折线 path。
+     坐标用横向进度（0–100）直接铺满，纵向是归一化后的 0–1（0 在底）。 */
+  const pathOf = (pts, nf) => pts.map(([px, v], i) => {
+    const x = PAD + (px / 100) * plotW;
+    const y = PAD + (1 - nf(v)) * plotH;
+    return (i ? 'L' : 'M') + x.toFixed(1) + ' ' + y.toFixed(1);
+  }).join(' ');
+
+  /* 统一采样点：三条线的点可能不一样（某项没采到），
+     按横向进度取并集，用来挑鼠标位置对应的点。 */
+  const svg = lines.map(l => {
+    const nf = norm(points[l.key]);
+    return `<path d="${pathOf(points[l.key], nf)}" fill="none" ` +
+      `stroke="${l.color}" stroke-width="1.6" stroke-linejoin="round" ` +
+      `stroke-linecap="round"/>`;
+  }).join('');
+
+  /* 图例：三色小方块 + 名称，放在图上方（不占纵向空间） */
+  const legend = lines.map(l =>
+    `<span class="mcl"><i style="background:${l.color}"></i>${t(l.labelKey)}</span>`
+  ).join('');
+
+  box.innerHTML =
+    `<div class="mcl-row">${legend}</div>` +
+    `<div class="mch-wrap">` +
+      `<svg class="mch" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">` +
+        svg +
+      `</svg>` +
+      `<div class="mch-vline" hidden></div>` +
+      `<div class="mch-tip" hidden></div>` +
+    `</div>`;
+
+  /* 交互：鼠标在图上移动 → 按横向位置找最近的进度点，显示竖线 + 提示框 */
+  const wrap = box.querySelector('.mch-wrap');
+  const vline = box.querySelector('.mch-vline');
+  const tip = box.querySelector('.mch-tip');
+  if(!wrap || !vline || !tip) return;
+
+  const showAt = (clientX) => {
+    const r = wrap.getBoundingClientRect();
+    if(!r.width) return;
+    const pct = Math.max(0, Math.min(100, ((clientX - r.left) / r.width) * 100));
+    /* 对每条线找横向进度最接近的点（进度是 0–100，直接比差） */
+    const hits = lines.map(l => {
+      let best = null, bd = Infinity;
+      points[l.key].forEach(([px, v]) => {
+        const d = Math.abs(px - pct);
+        if(d < bd){ bd = d; best = v; }
+      });
+      return { name: t(l.labelKey), color: l.color,
+               val: best == null ? '—' : l.fmt(best) };
+    });
+    vline.style.left = pct + '%';
+    vline.hidden = false;
+    tip.innerHTML = hits.map(h =>
+      `<div class="mct-row"><i style="background:${h.color}"></i>` +
+      `<span class="q">${escapeHtml(h.name)}</span>` +
+      `<span class="v">${escapeHtml(h.val)}</span></div>`
+    ).join('');
+    tip.hidden = false;
+    /* 提示框跟着鼠标横向走，但贴着边缘时往里收，别被裁掉 */
+    const tw = tip.offsetWidth || 150;
+    let left = clientX - r.left + 12;
+    if(left + tw > r.width - 4) left = clientX - r.left - tw - 12;
+    tip.style.left = Math.max(4, left) + 'px';
+    tip.style.top = '6px';
+  };
+
+  wrap.addEventListener('mousemove', (e) => showAt(e.clientX));
+  wrap.addEventListener('mouseleave', () => {
+    vline.hidden = true;
+    tip.hidden = true;
+  });
 }
 
 /* ============================================================

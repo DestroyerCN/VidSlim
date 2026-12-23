@@ -46,6 +46,13 @@
   --err:#ef5b5b;
   --skip:#8a8f98;
 
+  /* ---- 运行指标曲线的三条线（2026-12-23）----
+     借用强调色与状态色的语义：蓝=显卡编码、绿=磁盘速率、橙=压缩倍速。
+     都是从现有变量派生，深浅两种主题自动跟着变。 */
+  --hw-enc:var(--accent);
+  --hw-io:var(--ok);
+  --hw-speed:var(--warn);
+
   /* 状态色的浅底 / 描边，按透明度分档。
      浅色模式下这些底要压淡，所以单独给一份可覆盖的定义。 */
   --ok-a05:color-mix(in srgb, var(--ok) 5%, transparent);
@@ -972,7 +979,7 @@ tr.sub-row.collapsed{display:none}
    固定 96px 后数字靠在一起，读起来是一组而不是三根孤立的横线。 */
 .metric-grid{
   display:grid;
-  grid-template-columns:minmax(120px,max-content) repeat(3, 96px);
+  grid-template-columns:minmax(120px,max-content) repeat(2, 96px);
   gap:9px 24px;
   font-size:12.5px;color:var(--text-2);
   text-align:left;
@@ -985,6 +992,35 @@ tr.sub-row.collapsed{display:none}
   font-variant-numeric:tabular-nums;
   text-align:left;
 }
+
+/* ---- 运行指标：左表 + 右曲线（2026-12-23）----
+   左边是峰值 / 平均两列（谷值已去），右边三条折线叠在同一视图里。
+   三条线各自按自身 min–max 归一化到 0–100%（量纲不同，不归一就会
+   一条顶天花板、两条贴地板）。绝对数值靠鼠标悬停提示框给。 */
+.metric-body{display:flex;align-items:flex-start;gap:28px}
+.metric-body > .metric-grid{flex:0 0 auto}
+.metric-chart{flex:1;min-width:0}
+.metric-chart[hidden]{display:none}
+/* 图例：三色小方块 + 名称 */
+.mcl-row{display:flex;flex-wrap:wrap;gap:12px;margin-bottom:6px}
+.mcl{display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--text-3)}
+.mcl i{width:8px;height:8px;border-radius:2px;flex:none}
+/* 曲线画布：固定高度，宽度随容器 */
+.mch-wrap{position:relative;height:104px}
+.mch{display:block;width:100%;height:100%;overflow:visible}
+/* 悬停竖线：白色 1px，跟鼠标横向位置走 */
+.mch-vline{position:absolute;top:0;bottom:0;width:1px;background:var(--text-2);
+  opacity:.55;pointer-events:none;transform:translateX(-.5px)}
+/* 悬停提示框：跟随鼠标横向位置，显示该档位的实际数值 */
+.mch-tip{position:absolute;z-index:5;pointer-events:none;
+  background:var(--panel-2,var(--panel));border:1px solid var(--border);
+  border-radius:6px;padding:6px 9px;font-size:11.5px;line-height:1.55;
+  color:var(--text-2);white-space:nowrap;
+  box-shadow:0 4px 14px rgba(0,0,0,.28)}
+.mct-row{display:flex;align-items:center;gap:6px}
+.mct-row i{width:7px;height:7px;border-radius:2px;flex:none}
+.mct-row .q{color:var(--text-3);flex:1}
+.mct-row .v{font-variant-numeric:tabular-nums;color:var(--text)}
 /* 系统滚动条不占布局（滚轮、键盘、拖动滚轮都照常能滚）。
    视觉上的滚动条由 overlayscroll.js 画成悬浮细条，
    表格宽度怎么算和它无关 —— 和腾讯文档的做法一致。 */

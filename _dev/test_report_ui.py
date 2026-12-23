@@ -120,23 +120,23 @@ def main():
     check("徽章 justify-content:center",
           re.search(r"\.badge\{[^}]*justify-content:center", css) is not None)
 
-    print("\n[2b] 运行指标：四列等宽、各自左对齐")
+    print("\n[2b] 运行指标：三列（项目 / 峰值 / 平均），谷值已去掉")
     mg = re.search(r"\.metric-grid\{([^}]*)\}", css)
     mg_code = re.sub(r"/\*.*?\*/", "", mg.group(1) if mg else "", flags=re.S)
     check("metric-grid 存在", bool(mg))
-    check("四列布局", "repeat(3" in mg_code, mg_code[:80])
+    check("三列布局（repeat(2)）", "repeat(2" in mg_code, mg_code[:80])
     check("有 text-align:left", "text-align:left" in mg_code)
     # 数值列用固定宽度：用 1fr 会把 "—" 摊得东一个西一个（用户 2026-12-13 指出）
-    check("数值列固定宽度", re.search(r"repeat\(3,\s*\d+px\)", mg_code) is not None,
+    check("数值列固定宽度", re.search(r"repeat\(2,\s*\d+px\)", mg_code) is not None,
           mg_code[:80])
-    check("不靠 1fr 平分", "repeat(3, minmax(88px,1fr))" not in mg_code)
-    # 谷值和平均拆成两列，不再写成 "12% / 47%"
-    check("渲染里拆成 4 个 span", "web.hw.avg" in app and "web.hw.low" in app)
+    check("不靠 1fr 平分", "repeat(2, minmax(88px,1fr))" not in mg_code)
+    # 谷值列去掉（2026-12-23 用户要求）；平均列保留
+    check("渲染里有平均", "web.hw.avg" in app)
+    check("渲染里不再有谷值列", "web.hw.low" not in app)
     check("不再用 low_avg 拼一格", "'web.hw.low_avg'" not in app)
     for lang in i18n.LANGUAGES:
-        for k in ("web.hw.low", "web.hw.avg"):
-            v = i18n.t(k, lang=lang)
-            check("%s %s 有文案" % (lang, k), v and v != k, v)
+        v = i18n.t("web.hw.avg", lang=lang)
+        check("%s web.hw.avg 有文案" % lang, v and v != "web.hw.avg", v)
 
     print("\n[2d] 报告表列宽固定，表头不折行")
     # 没有 table-layout:fixed 时 th 的 width 只是建议值，

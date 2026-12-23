@@ -244,12 +244,19 @@ class Bridge:
                 # "12%" 这种带单位的字符串没法比大小。
                 # 拿不到的项传 None，add() 会跳过而不是记 0 —
                 # 记 0 会把谷值拉到底（首轮写入速率就是这样）。
+                # at = 距批次起点的秒数（排除暂停）；折线图的横轴靠它
+                # 折算成进度百分比。取不到就给 None（由 add 按 5 秒步进推）。
+                try:
+                    at = self.engine.elapsed_seconds()
+                except Exception:
+                    at = None
                 self.hw_stats.add(
                     enc=(float(gpu["enc"]) if isinstance(gpu.get("enc"),
                                                          (int, float)) else None),
                     io=(float(io_w) if io_w is not None
                         and s.get("count") else None),
                     speed=(speed if speed > 0 else None),
+                    at=at,
                 )
                 self._mark_dirty()
             except Exception:
@@ -1924,9 +1931,15 @@ class Bridge:
                 "enc": self.hw_stats.summary("enc"),
                 "io": self.hw_stats.summary("io"),
                 "speed": self.hw_stats.summary("speed"),
+                # 折线图点列：[[进度%, 值], ...]；没数据为 None
+                "points": {
+                    k: self.hw_stats.points(k)
+                    for k in ("enc", "io", "speed")
+                },
             }
         except Exception:
-            return {"enc": None, "io": None, "speed": None}
+            return {"enc": None, "io": None, "speed": None,
+                    "points": None}
 
     def _hw_summary_for(self) -> Dict[str, Any]:
         """兼容别名（老调用点用这个名字）。"""
@@ -2622,17 +2635,28 @@ class Bridge:
         老批次没有记录时退回内存统计 —— 至少同一个 session 里还看得到。
         """
         empty = {"enc": None, "io": None, "speed": None}
+
+        def _pack(hw: Dict[str, Any]) -> Dict[str, Any]:
+            # points 是折线图的点列（2026-12-23 起才有）。
+            # 老数据没有这个键，返回 None —— 前端不画曲线。
+            return {
+                "enc": hw.get("enc"),
+                "io": hw.get("io"),
+                "speed": hw.get("speed"),
+                "points": hw.get("points") or None,
+            }
+
         try:
             target = os.path.abspath(path).lower()
             for b in self.engine.state.batch_list():
                 if task_id and b.get("id") == task_id:
                     hw = b.get("hw") or {}
                     if any(hw.get(k) for k in empty):
-                        return {k: hw.get(k) for k in empty}
+                        return _pack(hw)
                 if (b.get("path") or "").lower() == target:
                     hw = b.get("hw") or {}
                     if any(hw.get(k) for k in empty):
-                        return {k: hw.get(k) for k in empty}
+                        return _pack(hw)
                     break          # 只看最近一批，没有就往下走
         except Exception:
             pass

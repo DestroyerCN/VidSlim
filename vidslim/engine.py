@@ -2015,6 +2015,12 @@ class Engine:
                 "enc": self.hw_stats.summary("enc"),
                 "io": self.hw_stats.summary("io"),
                 "speed": self.hw_stats.summary("speed"),
+                # 折线图用的点列：[[进度%, 值], ...]（每条最多 120 个点）。
+                # 没数据时是 None，前端不画曲线。
+                "points": {
+                    k: self.hw_stats.points(k)
+                    for k in ("enc", "io", "speed")
+                },
             }
             # 单条任务的耗时：从它自己起跑算起（暂停时长同样剔除）。
             # 整轮总耗时（elapsed_seconds）在换任务时会把前一条的时间也算进来。

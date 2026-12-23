@@ -230,5 +230,32 @@ finally:
     import shutil as _sh
     _sh.rmtree(_tmp, ignore_errors=True)
 
+# ----------------------------------------------------------------------
+print("\n[H] 曲线点列：时间序列 + 进度折算 + 分桶（2026-12-23）")
+# ----------------------------------------------------------------------
+_h = hwstats.HwStats()
+for _i in range(10):
+    _h.add(enc=50 + _i, io=10 + _i, speed=2.0, at=_i * 100)
+_pts = _h.points("enc")
+check("点列非空", bool(_pts) and len(_pts) == 10, str(len(_pts or [])))
+check("横轴是进度 0~100", _pts[0][0] == 0.0 and _pts[-1][0] == 100.0,
+      str((_pts[0][0], _pts[-1][0])))
+check("值保留", _pts[0][1] == 50.0 and _pts[-1][1] == 59.0,
+      str((_pts[0][1], _pts[-1][1])))
+# 分桶：300 个点应收敛到 <= MAX_POINTS
+_h2 = hwstats.HwStats()
+for _i in range(300):
+    _h2.add(enc=50.0, io=10.0, speed=2.0, at=_i * 5)
+_p2 = _h2.points("enc")
+check("点数超过上限时分桶", _p2 and len(_p2) <= hwstats.MAX_POINTS,
+      str(len(_p2 or [])))
+# 没有数据时返回 None（前端不画曲线）
+check("没数据返回 None", hwstats.HwStats().points("enc") is None)
+# min==max 的点也能画（归一化不除 0，由前端兜；这里只验点列本身）
+_h3 = hwstats.HwStats()
+for _i in range(3):
+    _h3.add(enc=5.0, at=_i * 10)
+check("稳定值也能出点列", len(_h3.points("enc")) == 3)
+
 print(f"\n结果：通过 {PASS}　失败 {FAIL}")
 sys.exit(0 if FAIL == 0 else 1)
