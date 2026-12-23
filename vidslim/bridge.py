@@ -418,6 +418,13 @@ class Bridge:
             path = b.get("path") or ""
             if not path:
                 continue
+            # 这条路径已经在 existing（本轮引擎里还真有 job）里了 →
+            # 不能再造一条 ghost，否则同一个路径在报告列表出现两行。
+            # 以前只在下面 completed 聚合分支做了这个判断，batch 分支漏了
+            # （2026-12-23 用户「没看到曲线」时查出来的：点中的是 job 那行
+            # 没有 hw，有数据的 batch 行在下面）。
+            if path in have:
+                continue
             out.append({
                 "id": b.get("id") or path,
                 "path": path,
@@ -2703,7 +2710,11 @@ class Bridge:
             "files": rows,
             "summary": {"total": len(job.tasks), "ok": ok, "skip": sk, "err": er},
             "path": job.path,
-            "hw": self._hw_summary(),
+            # 硬件指标：优先取落盘的批次记录（按 path），没有才退内存的
+            # 本次统计。以前只读 _hw_summary()（内存）—— 重启后内存是空的，
+            # 假数据（只写 state.batches）也读不到，报告页的数值全变 "—"
+            # 且画不出曲线（2026-12-23 修）。
+            "hw": self._hw_for_path(job.path),
             "finished": job.processed,
         }
 

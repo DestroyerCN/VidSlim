@@ -290,6 +290,10 @@ def _write_batches(engine, jobs) -> None:
                        "avg": round(rng.uniform(120, 220), 1), "n": 20},
                 "speed": {"min": 2.4, "max": 5.2,
                           "avg": round(rng.uniform(3.0, 4.6), 1), "n": 20},
+                # 曲线点列（2026-12-23 起报告页有折线图）。造一条有起伏的
+                # 假曲线：进度 0~100 每 5% 一个点，让三条线和悬停都能被看到。
+                # 不给这个的话假报告也画不出曲线（老大说想亲自试一下前端）。
+                "points": _fake_points(rng),
             }
             bid = cache.mark_batch(
                 job.path, getattr(job, "debug_done_at", "") or
@@ -307,6 +311,31 @@ def _write_batches(engine, jobs) -> None:
                 pass
         except Exception:
             pass
+
+
+def _fake_points(rng) -> dict:
+    """
+    造一条有起伏的假曲线（供报告页折线图预览用）。
+
+    返回 {"enc": [[进度%, 值], ...], "io": [...], "speed": [...]}。
+    三条线各按自身 min–max 归一化到 0–100% 画在同一个视图里 —— 只要
+    值有起伏就好看；数值本身不必是真实单位。进度 0~100，每 5% 一个点。
+    """
+    def curve(lo, hi, n=20):
+        pts = []
+        for i in range(n):
+            p = i / (n - 1) * 100.0 if n > 1 else 50.0
+            # 用正弦 + 噪声造一个非单调的形状（有峰有谷）
+            v = lo + (hi - lo) * (0.5 + 0.5 * (0.6 * (i / max(1, n - 1))
+                                               + 0.4 * (rng.random())))
+            pts.append([round(p, 2), round(v, 4)])
+        return pts
+
+    return {
+        "enc": curve(30.0, 99.0),
+        "io": curve(80.0, 260.0),
+        "speed": curve(2.4, 5.2),
+    }
 
 
 def _remove(engine) -> int:

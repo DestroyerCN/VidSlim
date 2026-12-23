@@ -157,7 +157,8 @@ def main():
     check("采样时喂给统计", "self.hw_stats.add(" in brp)
     check("传的是原始数值不是字符串", "float(gpu[" in brp or "gpu.get(" in brp)
     check("新批次重置", "self.hw_stats.start()" in eng)
-    check("报告返回带 hw", '"hw": self._hw_summary()' in brp)
+    check("报告返回带 hw", '"hw": self._hw_for_path(' in brp
+          or '"hw": self._hw_summary()' in brp)
     check("有 _hw_summary", "def _hw_summary" in brp)
     # 前端不再出现写死的示例值
     check("app.js 没有写死的 61%", "'61%'" not in app)

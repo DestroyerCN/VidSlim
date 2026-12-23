@@ -20,11 +20,13 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
-from vidslim import cache, config, engine  # noqa: E402
+from vidslim import cache, config, engine, jobstore  # noqa: E402
 
 DEV = os.path.dirname(os.path.abspath(__file__))
 TMP_CACHE = os.path.join(DEV, "_st_cache.json")
 TMP_STATE = os.path.join(DEV, "_st_state.json")
+TMP_RULES = os.path.join(DEV, "_st_rules.json")
+TMP_QUEUE = os.path.join(DEV, "_st_queue.json")
 
 PASS = FAIL = 0
 
@@ -40,15 +42,24 @@ def check(name, ok, detail=""):
 
 
 def make_engine():
-    """干净引擎。场景目录用 fixtures，但本测试不真的编码。"""
+    """干净引擎。场景目录用 fixtures，但本测试不真的编码。
+
+    规则库**和队列都用临时文件**：不传的话会读用户目录的 rules.json
+    和 queue.json —— 用户把质量改成 low 时 fixtures 全被判"已达标跳过"，
+    或者队列里有待办任务时 `next_pending_task()` 会取到它而不是 fixtures
+    （2026-12-23 踩过：batch 变成了 用户那条待办，pending 为 0 → start 返回 False）。
+    """
+    from vidslim import presets
     return engine.Engine(
         sample_cache=cache.SampleCache(TMP_CACHE),
         state=cache.TaskState(TMP_STATE),
+        rule_store=presets.RuleStore(TMP_RULES),
+        job_store=jobstore.JobStore(TMP_QUEUE),
     )
 
 
 def clean():
-    for p in (TMP_CACHE, TMP_STATE):
+    for p in (TMP_CACHE, TMP_STATE, TMP_RULES, TMP_QUEUE):
         if os.path.exists(p):
             try:
                 os.remove(p)
