@@ -246,16 +246,24 @@ class Bridge:
                 # 记 0 会把谷值拉到底（首轮写入速率就是这样）。
                 # at = 距批次起点的秒数（排除暂停）；折线图的横轴靠它
                 # 折算成进度百分比。取不到就给 None（由 add 按 5 秒步进推）。
+                #
+                # 2026-12-24 起多采显卡的 dec / 温度 / 功耗 / 显存 ——
+                # 只进详细小窗（悬停时看），不进曲线。
+                # 取不到就是 None，前端据此少显示那几行而不是打 "—"。
                 try:
                     at = self.engine.elapsed_seconds()
                 except Exception:
                     at = None
+                num = (lambda v: float(v) if isinstance(v, (int, float)) else None)
                 self.hw_stats.add(
-                    enc=(float(gpu["enc"]) if isinstance(gpu.get("enc"),
-                                                         (int, float)) else None),
+                    enc=num(gpu.get("enc")),
                     io=(float(io_w) if io_w is not None
                         and s.get("count") else None),
                     speed=(speed if speed > 0 else None),
+                    dec=num(gpu.get("dec")),
+                    temp=num(gpu.get("temp")),
+                    power=num(gpu.get("power")),
+                    vram=num(gpu.get("mem_used_mb")),
                     at=at,
                 )
                 self._mark_dirty()
@@ -1943,10 +1951,16 @@ class Bridge:
                     k: self.hw_stats.points(k)
                     for k in ("enc", "io", "speed")
                 },
+                # 详细小窗用的显卡硬件点列（不进曲线）
+                "hw_detail": {
+                    k: self.hw_stats.points(k)
+                    for k in getattr(self.hw_stats, "HWD_KEYS",
+                                      ("dec", "temp", "power", "vram"))
+                },
             }
         except Exception:
             return {"enc": None, "io": None, "speed": None,
-                    "points": None}
+                    "points": None, "hw_detail": None}
 
     def _hw_summary_for(self) -> Dict[str, Any]:
         """兼容别名（老调用点用这个名字）。"""
@@ -2574,6 +2588,8 @@ class Bridge:
             except Exception:
                 win_start = win_end = ""
 
+        total_src = 0      # 压缩前总体积（字节）
+        total_out = 0      # 压缩后总体积（只累加真压出来的；跳过/失败不算）
         for src, rec in recs:
             # 只取直接子文件，别把子目录的文件算进来
             if not str(src).lower().startswith(prefix):
@@ -2598,6 +2614,10 @@ class Bridge:
                 continue
 
             out_size = int(rec.get("out_size") or 0)
+            src_size = int(rec.get("src_size") or 0)
+            if state == "ok":
+                total_src += src_size
+                total_out += out_size
             # 耗时：2026-12-13 起 state 里会存每条文件的 elapsed。
             # 更早的记录没有这个字段，显示 "—" 而不是编一个数。
             secs = float(rec.get("elapsed") or 0)
@@ -2623,16 +2643,33 @@ class Bridge:
         return {
             "ok": True,
             "files": rows,
-            "summary": {"total": len(rows), "ok": ok, "skip": sk, "err": er},
+            "summary": {"total": len(rows), "ok": ok, "skip": sk, "err": er,
+                        "before_bytes": total_src, "after_bytes": total_out},
             "path": path,
             # 硬件峰值/谷值/平均：从持久化的批次记录取（2026-12-13 起）。
             # 取不到（2026-12-13 之前跑的批次）才退回内存里的本次统计，
             # 再取不到就是空，前端显示"—"。
             "hw": self._hw_for_path(path, task_id),
+            # 这一批用的规则快照（2026-12-24 起）。老批次没记过 → {}，
+            # 界面上那行显示空（不显示"—"占位）。
+            "rule": self._rule_for_path(path, task_id),
             # 这些记录都是终态，没有"还在跑"的文件
             "finished": True,
             "from_state": True,
         }
+
+    def _rule_for_path(self, path: str, task_id: str = "") -> Dict[str, Any]:
+        """某批用的规则快照；没记录过返回 {}（老批次/没跑过）。"""
+        try:
+            target = os.path.abspath(path).lower()
+            for b in self.engine.state.batch_list():
+                if task_id and b.get("id") == task_id:
+                    return dict(b.get("rule") or {})
+                if (b.get("path") or "").lower() == target:
+                    return dict(b.get("rule") or {})
+        except Exception:
+            pass
+        return {}
 
     def _hw_for_path(self, path: str, task_id: str = "") -> Dict[str, Any]:
         """
@@ -2646,12 +2683,20 @@ class Bridge:
         def _pack(hw: Dict[str, Any]) -> Dict[str, Any]:
             # points 是折线图的点列（2026-12-23 起才有）。
             # 老数据没有这个键，返回 None —— 前端不画曲线。
+            # hw_detail 是悬停小窗用的显卡硬件点列（2026-12-24 起）。
             return {
                 "enc": hw.get("enc"),
                 "io": hw.get("io"),
                 "speed": hw.get("speed"),
                 "points": hw.get("points") or None,
+                "hw_detail": hw.get("hw_detail") or None,
             }
+
+        def _pack_with_rule(hw: Dict[str, Any], rule: Dict[str, Any]):
+            d = _pack(hw)
+            if rule:
+                d["rule"] = dict(rule)
+            return d
 
         try:
             target = os.path.abspath(path).lower()
@@ -2659,15 +2704,16 @@ class Bridge:
                 if task_id and b.get("id") == task_id:
                     hw = b.get("hw") or {}
                     if any(hw.get(k) for k in empty):
-                        return _pack(hw)
+                        return _pack_with_rule(hw, b.get("rule") or {})
                 if (b.get("path") or "").lower() == target:
                     hw = b.get("hw") or {}
                     if any(hw.get(k) for k in empty):
-                        return _pack(hw)
+                        return _pack_with_rule(hw, b.get("rule") or {})
                     break          # 只看最近一批，没有就往下走
         except Exception:
             pass
-        return self._hw_summary() or empty
+        out = self._hw_summary() or empty
+        return out
 
     def report_rows(self, path: str, task_id: str = "") -> Dict[str, Any]:
         """
@@ -2688,10 +2734,14 @@ class Bridge:
 
         rows = []
         ok = sk = er = 0
+        total_src = 0
+        total_out = 0
         for t in job.tasks:
             state = _state_of(t.status)
             if state == "ok":
                 ok += 1
+                total_src += int(t.src_size or 0)
+                total_out += int(t.out_size or 0)
             elif state == "skip":
                 sk += 1
             elif state == "err":
@@ -2708,13 +2758,19 @@ class Bridge:
         return {
             "ok": True,
             "files": rows,
-            "summary": {"total": len(job.tasks), "ok": ok, "skip": sk, "err": er},
+            "summary": {"total": len(job.tasks), "ok": ok, "skip": sk, "err": er,
+                        "before_bytes": total_src, "after_bytes": total_out},
             "path": job.path,
             # 硬件指标：优先取落盘的批次记录（按 path），没有才退内存的
             # 本次统计。以前只读 _hw_summary()（内存）—— 重启后内存是空的，
             # 假数据（只写 state.batches）也读不到，报告页的数值全变 "—"
             # 且画不出曲线（2026-12-23 修）。
             "hw": self._hw_for_path(job.path),
+            # 规则快照：优先用这条 job 在扫描时拍下的规则（跑批中途改规则
+            # 不影响历史描述），没有才退当前批次记录。
+            "rule": (engine_mod._rule_snapshot(getattr(job, "rule", None),
+                                               getattr(job, "encoder", "") or "")
+                     or self._rule_for_path(job.path)),
             "finished": job.processed,
         }
 

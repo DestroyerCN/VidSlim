@@ -557,7 +557,11 @@
             </table>
           </div>
           <div class="metrics">
-            <h4 data-i18n="web.report.metrics">运行指标（整批完成时统计）</h4>
+            <div class="metrics-head">
+              <h4 data-i18n="web.report.metrics">运行指标（整批完成时统计）</h4>
+              <!-- 本次使用的规则（任务级，写一次；由 JS 按下后端快照填充） -->
+              <div class="rule-summary" id="report-rule"></div>
+            </div>
             <div class="metric-body">
               <div class="metric-grid" id="metric-grid"></div>
               <div class="metric-chart" id="metric-chart"></div>

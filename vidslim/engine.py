@@ -181,6 +181,33 @@ def _find_job(jobs, path, only_files=None):
     return None
 
 
+def _rule_snapshot(rule, encoder: str = "") -> dict:
+    """
+    把一条规则压成报告里「本次使用的规则」那行要的几个字段。
+
+    只留用户看得懂、且跟这次压缩结果直接相关的：
+    编码器 / 画质档位与 CQ / 分辨率上限 / 帧率上限 / 音频码率 / 声道 /
+    字幕。**不含**输出位置、跳过处理这类"操作选项" —— 用户关心的是
+    "这批片子按什么参数压的"，不是"产物放哪、跳过时怎么办"。
+    """
+    if rule is None:
+        return {}
+    try:
+        enc = encoder or getattr(rule, "encoder", "") or ""
+        return {
+            "encoder": getattr(rule, "encoder", "") or enc,
+            "quality": getattr(rule, "quality", "") or "",
+            "cq": int(rule.cq(enc)) if hasattr(rule, "cq") else 0,
+            "short_side": int(getattr(rule, "short_side", 0) or 0),
+            "fps_cap": float(getattr(rule, "fps_cap", 0.0) or 0.0),
+            "audio_bitrate": getattr(rule, "audio_bitrate", "") or "",
+            "audio_channels": getattr(rule, "audio_channels", "") or "",
+            "subtitle": getattr(rule, "subtitle", "") or "",
+        }
+    except Exception:
+        return {}
+
+
 class Status:
     PENDING = "pending"
     ENCODING = "encoding"
@@ -2021,6 +2048,13 @@ class Engine:
                     k: self.hw_stats.points(k)
                     for k in ("enc", "io", "speed")
                 },
+                # 2026-12-24：显卡硬件三项只进「悬停详细小窗」的采样点列，
+                # 不画曲线。键名与 hwstats.HWD_KEYS 一致。
+                "hw_detail": {
+                    k: self.hw_stats.points(k)
+                    for k in getattr(self.hw_stats, "HWD_KEYS",
+                                      ("dec", "temp", "power", "vram"))
+                },
             }
             # 单条任务的耗时：从它自己起跑算起（暂停时长同样剔除）。
             # 整轮总耗时（elapsed_seconds）在换任务时会把前一条的时间也算进来。
@@ -2051,9 +2085,15 @@ class Engine:
                 ok = sum(1 for t in tasks if t.status == Status.DONE)
                 skip = sum(1 for t in tasks if t.status == Status.SKIPPED)
                 err = sum(1 for t in tasks if t.status == Status.FAILED)
+                # 规则快照（2026-12-24）：任务级，写一次就够。
+                # 用 job.rule（扫描时拍的快照）而不是当前规则 ——
+                # 跑批中途改了规则不能影响这条记录的描述。
+                rule_snap = _rule_snapshot(getattr(job, "rule", None),
+                                           self.encoder)
                 self.state.mark_batch(
                     path=path, started_at=started, elapsed=elapsed,
-                    files=len(tasks), hw=hw, ok=ok, skip=skip, err=err)
+                    files=len(tasks), hw=hw, ok=ok, skip=skip, err=err,
+                    rule=rule_snap)
             self.state.save()
         except Exception:
             # 报告数据写失败不能影响收尾流程

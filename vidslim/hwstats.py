@@ -33,16 +33,27 @@ MAX_POINTS = 120
 
 
 class HwStats:
-    """三项指标的累积统计。线程安全（采样线程写，界面线程读）。"""
+    """各项指标的累积统计。线程安全（采样线程写，界面线程读）。
 
+    三组数据：
+      · 曲线三项（enc / io / speed）—— 报告页折线图用，各自一组点列
+      · 显卡硬件三项（dec / temp / power / vram）—— 只在悬停详细小窗里
+        显示当前值，**不画曲线**（第四条线会把图挤乱，2026-12-24 定）
+      · 统一按「相对起点秒数」记时间，points() 才能折算成进度百分比
+    """
+
+    # 折线图的三条线
     KEYS = ("enc", "io", "speed")
+    # 详细小窗附带的硬件项（不进曲线，只做统计与当前值）
+    HWD_KEYS = ("dec", "temp", "power", "vram")
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._values: Dict[str, List[float]] = {k: [] for k in self.KEYS}
+        all_keys = self.KEYS + self.HWD_KEYS
+        self._values: Dict[str, List[float]] = {k: [] for k in all_keys}
         # 与 _values 平行的「相对起点秒数」。每项各自一个列表：
         # 某项这次没采到（None）就不往它的列表里加，保持一一对应。
-        self._times: Dict[str, List[float]] = {k: [] for k in self.KEYS}
+        self._times: Dict[str, List[float]] = {k: [] for k in all_keys}
         self._samples = 0
         # 基准时刻（第一次采样时的 at）。用 None 而不是 0 —— 第一个采样点
         # 的 at 常常正好是 0.0，拿 0 当"未初始化"的哨兵会让第二次又重设基准，
@@ -52,19 +63,24 @@ class HwStats:
     def start(self) -> None:
         """新批次开始：清空上一批的累积。"""
         with self._lock:
-            self._values = {k: [] for k in self.KEYS}
-            self._times = {k: [] for k in self.KEYS}
+            all_keys = self.KEYS + self.HWD_KEYS
+            self._values = {k: [] for k in all_keys}
+            self._times = {k: [] for k in all_keys}
             self._samples = 0
             self._t0 = None
 
     def add(self, enc: Optional[float] = None,
             io: Optional[float] = None,
             speed: Optional[float] = None,
+            dec: Optional[float] = None,
+            temp: Optional[float] = None,
+            power: Optional[float] = None,
+            vram: Optional[float] = None,
             at: Optional[float] = None) -> None:
         """
         记一个采样点。None 表示这次没量到（不计入，也不当 0）。
 
-        三项分别独立累积：某一次只有 NVENC 有值也能用，
+        各项分别独立累积：某一次只有 NVENC 有值也能用，
         不会因为写入还没算出来就丢掉整条。
 
         at 是「距批次起点的秒数」（单调时钟差）。不给就按上一次的时间
@@ -77,7 +93,9 @@ class HwStats:
             if self._t0 is None:
                 self._t0 = float(at)
             rel = max(0.0, float(at) - self._t0)
-            for key, value in (("enc", enc), ("io", io), ("speed", speed)):
+            for key, value in (("enc", enc), ("io", io), ("speed", speed),
+                               ("dec", dec), ("temp", temp),
+                               ("power", power), ("vram", vram)):
                 if value is None:
                     continue
                 try:

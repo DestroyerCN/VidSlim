@@ -302,13 +302,9 @@ function _openReportInner(id){
     p.files.forEach(f=>{ if(f.state==='ok')ok++; else if(f.state==='skip')sk++; else if(f.state==='err')er++; });
   }
   const totalFiles = p.ghost ? (p.total || 0) : p.files.length;
-  // 四个计数压成一行，不再各占一张卡
-  document.getElementById('summary-cards').innerHTML = `
-    <span class="sum-item"><span class="num">${totalFiles}</span><span class="lbl">${t("web.hw.file_count")}</span></span>
-    <span class="sum-vsep"></span>
-    <span class="sum-item ok"><span class="num">${ok}</span><span class="lbl">成功</span></span>
-    <span class="sum-item skip"><span class="num">${sk}</span><span class="lbl">跳过</span></span>
-    <span class="sum-item err"><span class="num">${er}</span><span class="lbl">失败</span></span>`;
+  // 先按“只有计数”渲染一版（体积合计要等后端精确数据回来才有）
+  _renderSummary({total: totalFiles, ok: ok, skip: sk, err: er});
+  _renderRuleSummary(null);
 
   const finished = p.done >= p.total;
   document.getElementById('report-warn').style.display = finished? 'none':'flex';
@@ -343,14 +339,78 @@ function renderReportRows(files, finished, hw){
 }
 
 /* 后端回报的完整报告数据 */
-function renderReportData(res){
-  const s = res.summary || {};
-  document.getElementById('summary-cards').innerHTML = `
+
+/* 字节 → "653.5 MB"（与后端 _human_size 同一口径）。
+   放大到 GB 档后保留一位小数，其余保留一位 MB。 */
+function _fmtBytes(n){
+  n = Number(n) || 0;
+  if(n <= 0) return '—';
+  const mb = n / (1024 * 1024);
+  if(mb >= 10240) return (mb / 1024).toFixed(1) + ' GB';
+  return mb.toFixed(1) + ' MB';
+}
+
+/* 摘要行：文件总数 / 成功 / 跳过 / 失败 +（有数据时）压缩前 / 压缩后 / 减少%。
+   每一段都是固定的格子、固定宽度 —— 数字位数变化时不会把后面的文字挤走
+   （用户 2026-12-24 要求）。体积三格只在后端给了 before_bytes 时出现。 */
+function _renderSummary(s){
+  const box = document.getElementById('summary-cards');
+  if(!box) return;
+  const ok = s.ok || 0, sk = s.skip || 0, er = s.err || 0;
+  const before = Number(s.before_bytes || 0);
+  const after = Number(s.after_bytes || 0);
+  let html = `
     <span class="sum-item"><span class="num">${s.total||0}</span><span class="lbl">${t("web.hw.file_count")}</span></span>
     <span class="sum-vsep"></span>
-    <span class="sum-item ok"><span class="num">${s.ok||0}</span><span class="lbl">成功</span></span>
-    <span class="sum-item skip"><span class="num">${s.skip||0}</span><span class="lbl">跳过</span></span>
-    <span class="sum-item err"><span class="num">${s.err||0}</span><span class="lbl">失败</span></span>`;
+    <span class="sum-item ok"><span class="num">${ok}</span><span class="lbl">${t("web.state.ok")}</span></span>
+    <span class="sum-item skip"><span class="num">${sk}</span><span class="lbl">${t("web.state.skipped")}</span></span>
+    <span class="sum-item err"><span class="num">${er}</span><span class="lbl">${t("web.state.failed")}</span></span>`;
+  if(before > 0){
+    const pct = after > 0 ? Math.max(0, Math.round((before - after) / before * 100)) : 0;
+    html += `
+    <span class="sum-vsep"></span>
+    <span class="sum-item size"><span class="lbl">${t("web.report.before_total")}</span><span class="num">${_fmtBytes(before)}</span></span>
+    <span class="sum-item size"><span class="lbl">${t("web.report.after_total")}</span><span class="num">${_fmtBytes(after)}</span></span>
+    <span class="sum-item pct"><span class="lbl">${t("web.report.saved_pct")}</span><span class="num">${pct}%</span></span>`;
+  }
+  box.innerHTML = html;
+}
+
+/* 规则摘要行（「本次规则」）：把 8 个字段按固定顺序拼成一句话，
+   每个字段独立成一个 span，不因数字位数变化而错位（用户 2026-12-24 要求）。
+   放在「运行指标」标题的右侧。没给规则（老批次 / 没跑完）就留空。 */
+function _ruleLabels(rule){
+  const enc = String(rule.encoder || '');
+  const encMap = { av1: 'AV1', hevc: 'H.265', h264: 'H.264' };
+  const encLabel = encMap[enc] || enc.toUpperCase();
+  const qKey = 'rules.quality.' + (rule.quality || '');
+  const qLabel = (typeof t === 'function') ? t(qKey) : (rule.quality || '');
+  return { encLabel, qLabel: (qLabel === qKey ? (rule.quality || '') : qLabel) };
+}
+
+function _renderRuleSummary(rule){
+  const el = document.getElementById('report-rule');
+  if(!el) return;
+  if(!rule || !rule.encoder){ el.textContent = ''; return; }
+  const { encLabel, qLabel } = _ruleLabels(rule);
+  const res = rule.short_side ? ('最大 ' + rule.short_side + 'p') : '原分辨率';
+  const fps = rule.fps_cap ? ('最大 ' + Math.round(rule.fps_cap) + 'fps') : '原帧率';
+  const parts = [
+    encLabel,
+    qLabel + ' CQ ' + (rule.cq != null ? rule.cq : '—'),
+    res,
+    fps,
+  ];
+  if(rule.audio_bitrate) parts.push(rule.audio_bitrate);
+  if(rule.audio_channels) parts.push(rule.audio_channels === 'stereo' ? '立体声' : '原声道');
+  if(rule.subtitle) parts.push(rule.subtitle === 'drop' ? '移除字幕' : '字幕内嵌');
+  el.innerHTML = parts.map(p => `<span>${escapeHtml(String(p))}</span>`).join('<span class="sep">·</span>');
+}
+
+function renderReportData(res){
+  const s = res.summary || {};
+  _renderSummary(s);
+  _renderRuleSummary(res.rule || null);
   const finished = !!res.finished;
   document.getElementById('report-warn').style.display = finished ? 'none' : 'flex';
   renderReportRows(res.files || [], finished, res.hw || null);
@@ -423,6 +483,51 @@ const HW_CHART = { lines: [
   { key: 'speed', labelKey: 'web.hw.speed', color: 'var(--hw-speed)',
     fmt: (v) => v.toFixed(2) + 'x' },
 ] };
+
+
+/* 悬停小窗里的「显卡硬件」行：解码负载 / 温度 / 功耗 / 显存。
+   值来自 hw.hw_detail（每个键一组 [[进度%, 值], ...]），按当前悬停进度取最近点。
+   取不到的不显示（不打 "—"）—— 无卡机器上这组行自然消失。
+   2026-12-24 起：解码负载不进曲线，只在这里显示。 */
+function _metricDetailAt(points, hw, pct){
+  const detail = hw && hw.hw_detail;
+  if(!detail) return [];
+  const pick = (arr) => {
+    if(!arr || !arr.length) return null;
+    let best = null, bd = Infinity;
+    arr.forEach(([px, v]) => {
+      const d = Math.abs(px - pct);
+      if(d < bd){ bd = d; best = v; }
+    });
+    return best;
+  };
+  const rows = [];
+  const dec = pick(detail.dec);
+  if(dec != null) rows.push({q: t('web.hw.dec'), v: dec.toFixed(0) + '%'});
+  const temp = pick(detail.temp);
+  if(temp != null) rows.push({q: t('web.hw.temp'), v: temp.toFixed(0) + ' °C'});
+  const power = pick(detail.power);
+  if(power != null) rows.push({q: t('web.hw.power'), v: power.toFixed(0) + ' W'});
+  const vram = pick(detail.vram);
+  if(vram != null) rows.push({q: t('web.hw.vram'), v: (vram/1024).toFixed(1) + ' GB'});
+  return rows;
+}
+
+/* 悬停小窗里的「本次规则」行：编码器 / 画质 / 分辨率 / 帧率 / 音频 / 声道 / 字幕。
+   数据来自 hw.rule（后端批次快照）。 */
+function _metricRuleRows(rule){
+  if(!rule || !rule.encoder) return [];
+  const { encLabel, qLabel } = _ruleLabels(rule);
+  const rows = [];
+  rows.push({q: t('web.hw.enc_info'), v: encLabel});
+  rows.push({q: t('web.hw.quality'), v: qLabel + (rule.cq != null ? ' CQ ' + rule.cq : '')});
+  rows.push({q: t('web.hw.resolution'), v: rule.short_side ? (rule.short_side + 'p') : '原分辨率'});
+  rows.push({q: t('web.hw.fps'), v: rule.fps_cap ? (Math.round(rule.fps_cap) + 'fps') : '原帧率'});
+  if(rule.audio_bitrate) rows.push({q: t('web.hw.audio'), v: rule.audio_bitrate});
+  if(rule.audio_channels) rows.push({q: t('web.hw.channels'), v: rule.audio_channels === 'stereo' ? '立体声' : '原声道'});
+  if(rule.subtitle) rows.push({q: t('web.hw.subtitle'), v: rule.subtitle === 'drop' ? '移除' : '内封'});
+  return rows;
+}
 
 function renderMetricChart(points, hw){
   const box = document.getElementById('metric-chart');
@@ -501,11 +606,28 @@ function renderMetricChart(points, hw){
     });
     vline.style.left = pct + '%';
     vline.hidden = false;
-    tip.innerHTML = hits.map(h =>
+    /* 详细小窗：三条曲线值 + 显卡硬件（解码/温度/功耗/显存）当前采样值，
+       以及这一批用的规则参数（编码器 / 画质 / 分辨率 / 帧率 / 音频 / 字幕）。
+       "当前值" 按鼠标横向位置对应的进度点取，取不到的行不显示（不打 "—"）。
+       2026-12-24 定的：小窗可以比曲线本身高（浮层，不占布局）。 */
+    let html = hits.map(h =>
       `<div class="mct-row"><i style="background:${h.color}"></i>` +
       `<span class="q">${escapeHtml(h.name)}</span>` +
       `<span class="v">${escapeHtml(h.val)}</span></div>`
     ).join('');
+    const dt = _metricDetailAt(points, hw, pct);
+    if(dt.length){
+      html += '<div class="mct-sep"></div>' + dt.map(d =>
+        `<div class="mct-row"><span class="q">${escapeHtml(d.q)}</span>` +
+        `<span class="v">${escapeHtml(d.v)}</span></div>`).join('');
+    }
+    const rl = _metricRuleRows(hw && hw.rule);
+    if(rl.length){
+      html += '<div class="mct-sep"></div>' + rl.map(d =>
+        `<div class="mct-row"><span class="q">${escapeHtml(d.q)}</span>` +
+        `<span class="v">${escapeHtml(d.v)}</span></div>`).join('');
+    }
+    tip.innerHTML = html;
     tip.hidden = false;
     /* 提示框跟着鼠标横向走，但贴着边缘时往里收，别被裁掉 */
     const tw = tip.offsetWidth || 150;

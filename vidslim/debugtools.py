@@ -294,12 +294,15 @@ def _write_batches(engine, jobs) -> None:
                 # 假曲线：进度 0~100 每 5% 一个点，让三条线和悬停都能被看到。
                 # 不给这个的话假报告也画不出曲线（老大说想亲自试一下前端）。
                 "points": _fake_points(rng),
+                # 悬停小窗用的显卡硬件点列（2026-12-24 起）：
+                # 解码 / 温度 / 功耗 / 显存，不进曲线。
+                "hw_detail": _fake_hw_detail(rng),
             }
             bid = cache.mark_batch(
                 job.path, getattr(job, "debug_done_at", "") or
                 time.strftime("%Y-%m-%d %H:%M:%S"),
                 elapsed=elapsed, files=len(job.tasks), hw=hw,
-                ok=ok, skip=skip, err=err)
+                ok=ok, skip=skip, err=err, rule=_FAKE_RULE)
             # 打上假标记。mark_batch 的返回值是 batch_id，
             # 拿到后补一个字段进那条记录
             try:
@@ -335,6 +338,34 @@ def _fake_points(rng) -> dict:
         "enc": curve(30.0, 99.0),
         "io": curve(80.0, 260.0),
         "speed": curve(2.4, 5.2),
+    }
+
+
+# 假批次统一用这一份规则快照（对应默认规则的默认值）。
+_FAKE_RULE = {
+    "encoder": "av1", "quality": "high", "cq": 34,
+    "short_side": 1080, "fps_cap": 30.0,
+    "audio_bitrate": "192k", "audio_channels": "stereo",
+    "subtitle": "mov_text",
+}
+
+
+def _fake_hw_detail(rng) -> dict:
+    """假曲线的「显卡硬件」点列（悬停小窗用，不进曲线）。"""
+    def curve(lo, hi, n=20):
+        pts = []
+        for i in range(n):
+            p = i / (n - 1) * 100.0 if n > 1 else 50.0
+            v = lo + (hi - lo) * (0.5 + 0.5 * (0.6 * (i / max(1, n - 1))
+                                               + 0.4 * (rng.random())))
+            pts.append([round(p, 2), round(v, 4)])
+        return pts
+
+    return {
+        "dec": curve(5.0, 40.0),
+        "temp": curve(45.0, 70.0),
+        "power": curve(100.0, 250.0),
+        "vram": curve(1024.0, 4096.0),
     }
 
 

@@ -571,26 +571,36 @@ class TaskState:
 
     def mark_batch(self, path: str, started_at: str, elapsed: float,
                    files: int, hw: Dict[str, Any],
-                   ok: int = 0, skip: int = 0, err: int = 0) -> str:
+                   ok: int = 0, skip: int = 0, err: int = 0,
+                   rule: Optional[Dict[str, Any]] = None) -> str:
         """
         记一批的汇总（含硬件指标），返回 batch_id。
 
         hw 形如 {"enc": {"min","max","avg","n"}, "io": ..., "speed": ...}，
         取不到的项可以是 None —— 报告里显示"—"，别编数字。
+
+        rule 是这一批用的规则快照（2026-12-24 起），形如
+        {"encoder": "av1", "quality": "high", "cq": 34, "short_side": 1080,
+         "fps_cap": 30, "audio_bitrate": "192k", "audio_channels": "stereo",
+         "subtitle": "mov_text"}。老批次没有这个字段（None）。
+        报告页按它显示「本次使用的规则」—— 规则是任务级的，写一次就够。
         """
         bid = self.batch_id(path, started_at)
+        rec = {
+            "path": os.path.abspath(path),
+            "when": started_at,
+            "saved": time.strftime("%Y-%m-%d %H:%M:%S"),
+            "elapsed": round(float(elapsed or 0.0), 1),
+            "files": int(files or 0),
+            "ok": int(ok or 0),
+            "skip": int(skip or 0),
+            "err": int(err or 0),
+            "hw": hw or {},
+        }
+        if rule:
+            rec["rule"] = rule
         with self._lock:
-            self.batches[bid] = {
-                "path": os.path.abspath(path),
-                "when": started_at,
-                "saved": time.strftime("%Y-%m-%d %H:%M:%S"),
-                "elapsed": round(float(elapsed or 0.0), 1),
-                "files": int(files or 0),
-                "ok": int(ok or 0),
-                "skip": int(skip or 0),
-                "err": int(err or 0),
-                "hw": hw or {},
-            }
+            self.batches[bid] = rec
             self._trim_batches()
             self._dirty = True
         return bid
