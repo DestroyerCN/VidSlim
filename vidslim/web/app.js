@@ -634,7 +634,13 @@ function renderMetricChart(points, hw){
     let left = clientX - r.left + 12;
     if(left + tw > r.width - 4) left = clientX - r.left - tw - 12;
     tip.style.left = Math.max(4, left) + 'px';
-    tip.style.top = '6px';
+    /* 定位基准是 .mch-wrap（曲线区）。
+       2026-12-24 用户定：**小窗只能向上突破，不向下突破** —— 底边贴住
+       曲线区底部、整体往上长。这样它永远不越过「运行指标」卡片的下边界，
+       不会被下方内容裁掉，悬停时画面也稳。
+       bottom:auto 时用 CSS 的 bottom 贴底 + 自动高度：tip 内容变多就往上顶。 */
+    tip.style.top = 'auto';
+    tip.style.bottom = '0px';
   };
 
   wrap.addEventListener('mousemove', (e) => showAt(e.clientX));
