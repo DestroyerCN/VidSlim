@@ -1046,16 +1046,29 @@
                   </div>
                   <div class="sponsor-div"></div>
                   <div class="sponsor-right">
-                    <!-- 渠道切换（2026-12-25）：微信 / 支付宝 / 爱发电 / GitHub Sponsors。
-                         点哪个显示哪个；未开通的渠道按钮置灰不可点。 -->
-                    <div class="sponsor-channels" id="sponsor-channels">
-                      <button type="button" class="sp-channel active" data-channel="wechat" data-i18n="web.about.sponsor.wechat">微信</button>
-                      <button type="button" class="sp-channel" data-channel="alipay" data-i18n="web.about.sponsor.alipay">支付宝</button>
-                      <button type="button" class="sp-channel" data-channel="afdian" data-i18n="web.about.sponsor.afdian">爱发电</button>
-                      <button type="button" class="sp-channel" data-channel="github" data-i18n="web.about.sponsor.github">GitHub Sponsors</button>
+                    <!-- 渠道下拉（2026-12-25）：扫码打赏（微信+支付宝）/ GitHub Sponsors。
+                         点哪个显示哪个；未开通的渠道选项置灰不可选。 -->
+                    <div class="select sponsor-select" id="sponsor-select">
+                      <div class="select-box sm" id="sponsor-select-box">
+                        <span data-i18n="web.about.sponsor.qr">扫码打赏</span>
+                        <span class="chev">▼</span>
+                      </div>
+                      <div class="select-menu">
+                        <div class="opt active" data-channel="qr" data-i18n="web.about.sponsor.qr">扫码打赏</div>
+                        <div class="opt" data-channel="github" data-i18n="web.about.sponsor.github">GitHub Sponsors</div>
+                      </div>
                     </div>
                     <div class="sponsor-qr" id="about-qr-box">
-                      <img id="about-qr" alt="sponsor qr" src="data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Crect width='180' height='180' fill='%23ffffff'/%3E%3C/svg%3E">
+                      <!-- 两个码并排、平分宽度（微信绿框 / 支付宝蓝框）。
+                           支付宝目前是占位码（未开通真实收款码）。 -->
+                      <div class="sp-qr-pair" id="sp-qr-pair">
+                        <div class="sp-qr-card sp-qr-wx">
+                          <img id="about-qr-wechat" alt="WeChat QR">
+                        </div>
+                        <div class="sp-qr-card sp-qr-zfb">
+                          <img id="about-qr-alipay" alt="Alipay QR">
+                        </div>
+                      </div>
                     </div>
                   </div>
                 </div>

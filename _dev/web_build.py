@@ -63,6 +63,7 @@ def main() -> int:
     body = read("body.html")
 
     wechat_qr = read_data_url("sponsor_wechat.png", "image/png")
+    alipay_qr = read_data_url("sponsor_alipay.png", "image/png")
     html = f"""<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
@@ -74,6 +75,7 @@ def main() -> int:
    vidslim/web/ 下，单文件 index.html 直接 base64 嵌入，方便打包。 */
 window.__SPONSOR_QR = {{
   wechat: "{wechat_qr}",
+  alipay: "{alipay_qr}",
 }};
 </script>
 <script>

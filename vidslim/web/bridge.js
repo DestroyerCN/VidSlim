@@ -1491,67 +1491,101 @@
     bindSponsorChannels();
   }
 
-  /* 赞助渠道切换（2026-12-25）。
-     四个渠道：微信 / 支付宝（二维码）、爱发电 / GitHub Sponsors（链接）。
-     未开通的渠道按钮置灰不可点（data-ready="0"），点了没反应。
-     二维码数据来自 web_build.py 内联的 window.__SPONSOR_QR；
-     链接渠道的地址在后端 about_info 里（affian / github 赞助页）。 */
+  /* 赞助渠道（2026-12-25 v2）。
+     下拉里只有两项：扫码打赏（微信 + 支付宝两个码并排）/ GitHub Sponsors（链接）。
+     · 扫码打赏：两张二维码并排、平分宽度，微信绿框 / 支付宝蓝框；
+       二维码图来自 web_build.py 内联的 window.__SPONSOR_QR。
+     · GitHub Sponsors：只显示链接按钮（用户说"没有二维码就只写链接"）。
+     下拉本身用 .select 这套（和设置页一样），但**不走 data-select 委托** ——
+     那套会按 data-key 去调 applySetting，赞助不是设置项。这里自己绑。 */
   let SPONSOR_LINKS = { github: '', afdian: '' };
   function bindSponsorChannels() {
-    const box = document.getElementById('sponsor-channels');
-    if (!box || box.dataset.bound) return;
-    box.dataset.bound = '1';
-    // 拉一次链接（从 about_info；后端有 github 赞助页地址）
+    const sel = document.getElementById('sponsor-select');
+    if (!sel || sel.dataset.bound) return;
+    sel.dataset.bound = '1';
+
+    const box = sel.querySelector('.select-box');
+    if (box) {
+      box.addEventListener('click', e => {
+        e.stopPropagation();
+        // 复用设置页那套开合（openSelect 会算好 fixed 定位、把菜单挂到 body
+        // 下避免被溢出裁切）。这里不走 data-select 委托 —— 那套会调 applySetting。
+        const wasOpen = sel.classList.contains('open');
+        if (typeof closeAllSelect === 'function') closeAllSelect();
+        if (!wasOpen && typeof openSelect === 'function') openSelect(sel);
+      });
+    }
+    // 选项点击：事件委托挂在 document 上（菜单打开时会被移到 body 下，
+    // 挂 menu 上的监听会跟着失效 —— 和 app.js 静态下拉同一个坑）。
+    if (!document.body.dataset.sponsorOptDelegated) {
+      document.body.dataset.sponsorOptDelegated = '1';
+      document.addEventListener('click', e => {
+        const opt = e.target.closest('.opt');
+        if (!opt) return;
+        const menu = opt.closest('.select-menu');
+        // 归属：openSelect 会给菜单记 _owner（= 下拉容器）。
+        // 菜单打开时被挪到 body 下，此时 .closest('#sponsor-select') 找不到，
+        // 只能用 _owner 判断是不是赞助下拉。
+        const owner = menu && menu._owner;
+        if (!menu || !owner || owner.id !== 'sponsor-select') return;
+        e.stopPropagation();
+        if (opt.classList.contains('disabled')) return;
+        menu.querySelectorAll('.opt').forEach(o => o.classList.remove('active'));
+        opt.classList.add('active');
+        const label = owner.querySelector('.select-box span');
+        if (label) label.textContent = opt.textContent;
+        if (typeof closeAllSelect === 'function') closeAllSelect();
+        applySponsorChannel(opt.dataset.channel || 'qr');
+      });
+    }
+
+    // 拉一次链接（about_info：github 赞助页地址）并填充两个二维码图
     call('about_info').then(info => {
       if (info) {
         SPONSOR_LINKS.github = info.sponsor_github || '';
         SPONSOR_LINKS.afdian = info.sponsor_afdian || '';
       }
-      // 未开通的渠道置灰：没有二维码也没有链接的按钮不可点
       const qr = window.__SPONSOR_QR || {};
-      box.querySelectorAll('.sp-channel').forEach(btn => {
-        const ch = btn.dataset.channel;
-        const ready = !!(qr[ch] || SPONSOR_LINKS[ch]);
-        btn.dataset.ready = ready ? '1' : '0';
-        btn.classList.toggle('disabled', !ready);
-        if (!ready) btn.title = t('web.about.sponsor.coming');
-      });
-      applySponsorChannel(box.dataset.active || 'wechat');
-    });
-    box.addEventListener('click', e => {
-      const btn = e.target.closest('.sp-channel');
-      if (!btn || btn.classList.contains('disabled')) return;
-      box.dataset.active = btn.dataset.channel;
-      applySponsorChannel(btn.dataset.channel);
+      const wx = document.getElementById('about-qr-wechat');
+      const zfb = document.getElementById('about-qr-alipay');
+      if (wx && qr.wechat) wx.src = qr.wechat;
+      if (zfb && qr.alipay) zfb.src = qr.alipay;
+      // GitHub 没链接就禁用那个选项
+      if (menu) {
+        const gh = menu.querySelector('.opt[data-channel="github"]');
+        if (gh && !SPONSOR_LINKS.github) {
+          gh.classList.add('disabled');
+          gh.title = t('web.about.sponsor.coming');
+        }
+      }
+      applySponsorChannel('qr');
     });
   }
 
   function applySponsorChannel(ch) {
-    const box = document.getElementById('sponsor-channels');
-    if (box) {
-      box.querySelectorAll('.sp-channel').forEach(b => {
-        b.classList.toggle('active', b.dataset.channel === ch);
-      });
-    }
     const qrWrap = document.getElementById('about-qr-box');
     if (!qrWrap) return;
-    const qr = window.__SPONSOR_QR || {};
-    const link = SPONSOR_LINKS[ch] || '';
-    if (qr[ch]) {
-      // 二维码渠道：重建图片节点（链接渠道会把它换掉，所以每次都重建）
-      qrWrap.innerHTML = '<img id="about-qr" alt="sponsor qr">';
-      const img = document.getElementById('about-qr');
-      if (img) img.src = qr[ch];
-      return;
-    }
-    if (link) {
-      // 链接渠道：把二维码区换成一个「打开链接」按钮
+    if (ch === 'github') {
+      const link = SPONSOR_LINKS.github || '';
+      if (!link) return;
       qrWrap.innerHTML = '<button type="button" class="sp-link" id="sponsor-link-open">' +
         '<svg class="i i-sm"><use href="#i-link"/></svg><span>' +
         escapeHtml(t('web.about.sponsor.open')) + '</span></button>';
       const b = document.getElementById('sponsor-link-open');
       if (b) b.addEventListener('click', () => call('open_url', link));
+      return;
     }
+    // 扫码打赏：恢复两个二维码并排（链接渠道把内容换掉了，所以重建）
+    qrWrap.innerHTML =
+      '<div class="sp-qr-pair" id="sp-qr-pair">' +
+        '<div class="sp-qr-card sp-qr-wx"><img id="about-qr-wechat" alt="WeChat QR"></div>' +
+        '<div class="sp-qr-card sp-qr-zfb"><img id="about-qr-alipay" alt="Alipay QR"></div>' +
+      '</div>';
+    const qr = window.__SPONSOR_QR || {};
+    const wx = document.getElementById('about-qr-wechat');
+    const zfb = document.getElementById('about-qr-alipay');
+    if (wx && qr.wechat) wx.src = qr.wechat;
+    if (zfb && qr.alipay) zfb.src = qr.alipay;
   }
 
   /* 当前选中的反馈类型：BUG 或 建议 */

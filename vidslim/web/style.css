@@ -2251,24 +2251,27 @@ tr.sub-row.collapsed{display:none}
 .sponsor-left{flex:1 1 0;min-width:0}
 .sponsor-div{width:1px;flex:none;background:var(--border-soft)}
 .sponsor-right{
-  flex:none;display:flex;flex-direction:column;align-items:center;gap:12px;
+  flex:none;width:312px;display:flex;flex-direction:column;align-items:center;gap:12px;
 }
 
-.sponsor-channels{
-  position:relative;display:inline-flex;gap:4px;flex-wrap:wrap;justify-content:center;
-  background:var(--card);border:1px solid var(--border);border-radius:8px;padding:3px;
-}
-.sp-channel{
-  border:none;background:transparent;color:var(--text-2);
-  padding:0 14px;height:26px;border-radius:6px;font-size:12.5px;cursor:pointer;
-  display:inline-flex;align-items:center;justify-content:center;line-height:1;
-}
-.sp-channel:hover:not(.disabled):not(.active){background:var(--card-2);color:var(--text)}
-.sp-channel.active{background:var(--accent);color:var(--on-accent);font-weight:600}
-.sp-channel.disabled{opacity:.4;cursor:not-allowed}
+/* 渠道下拉（复用 .select 的样式，但宽度收一下） */
+.sponsor-select{position:relative;min-width:150px}
+.sponsor-select .select-box{height:32px;font-size:12.5px;padding:0 12px}
+.sponsor-select .select-menu{min-width:150px}
+.sponsor-select .select-menu .opt.disabled{opacity:.4;cursor:not-allowed}
 
-/* 链接渠道（爱发电 / GitHub Sponsors）复用二维码的方块位置。
-   这里单纯放一个按钮，不显示二维码。 */
+/* 两个收款码并排、平分宽度；微信绿框 / 支付宝蓝框 */
+.sp-qr-pair{display:flex;gap:12px;align-items:stretch;width:100%}
+.sp-qr-card{
+  flex:1 1 0;min-width:0;aspect-ratio:1/1;
+  padding:7px;border-radius:12px;background:var(--on-accent);
+  box-shadow:0 6px 20px rgba(0,0,0,.28);
+}
+.sp-qr-card img{width:100%;height:100%;display:block;object-fit:contain;border-radius:6px}
+.sp-qr-wx{border:2px solid #2aae67}
+.sp-qr-zfb{border:2px solid #1677ff}
+
+/* 链接渠道（GitHub Sponsors）：占位一个按钮 */
 .sp-link{
   width:100%;height:100%;border:1px dashed var(--border);border-radius:10px;
   background:transparent;color:var(--text-2);cursor:pointer;
@@ -2278,11 +2281,8 @@ tr.sub-row.collapsed{display:none}
 .sp-link:hover{color:var(--text);border-color:var(--accent);background:var(--accent-soft)}
 
 .sponsor-qr{
-  width:148px;height:148px;flex:none;padding:9px;box-sizing:border-box;
-  border-radius:12px;background:var(--on-accent);
-  box-shadow:0 6px 20px rgba(0,0,0,.28);
+  width:100%;min-height:148px;flex:none;display:flex;align-items:center;justify-content:center;
 }
-.sponsor-qr img{width:100%;height:100%;display:block;object-fit:contain;border-radius:6px}
 .sponsor-words{display:flex;flex-direction:column;gap:8px}
 .sponsor-line{font-size:13px;line-height:1.7;color:var(--text-2)}
 /* 打赏说明里那句玩笑：故意划掉，颜色压暗，一眼看出是调侃不是正文。
