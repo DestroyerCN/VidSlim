@@ -1504,17 +1504,10 @@
     if (!sel || sel.dataset.bound) return;
     sel.dataset.bound = '1';
 
-    const box = sel.querySelector('.select-box');
-    if (box) {
-      box.addEventListener('click', e => {
-        e.stopPropagation();
-        // 复用设置页那套开合（openSelect 会算好 fixed 定位、把菜单挂到 body
-        // 下避免被溢出裁切）。这里不走 data-select 委托 —— 那套会调 applySetting。
-        const wasOpen = sel.classList.contains('open');
-        if (typeof closeAllSelect === 'function') closeAllSelect();
-        if (!wasOpen && typeof openSelect === 'function') openSelect(sel);
-      });
-    }
+    /* 注意：不要再给 .select-box 绑 click —— app.js 的 bindStaticSelects()
+       已经给**所有** '.select > .select-box' 绑了开合（openSelect/closeAllSelect）。
+       这里再绑一遍会「开一个就立刻关」（两个监听都触发：第二个看到 open 又关掉），
+       表现为下拉点不动（2026-12-25 实测）。 */
     // 选项点击：事件委托挂在 document 上（菜单打开时会被移到 body 下，
     // 挂 menu 上的监听会跟着失效 —— 和 app.js 静态下拉同一个坑）。
     if (!document.body.dataset.sponsorOptDelegated) {

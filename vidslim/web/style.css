@@ -2251,7 +2251,8 @@ tr.sub-row.collapsed{display:none}
 .sponsor-left{flex:1 1 0;min-width:0}
 .sponsor-div{width:1px;flex:none;background:var(--border-soft)}
 .sponsor-right{
-  flex:none;width:312px;display:flex;flex-direction:column;align-items:center;gap:12px;
+  /* 下拉左对齐（贴竖线这一侧）；二维码区自己居中（见 .sponsor-qr） */
+  flex:none;width:312px;display:flex;flex-direction:column;align-items:flex-start;gap:12px;
 }
 
 /* 渠道下拉（复用 .select 的样式，但宽度收一下） */
