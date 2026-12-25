@@ -1024,30 +1024,38 @@
                    这里再动就重复了。 -->
               <div class="sponsor-card">
                 <div class="sponsor-glow"></div>
-                <div class="sponsor-head">
-                  <div class="sponsor-title" data-i18n="web.about.sponsor_title">赞助作者</div>
-                </div>
-                <!-- 渠道切换（2026-12-25）：微信 / 支付宝 / 爱发电 / GitHub Sponsors。
-                     点哪个显示哪个；未开通的渠道按钮置灰不可点。 -->
-                <div class="sponsor-channels" id="sponsor-channels">
-                  <button type="button" class="sp-channel active" data-channel="wechat" data-i18n="web.about.sponsor.wechat">微信</button>
-                  <button type="button" class="sp-channel" data-channel="alipay" data-i18n="web.about.sponsor.alipay">支付宝</button>
-                  <button type="button" class="sp-channel" data-channel="afdian" data-i18n="web.about.sponsor.afdian">爱发电</button>
-                  <button type="button" class="sp-channel" data-channel="github" data-i18n="web.about.sponsor.github">GitHub Sponsors</button>
-                </div>
-                <div class="sponsor-body" id="sponsor-body">
-                  <div class="sponsor-qr" id="about-qr-box">
-                    <img id="about-qr" alt="sponsor qr" src="data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Crect width='180' height='180' fill='%23ffffff'/%3E%3C/svg%3E">
+                <!-- 左右两栏（2026-12-25 用户给的参考图）：
+                     左栏 = 标题 + 文案；中间竖线分隔；
+                     右栏 = 渠道按钮（上）+ 二维码/链接（下）。 -->
+                <div class="sponsor-cols">
+                  <div class="sponsor-left">
+                    <div class="sponsor-head">
+                      <div class="sponsor-title" data-i18n="web.about.sponsor_title">赞助作者</div>
+                    </div>
+                    <div class="sponsor-words">
+                      <p class="sponsor-line" data-i18n="web.about.sponsor_sub">VidSlim 是永久免费的，任何人都可以一直免费使用。</p>
+                      <p class="sponsor-line" data-i18n="web.about.sponsor_p1">如果你喜欢 VidSlim 并愿意打赏作者，扫码即可进行赞助，作者会非常感谢你。</p>
+                      <!-- 删除线是刻意的玩笑：那句话和颜文字一起划掉，不删字。
+                           文案里不写 Markdown 标记：界面走 textContent，~~ 会原样显示。 -->
+                      <p class="sponsor-line"><span class="sponsor-joke" data-i18n="web.about.sponsor_p2">你的每一份支持都会用来给二游抽卡或给皮套人打米</span><span class="sponsor-joke sponsor-emoji">__( : з 」∠)__</span></p>
+                      <div class="sponsor-free">
+                        <span class="sponsor-free-ico" aria-hidden="true">ⓘ</span>
+                        <span data-i18n="web.about.sponsor_free">赞助完全自愿，不影响任何功能。</span>
+                      </div>
+                    </div>
                   </div>
-                  <div class="sponsor-words">
-                    <p class="sponsor-line" data-i18n="web.about.sponsor_sub">VidSlim 是永久免费的，任何人都可以一直免费使用。</p>
-                    <p class="sponsor-line" data-i18n="web.about.sponsor_p1">如果你喜欢 VidSlim 并愿意打赏作者，扫码即可进行赞助，作者会非常感谢你。</p>
-                    <!-- 删除线是刻意的玩笑：那句话和颜文字一起划掉，不删字。
-                         文案里不写 Markdown 标记：界面走 textContent，~~ 会原样显示。 -->
-                    <p class="sponsor-line"><span class="sponsor-joke" data-i18n="web.about.sponsor_p2">你的每一份支持都会用来给二游抽卡或给皮套人打米</span><span class="sponsor-joke sponsor-emoji">__( : з 」∠)__</span></p>
-                    <div class="sponsor-free">
-                      <span class="sponsor-free-ico" aria-hidden="true">ⓘ</span>
-                      <span data-i18n="web.about.sponsor_free">赞助完全自愿，不影响任何功能。</span>
+                  <div class="sponsor-div"></div>
+                  <div class="sponsor-right">
+                    <!-- 渠道切换（2026-12-25）：微信 / 支付宝 / 爱发电 / GitHub Sponsors。
+                         点哪个显示哪个；未开通的渠道按钮置灰不可点。 -->
+                    <div class="sponsor-channels" id="sponsor-channels">
+                      <button type="button" class="sp-channel active" data-channel="wechat" data-i18n="web.about.sponsor.wechat">微信</button>
+                      <button type="button" class="sp-channel" data-channel="alipay" data-i18n="web.about.sponsor.alipay">支付宝</button>
+                      <button type="button" class="sp-channel" data-channel="afdian" data-i18n="web.about.sponsor.afdian">爱发电</button>
+                      <button type="button" class="sp-channel" data-channel="github" data-i18n="web.about.sponsor.github">GitHub Sponsors</button>
+                    </div>
+                    <div class="sponsor-qr" id="about-qr-box">
+                      <img id="about-qr" alt="sponsor qr" src="data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Crect width='180' height='180' fill='%23ffffff'/%3E%3C/svg%3E">
                     </div>
                   </div>
                 </div>

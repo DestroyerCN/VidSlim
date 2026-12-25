@@ -2237,7 +2237,7 @@ tr.sub-row.collapsed{display:none}
   from{transform:translate(0,0) scale(1)}
   to{transform:translate(-46px,34px) scale(1.16)}
 }
-.sponsor-head{position:relative;margin-bottom:18px}
+.sponsor-head{position:relative;margin-bottom:14px}
 .sponsor-title{
   font-size:16px;font-weight:700;letter-spacing:.4px;
   background:linear-gradient(92deg,#f5a623,#f07cae 55%,#8f7bf0);
@@ -2245,8 +2245,17 @@ tr.sub-row.collapsed{display:none}
   -webkit-text-fill-color:transparent;
 }
 
+/* ---- 两栏布局（2026-12-25 用户参考图）----
+   左栏：标题 + 文案；中间竖线；右栏：渠道按钮（上）+ 二维码（下）。 */
+.sponsor-cols{position:relative;display:flex;gap:18px;align-items:stretch}
+.sponsor-left{flex:1 1 0;min-width:0}
+.sponsor-div{width:1px;flex:none;background:var(--border-soft)}
+.sponsor-right{
+  flex:none;display:flex;flex-direction:column;align-items:center;gap:12px;
+}
+
 .sponsor-channels{
-  position:relative;display:inline-flex;gap:4px;margin-bottom:16px;
+  position:relative;display:inline-flex;gap:4px;flex-wrap:wrap;justify-content:center;
   background:var(--card);border:1px solid var(--border);border-radius:8px;padding:3px;
 }
 .sp-channel{
@@ -2268,7 +2277,6 @@ tr.sub-row.collapsed{display:none}
 }
 .sp-link:hover{color:var(--text);border-color:var(--accent);background:var(--accent-soft)}
 
-.sponsor-body{position:relative;display:flex;gap:22px;align-items:center}
 .sponsor-qr{
   width:148px;height:148px;flex:none;padding:9px;box-sizing:border-box;
   border-radius:12px;background:var(--on-accent);
