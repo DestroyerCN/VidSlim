@@ -2280,6 +2280,8 @@ tr.sub-row.collapsed{display:none}
   font-size:12px;
 }
 .sp-link:hover{color:var(--text);border-color:var(--accent);background:var(--accent-soft)}
+.sp-link-wrap{width:100%;height:100%;display:flex;flex-direction:column;align-items:center;gap:8px}
+.sp-link-hint{font-size:11.5px;color:var(--text-3);text-align:center;line-height:1.4}
 
 .sponsor-qr{
   width:100%;min-height:148px;flex:none;display:flex;align-items:center;justify-content:center;

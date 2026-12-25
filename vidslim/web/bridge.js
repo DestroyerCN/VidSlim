@@ -1543,12 +1543,18 @@
       const zfb = document.getElementById('about-qr-alipay');
       if (wx && qr.wechat) wx.src = qr.wechat;
       if (zfb && qr.alipay) zfb.src = qr.alipay;
-      // GitHub 没链接就禁用那个选项
+      // GitHub 没链接就禁用那个选项；爱发电未开通也禁用
+      const menu = sel.querySelector('.select-menu');
       if (menu) {
         const gh = menu.querySelector('.opt[data-channel="github"]');
         if (gh && !SPONSOR_LINKS.github) {
           gh.classList.add('disabled');
           gh.title = t('web.about.sponsor.coming');
+        }
+        const af = menu.querySelector('.opt[data-channel="afdian"]');
+        if (af && !SPONSOR_LINKS.afdian) {
+          af.classList.add('disabled');
+          af.title = t('web.about.sponsor.coming');
         }
       }
       applySponsorChannel('qr');
@@ -1561,9 +1567,12 @@
     if (ch === 'github') {
       const link = SPONSOR_LINKS.github || '';
       if (!link) return;
-      qrWrap.innerHTML = '<button type="button" class="sp-link" id="sponsor-link-open">' +
+      qrWrap.innerHTML = '<div class="sp-link-wrap">' +
+        '<button type="button" class="sp-link" id="sponsor-link-open">' +
         '<svg class="i i-sm"><use href="#i-link"/></svg><span>' +
-        escapeHtml(t('web.about.sponsor.open')) + '</span></button>';
+        escapeHtml(t('web.about.sponsor.open')) + '</span></button>' +
+        '<div class="sp-link-hint">' + escapeHtml(t('web.about.sponsor.hint')) + '</div>' +
+        '</div>';
       const b = document.getElementById('sponsor-link-open');
       if (b) b.addEventListener('click', () => call('open_url', link));
       return;
