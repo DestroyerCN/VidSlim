@@ -1046,18 +1046,13 @@
                   </div>
                   <div class="sponsor-div"></div>
                   <div class="sponsor-right">
-                    <!-- 渠道下拉（2026-12-25）：扫码打赏（微信+支付宝）/ GitHub Sponsors。
-                         点哪个显示哪个；未开通的渠道选项置灰不可选。 -->
-                    <div class="select sponsor-select" id="sponsor-select">
-                      <div class="select-box sm" id="sponsor-select-box">
-                        <span data-i18n="web.about.sponsor.qr">微信/支付宝</span>
-                        <span class="chev">▼</span>
-                      </div>
-                      <div class="select-menu">
-                        <div class="opt active" data-channel="qr" data-i18n="web.about.sponsor.qr">微信/支付宝</div>
-                        <div class="opt" data-channel="github" data-i18n="web.about.sponsor.github">GitHub Sponsors</div>
-                        <div class="opt disabled" data-channel="afdian" data-i18n="web.about.sponsor.afdian">爱发电</div>
-                      </div>
+                    <!-- 三个渠道按钮（2026-12-25 用户要求改回按钮式：
+                         微信/支付宝、爱发电、GitHub Sponsors）。
+                         爱发电 / GitHub Sponsors 未开通，置灰不可点。 -->
+                    <div class="sponsor-channels" id="sponsor-channels">
+                      <button type="button" class="sp-channel active" data-channel="qr" data-i18n="web.about.sponsor.qr">微信/支付宝</button>
+                      <button type="button" class="sp-channel disabled" data-channel="afdian" data-i18n="web.about.sponsor.afdian">爱发电</button>
+                      <button type="button" class="sp-channel disabled" data-channel="github" data-i18n="web.about.sponsor.github">GitHub Sponsors</button>
                     </div>
                     <div class="sponsor-qr" id="about-qr-box">
                       <!-- 两个码并排、平分宽度（微信绿框 / 支付宝蓝框）。

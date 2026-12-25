@@ -2251,15 +2251,24 @@ tr.sub-row.collapsed{display:none}
 .sponsor-left{flex:1 1 0;min-width:0}
 .sponsor-div{width:1px;flex:none;background:var(--border-soft)}
 .sponsor-right{
-  /* 下拉左对齐（贴竖线这一侧）；二维码区自己居中（见 .sponsor-qr） */
-  flex:none;width:312px;display:flex;flex-direction:column;align-items:flex-start;gap:12px;
+  /* 按钮控件居中（用户 2026-12-25：控件居中而不是左对齐）；二维码区自己居中 */
+  flex:none;width:312px;display:flex;flex-direction:column;align-items:center;gap:12px;
 }
 
-/* 渠道下拉（复用 .select 的样式，但宽度收一下） */
-.sponsor-select{position:relative;min-width:150px}
-.sponsor-select .select-box{height:32px;font-size:12.5px;padding:0 12px}
-.sponsor-select .select-menu{min-width:150px}
-.sponsor-select .select-menu .opt.disabled{opacity:.4;cursor:not-allowed}
+/* 三个渠道按钮（微信/支付宝、爱发电、GitHub Sponsors）：
+   分段控件样式，未开通的置灰不可点。 */
+.sponsor-channels{
+  position:relative;display:inline-flex;gap:4px;flex-wrap:wrap;justify-content:center;
+  background:var(--card);border:1px solid var(--border);border-radius:8px;padding:3px;
+}
+.sp-channel{
+  border:none;background:transparent;color:var(--text-2);
+  padding:0 14px;height:26px;border-radius:6px;font-size:12.5px;cursor:pointer;
+  display:inline-flex;align-items:center;justify-content:center;line-height:1;
+}
+.sp-channel:hover:not(.disabled):not(.active){background:var(--card-2);color:var(--text)}
+.sp-channel.active{background:var(--accent);color:var(--on-accent);font-weight:600}
+.sp-channel.disabled{opacity:.4;cursor:not-allowed}
 
 /* 两个收款码并排、平分宽度；微信绿框 / 支付宝蓝框 */
 .sp-qr-pair{display:flex;gap:12px;align-items:stretch;width:100%}

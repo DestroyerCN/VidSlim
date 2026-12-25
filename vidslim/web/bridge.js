@@ -1502,59 +1502,33 @@
      那套会按 data-key 去调 applySetting，赞助不是设置项。这里自己绑。 */
   let SPONSOR_LINKS = { github: '', afdian: '' };
   let SPONSOR_CHANNEL = 'qr';
-  /* 按当前语言 + 当前选中渠道重画赞助区（下拉框文字 + 选项 + 内容区）。
-     切语言后必须重跑：applyLanguage 会把 [data-i18n] 刷回原文，
-     下拉框的显示文字就被冲回「微信/支付宝」，可内容区还停在
-     GitHub 链接按钮上，两边对不上（2026-12-25 用户截图）。 */
+  /* 三个渠道按钮（微信/支付宝、爱发电、GitHub Sponsors）。
+     点哪个显示哪个；爱发电 / GitHub Sponsors 未开通 -> 按钮置灰不可点。
+     applyLanguage 会把 [data-i18n] 刷回原文，所以切语言后也要重跑
+     renderSponsorChannel()（内容区是 JS 拼的，不归 data-i18n 管）。 */
   function renderSponsorChannel() {
-    const sel = document.getElementById('sponsor-select');
-    if (!sel) return;
+    const box = document.getElementById('sponsor-channels');
+    if (!box) return;
     const ch = SPONSOR_CHANNEL || 'qr';
-    const box = sel.querySelector('.select-box');
-    const label = box && box.querySelector('span');
-    const opt = sel.querySelector('.opt[data-channel="' + ch + '"]');
-    if (label && opt) label.textContent = opt.textContent;
-    sel.querySelectorAll('.opt').forEach(o => {
-      o.classList.toggle('active', o.dataset.channel === ch);
-      if (o.classList.contains('disabled')) o.title = t('web.about.sponsor.coming');
+    box.querySelectorAll('.sp-channel').forEach(b => {
+      b.classList.toggle('active', b.dataset.channel === ch);
+      if (b.classList.contains('disabled')) b.title = t('web.about.sponsor.coming');
     });
     applySponsorChannel(ch);
   }
   window.renderSponsorChannel = renderSponsorChannel;
 
   function bindSponsorChannels() {
-    const sel = document.getElementById('sponsor-select');
-    if (!sel || sel.dataset.bound) return;
-    sel.dataset.bound = '1';
+    const box = document.getElementById('sponsor-channels');
+    if (!box || box.dataset.bound) return;
+    box.dataset.bound = '1';
 
-    /* 注意：不要再给 .select-box 绑 click —— app.js 的 bindStaticSelects()
-       已经给**所有** '.select > .select-box' 绑了开合（openSelect/closeAllSelect）。
-       这里再绑一遍会「开一个就立刻关」（两个监听都触发：第二个看到 open 又关掉），
-       表现为下拉点不动（2026-12-25 实测）。 */
-    // 选项点击：事件委托挂在 document 上（菜单打开时会被移到 body 下，
-    // 挂 menu 上的监听会跟着失效 —— 和 app.js 静态下拉同一个坑）。
-    if (!document.body.dataset.sponsorOptDelegated) {
-      document.body.dataset.sponsorOptDelegated = '1';
-      document.addEventListener('click', e => {
-        const opt = e.target.closest('.opt');
-        if (!opt) return;
-        const menu = opt.closest('.select-menu');
-        // 归属：openSelect 会给菜单记 _owner（= 下拉容器）。
-        // 菜单打开时被挪到 body 下，此时 .closest('#sponsor-select') 找不到，
-        // 只能用 _owner 判断是不是赞助下拉。
-        const owner = menu && menu._owner;
-        if (!menu || !owner || owner.id !== 'sponsor-select') return;
-        e.stopPropagation();
-        if (opt.classList.contains('disabled')) return;
-        menu.querySelectorAll('.opt').forEach(o => o.classList.remove('active'));
-        opt.classList.add('active');
-        const label = owner.querySelector('.select-box span');
-        if (label) label.textContent = opt.textContent;
-        if (typeof closeAllSelect === 'function') closeAllSelect();
-        SPONSOR_CHANNEL = opt.dataset.channel || 'qr';
-        renderSponsorChannel();
-      });
-    }
+    box.addEventListener('click', e => {
+      const b = e.target.closest('.sp-channel');
+      if (!b || b.classList.contains('disabled')) return;
+      SPONSOR_CHANNEL = b.dataset.channel || 'qr';
+      renderSponsorChannel();
+    });
 
     // 拉一次链接（about_info：github 赞助页地址）并填充两个二维码图
     call('about_info').then(info => {
@@ -1567,19 +1541,16 @@
       const zfb = document.getElementById('about-qr-alipay');
       if (wx && qr.wechat) wx.src = qr.wechat;
       if (zfb && qr.alipay) zfb.src = qr.alipay;
-      // GitHub 没链接就禁用那个选项；爱发电未开通也禁用
-      const menu = sel.querySelector('.select-menu');
-      if (menu) {
-        const gh = menu.querySelector('.opt[data-channel="github"]');
-        if (gh && !SPONSOR_LINKS.github) {
-          gh.classList.add('disabled');
-          gh.title = t('web.about.sponsor.coming');
-        }
-        const af = menu.querySelector('.opt[data-channel="afdian"]');
-        if (af && !SPONSOR_LINKS.afdian) {
-          af.classList.add('disabled');
-          af.title = t('web.about.sponsor.coming');
-        }
+      // 没开通的渠道按钮置灰不可点
+      const gh = box.querySelector('.sp-channel[data-channel="github"]');
+      if (gh && !SPONSOR_LINKS.github) {
+        gh.classList.add('disabled');
+        gh.title = t('web.about.sponsor.coming');
+      }
+      const af = box.querySelector('.sp-channel[data-channel="afdian"]');
+      if (af && !SPONSOR_LINKS.afdian) {
+        af.classList.add('disabled');
+        af.title = t('web.about.sponsor.coming');
       }
       SPONSOR_CHANNEL = 'qr';
       renderSponsorChannel();
@@ -1603,7 +1574,7 @@
       if (b) b.addEventListener('click', () => call('open_url', link));
       return;
     }
-    // 扫码打赏：恢复两个二维码并排（链接渠道把内容换掉了，所以重建）
+    // 微信/支付宝：恢复两个二维码并排
     qrWrap.innerHTML =
       '<div class="sp-qr-pair" id="sp-qr-pair">' +
         '<div class="sp-qr-card sp-qr-wx"><img id="about-qr-wechat" alt="WeChat QR"></div>' +
