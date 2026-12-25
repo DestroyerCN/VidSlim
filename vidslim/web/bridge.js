@@ -185,6 +185,8 @@
       showReportList();
     }
     if (lastSnap) applySnapshot(lastSnap, true);
+    // 赞助区是 JS 拼的，data-i18n 只刷下拉框文字、内容区不会自动跟着换语言。
+    if (typeof window.renderSponsorChannel === 'function') window.renderSponsorChannel();
   }
   window.applyLanguage = applyLanguage;
 
@@ -1499,6 +1501,27 @@
      下拉本身用 .select 这套（和设置页一样），但**不走 data-select 委托** ——
      那套会按 data-key 去调 applySetting，赞助不是设置项。这里自己绑。 */
   let SPONSOR_LINKS = { github: '', afdian: '' };
+  let SPONSOR_CHANNEL = 'qr';
+  /* 按当前语言 + 当前选中渠道重画赞助区（下拉框文字 + 选项 + 内容区）。
+     切语言后必须重跑：applyLanguage 会把 [data-i18n] 刷回原文，
+     下拉框的显示文字就被冲回「微信/支付宝」，可内容区还停在
+     GitHub 链接按钮上，两边对不上（2026-12-25 用户截图）。 */
+  function renderSponsorChannel() {
+    const sel = document.getElementById('sponsor-select');
+    if (!sel) return;
+    const ch = SPONSOR_CHANNEL || 'qr';
+    const box = sel.querySelector('.select-box');
+    const label = box && box.querySelector('span');
+    const opt = sel.querySelector('.opt[data-channel="' + ch + '"]');
+    if (label && opt) label.textContent = opt.textContent;
+    sel.querySelectorAll('.opt').forEach(o => {
+      o.classList.toggle('active', o.dataset.channel === ch);
+      if (o.classList.contains('disabled')) o.title = t('web.about.sponsor.coming');
+    });
+    applySponsorChannel(ch);
+  }
+  window.renderSponsorChannel = renderSponsorChannel;
+
   function bindSponsorChannels() {
     const sel = document.getElementById('sponsor-select');
     if (!sel || sel.dataset.bound) return;
@@ -1528,7 +1551,8 @@
         const label = owner.querySelector('.select-box span');
         if (label) label.textContent = opt.textContent;
         if (typeof closeAllSelect === 'function') closeAllSelect();
-        applySponsorChannel(opt.dataset.channel || 'qr');
+        SPONSOR_CHANNEL = opt.dataset.channel || 'qr';
+        renderSponsorChannel();
       });
     }
 
@@ -1557,7 +1581,8 @@
           af.title = t('web.about.sponsor.coming');
         }
       }
-      applySponsorChannel('qr');
+      SPONSOR_CHANNEL = 'qr';
+      renderSponsorChannel();
     });
   }
 
@@ -1571,6 +1596,7 @@
         '<button type="button" class="sp-link" id="sponsor-link-open">' +
         '<svg class="i i-sm"><use href="#i-link"/></svg><span>' +
         escapeHtml(t('web.about.sponsor.open')) + '</span></button>' +
+        '<div class="sp-link-url" id="sponsor-link-url">' + escapeHtml(link) + '</div>' +
         '<div class="sp-link-hint">' + escapeHtml(t('web.about.sponsor.hint')) + '</div>' +
         '</div>';
       const b = document.getElementById('sponsor-link-open');

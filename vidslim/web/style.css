@@ -2282,6 +2282,9 @@ tr.sub-row.collapsed{display:none}
 .sp-link:hover{color:var(--text);border-color:var(--accent);background:var(--accent-soft)}
 .sp-link-wrap{width:100%;height:100%;display:flex;flex-direction:column;align-items:center;gap:8px}
 .sp-link-hint{font-size:11.5px;color:var(--text-3);text-align:center;line-height:1.4}
+/* 完整网址（用户要求「显示下完整网址」）：小号等宽，可换行，不截断 */
+.sp-link-url{font-size:11.5px;color:var(--text-2);text-align:center;line-height:1.4;
+  word-break:break-all}
 
 .sponsor-qr{
   width:100%;min-height:148px;flex:none;display:flex;align-items:center;justify-content:center;
