@@ -1488,6 +1488,70 @@
     }
 
     refreshPreview();
+    bindSponsorChannels();
+  }
+
+  /* 赞助渠道切换（2026-12-25）。
+     四个渠道：微信 / 支付宝（二维码）、爱发电 / GitHub Sponsors（链接）。
+     未开通的渠道按钮置灰不可点（data-ready="0"），点了没反应。
+     二维码数据来自 web_build.py 内联的 window.__SPONSOR_QR；
+     链接渠道的地址在后端 about_info 里（affian / github 赞助页）。 */
+  let SPONSOR_LINKS = { github: '', afdian: '' };
+  function bindSponsorChannels() {
+    const box = document.getElementById('sponsor-channels');
+    if (!box || box.dataset.bound) return;
+    box.dataset.bound = '1';
+    // 拉一次链接（从 about_info；后端有 github 赞助页地址）
+    call('about_info').then(info => {
+      if (info) {
+        SPONSOR_LINKS.github = info.sponsor_github || '';
+        SPONSOR_LINKS.afdian = info.sponsor_afdian || '';
+      }
+      // 未开通的渠道置灰：没有二维码也没有链接的按钮不可点
+      const qr = window.__SPONSOR_QR || {};
+      box.querySelectorAll('.sp-channel').forEach(btn => {
+        const ch = btn.dataset.channel;
+        const ready = !!(qr[ch] || SPONSOR_LINKS[ch]);
+        btn.dataset.ready = ready ? '1' : '0';
+        btn.classList.toggle('disabled', !ready);
+        if (!ready) btn.title = t('web.about.sponsor.coming');
+      });
+      applySponsorChannel(box.dataset.active || 'wechat');
+    });
+    box.addEventListener('click', e => {
+      const btn = e.target.closest('.sp-channel');
+      if (!btn || btn.classList.contains('disabled')) return;
+      box.dataset.active = btn.dataset.channel;
+      applySponsorChannel(btn.dataset.channel);
+    });
+  }
+
+  function applySponsorChannel(ch) {
+    const box = document.getElementById('sponsor-channels');
+    if (box) {
+      box.querySelectorAll('.sp-channel').forEach(b => {
+        b.classList.toggle('active', b.dataset.channel === ch);
+      });
+    }
+    const qrWrap = document.getElementById('about-qr-box');
+    if (!qrWrap) return;
+    const qr = window.__SPONSOR_QR || {};
+    const link = SPONSOR_LINKS[ch] || '';
+    if (qr[ch]) {
+      // 二维码渠道：重建图片节点（链接渠道会把它换掉，所以每次都重建）
+      qrWrap.innerHTML = '<img id="about-qr" alt="sponsor qr">';
+      const img = document.getElementById('about-qr');
+      if (img) img.src = qr[ch];
+      return;
+    }
+    if (link) {
+      // 链接渠道：把二维码区换成一个「打开链接」按钮
+      qrWrap.innerHTML = '<button type="button" class="sp-link" id="sponsor-link-open">' +
+        '<svg class="i i-sm"><use href="#i-link"/></svg><span>' +
+        escapeHtml(t('web.about.sponsor.open')) + '</span></button>';
+      const b = document.getElementById('sponsor-link-open');
+      if (b) b.addEventListener('click', () => call('open_url', link));
+    }
   }
 
   /* 当前选中的反馈类型：BUG 或 建议 */

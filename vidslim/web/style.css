@@ -2245,6 +2245,29 @@ tr.sub-row.collapsed{display:none}
   -webkit-text-fill-color:transparent;
 }
 
+.sponsor-channels{
+  position:relative;display:inline-flex;gap:4px;margin-bottom:16px;
+  background:var(--card);border:1px solid var(--border);border-radius:8px;padding:3px;
+}
+.sp-channel{
+  border:none;background:transparent;color:var(--text-2);
+  padding:0 14px;height:26px;border-radius:6px;font-size:12.5px;cursor:pointer;
+  display:inline-flex;align-items:center;justify-content:center;line-height:1;
+}
+.sp-channel:hover:not(.disabled):not(.active){background:var(--card-2);color:var(--text)}
+.sp-channel.active{background:var(--accent);color:var(--on-accent);font-weight:600}
+.sp-channel.disabled{opacity:.4;cursor:not-allowed}
+
+/* 链接渠道（爱发电 / GitHub Sponsors）复用二维码的方块位置。
+   这里单纯放一个按钮，不显示二维码。 */
+.sp-link{
+  width:100%;height:100%;border:1px dashed var(--border);border-radius:10px;
+  background:transparent;color:var(--text-2);cursor:pointer;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;
+  font-size:12px;
+}
+.sp-link:hover{color:var(--text);border-color:var(--accent);background:var(--accent-soft)}
+
 .sponsor-body{position:relative;display:flex;gap:22px;align-items:center}
 .sponsor-qr{
   width:148px;height:148px;flex:none;padding:9px;box-sizing:border-box;

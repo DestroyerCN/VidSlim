@@ -320,6 +320,11 @@ FAILED_DIR_NAME = "失败"
 CONTACT_MAIL = "vidslim@foxmail.com"
 ISSUE_URL = "https://github.com/DestroyerCN/Vidslim/issues"
 
+# 赞助渠道（2026-12-25）：二维码走前端内联图片（web/sponsor_wechat.png），
+# 链接走这里。空串 = 该渠道还没开通，界面上那格置灰不可点。
+SPONSOR_GITHUB = "https://github.com/sponsors/DestroyerCN"
+SPONSOR_AFDIAN = ""          # 爱发电还没开通
+
 # 被处理的视频扩展名（只处理这些后缀）
 VIDEO_EXTS = {
     ".mp4", ".mkv", ".avi", ".ts", ".wmv", ".mov", ".flv", ".m4v",

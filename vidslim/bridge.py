@@ -881,6 +881,10 @@ class Bridge:
             # 渠道信息也由后端给，HTML 里不写死 —— 换邮箱只改 config.py
             "mail": config.CONTACT_MAIL,
             "issue_url": config.ISSUE_URL,
+            # 赞助渠道（2026-12-25）：二维码走前端内联图片，链接给这里。
+            # 空串 = 还没开通，界面置灰不可点。
+            "sponsor_github": getattr(config, "SPONSOR_GITHUB", ""),
+            "sponsor_afdian": getattr(config, "SPONSOR_AFDIAN", ""),
         }
         try:
             env = diagnostics.environment_summary()
@@ -925,6 +929,24 @@ class Bridge:
         except Exception:
             logger.warn("open_issue_page failed: "
                         + traceback.format_exc(limit=2))
+            return {"ok": False}
+
+    def open_url(self, url: str = "") -> Dict[str, Any]:
+        """在系统默认浏览器里打开一个网址（赞助链接等）。
+
+        只认 http/https，别的 scheme 一律拒绝 —— 这个值来自前端，
+        不能被拼成 file:// 或 javascript: 之类的东西。
+        """
+        import webbrowser
+        u = str(url or "").strip()
+        if not (u.lower().startswith("http://")
+                or u.lower().startswith("https://")):
+            return {"ok": False, "message": "仅支持 http/https 链接"}
+        try:
+            webbrowser.open(u)
+            return {"ok": True}
+        except Exception:
+            logger.warn("open_url failed: " + traceback.format_exc(limit=2))
             return {"ok": False}
 
     def build_feedback_package(self, note: str = "") -> Dict[str, Any]:

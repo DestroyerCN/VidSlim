@@ -1027,8 +1027,16 @@
                 <div class="sponsor-head">
                   <div class="sponsor-title" data-i18n="web.about.sponsor_title">赞助作者</div>
                 </div>
-                <div class="sponsor-body">
-                  <div class="sponsor-qr">
+                <!-- 渠道切换（2026-12-25）：微信 / 支付宝 / 爱发电 / GitHub Sponsors。
+                     点哪个显示哪个；未开通的渠道按钮置灰不可点。 -->
+                <div class="sponsor-channels" id="sponsor-channels">
+                  <button type="button" class="sp-channel active" data-channel="wechat" data-i18n="web.about.sponsor.wechat">微信</button>
+                  <button type="button" class="sp-channel" data-channel="alipay" data-i18n="web.about.sponsor.alipay">支付宝</button>
+                  <button type="button" class="sp-channel" data-channel="afdian" data-i18n="web.about.sponsor.afdian">爱发电</button>
+                  <button type="button" class="sp-channel" data-channel="github" data-i18n="web.about.sponsor.github">GitHub Sponsors</button>
+                </div>
+                <div class="sponsor-body" id="sponsor-body">
+                  <div class="sponsor-qr" id="about-qr-box">
                     <img id="about-qr" alt="sponsor qr" src="data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Crect width='180' height='180' fill='%23ffffff'/%3E%3C/svg%3E">
                   </div>
                   <div class="sponsor-words">

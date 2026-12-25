@@ -22,6 +22,21 @@ def read(name: str) -> str:
     return io.open(os.path.join(WEB, name), encoding="utf-8").read()
 
 
+def read_data_url(name: str, mime: str) -> str:
+    """把 vidslim/web 下的图片读成 data URL（内联用，不额外管资源）。
+
+    赞助二维码走这里：单文件 index.html 里直接 base64 嵌入，
+    file:// 下不受 CORS 影响，PyInstaller 也不用多带一份图片。
+    文件不存在时返回空串（让界面显示占位，不崩）。
+    """
+    import base64
+    path = os.path.join(WEB, name)
+    if not os.path.isfile(path):
+        return ""
+    raw = open(path, "rb").read()
+    return "data:%s;base64,%s" % (mime, base64.b64encode(raw).decode("ascii"))
+
+
 def main() -> int:
     style = read("style.css")
     # 配色要**最先**跑：首帧就得知道用深色还是浅色，
@@ -47,12 +62,20 @@ def main() -> int:
     debugtap = read("debugtap.js")
     body = read("body.html")
 
+    wechat_qr = read_data_url("sponsor_wechat.png", "image/png")
     html = f"""<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>VidSlim</title>
+<script>
+/* 赞助二维码（内联 data URL）。由 web_build.py 注入 —— 图片在
+   vidslim/web/ 下，单文件 index.html 直接 base64 嵌入，方便打包。 */
+window.__SPONSOR_QR = {{
+  wechat: "{wechat_qr}",
+}};
+</script>
 <script>
 {theme}
 </script>
