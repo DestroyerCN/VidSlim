@@ -18,6 +18,7 @@
 import hashlib
 import os
 import shutil
+import tempfile
 import subprocess
 import threading
 import time
@@ -200,6 +201,8 @@ def check() -> Dict[str, Any]:
         "ok": fatal_ok,
         "items": items,
         "ffmpeg_installed": installed,
+        # 有没有可清理的安装残留（决定「移除安装文件」按钮是否可用）
+        "has_leftover": has_install_leftover(),
         "download": dict(_DOWNLOAD),
     }
 
@@ -324,21 +327,55 @@ def _collect_exes(root: str) -> List[tuple]:
     return list(found.values())
 
 
+# --------------------------------------------------------------------------
+# 安装残留（2026-12-27 用户定：选项 B）
+# --------------------------------------------------------------------------
+# 「移除安装文件」只清安装过程留下的临时文件（下载的 7z、解压中间产物），
+# **绝不碰 bin/ 下的 ffmpeg.exe / ffprobe.exe** —— 那是依赖本体，删了软件
+# 就不能压缩了。
+# 只有走过 VidSlim 自己的下载安装才会留下残留（下载中途失败 / 程序崩溃时
+# 临时目录还在）；用户自己把 ffmpeg 放到 bin/ 的，没有残留 -> 按钮不可用。
+
+def _install_tmp_root() -> str:
+    return os.path.join(tempfile.gettempdir(), "vidslim-dl-")
+
+
+def _leftover_dirs() -> List[str]:
+    """列出残留的安装临时目录（vidslim-dl-*）。"""
+    import glob as _glob
+    try:
+        return [d for d in _glob.glob(os.path.join(
+            tempfile.gettempdir(), "vidslim-dl-*")) if os.path.isdir(d)]
+    except Exception:
+        return []
+
+
+def has_install_leftover() -> bool:
+    """是否存在可清理的安装残留（决定「移除安装文件」按钮是否可用）。"""
+    return bool(_leftover_dirs())
+
+
 def remove_installed_files() -> Dict[str, Any]:
-    """删除 bin/ 下的 ffmpeg.exe / ffprobe.exe（只这两个，不动别的）。"""
+    """清理安装残留（选项 B）：只删临时目录里的下载包/解压产物。
+
+    不删 bin/ffmpeg.exe、bin/ffprobe.exe：那是依赖本体，不是安装包。
+    返回 removed 为删掉的路径列表。
+
+    下载进行中（_DOWNLOAD.active）不删 —— 那个临时目录正被下载线程用着，
+    删了会把下载搞坏。界面在下载中也会禁用这个按钮，这里再兜一道。
+    """
+    if _DOWNLOAD.get("active"):
+        return {"ok": False, "removed": [], "failed": ["正在下载，稍后再试"]}
     removed: List[str] = []
     failed: List[str] = []
-    for name in ("ffmpeg.exe", "ffprobe.exe"):
-        p = os.path.join(config.BIN_DIR, name)
-        if not os.path.isfile(p):
-            continue
+    for d in _leftover_dirs():
         try:
-            os.remove(p)
-            removed.append(name)
+            shutil.rmtree(d, ignore_errors=False)
+            removed.append(os.path.basename(d))
         except OSError as exc:
-            failed.append("%s: %s" % (name, exc))
+            failed.append("%s: %s" % (os.path.basename(d), exc))
     if removed:
-        logger.event("ffmpeg files removed", names=",".join(removed))
+        logger.event("install leftovers removed", names=",".join(removed))
     return {"ok": not failed, "removed": removed, "failed": failed}
 
 

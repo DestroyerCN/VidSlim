@@ -33,25 +33,39 @@ def main():
         r.ok("首项含 label_key", bool(res["items"][0].get("label_key")))
     r.ok("返回含 download 块", isinstance(res.get("download"), dict))
 
-    # ---- 移除只删两个 exe ----
+    # ---- 选项 B：移除只清安装残留，不碰 bin 里的依赖本体 ----
+    import glob as _glob
     tmp = tempfile.mkdtemp(prefix="vidslim-envtest-")
     old_bin = config.BIN_DIR
     try:
         config.BIN_DIR = tmp
+        # 模拟「依赖已装好」：bin/ 下有 exe，且用户还放了别的文件
         for name in ("ffmpeg.exe", "ffprobe.exe", "keep_me.txt"):
             with open(os.path.join(tmp, name), "w", encoding="utf-8") as fh:
                 fh.write("x")
         rm = envcheck.remove_installed_files()
         r.ok("移除返回 ok", bool(rm.get("ok")))
-        r.ok("移除列表是那两个 exe",
-             sorted(rm.get("removed", [])) == ["ffmpeg.exe", "ffprobe.exe"])
-        r.ok("ffmpeg.exe 已删", not os.path.exists(os.path.join(tmp, "ffmpeg.exe")))
-        r.ok("ffprobe.exe 已删", not os.path.exists(os.path.join(tmp, "ffprobe.exe")))
-        r.ok("keep_me.txt 还在（没误删）",
-             os.path.exists(os.path.join(tmp, "keep_me.txt")))
+        r.ok("ffmpeg.exe 必须还在（依赖本体不能删）",
+             os.path.exists(os.path.join(tmp, "ffmpeg.exe")))
+        r.ok("ffprobe.exe 必须还在",
+             os.path.exists(os.path.join(tmp, "ffprobe.exe")))
+        r.ok("keep_me.txt 还在", os.path.exists(os.path.join(tmp, "keep_me.txt")))
     finally:
         config.BIN_DIR = old_bin
         shutil.rmtree(tmp, ignore_errors=True)
+
+    # 残留目录（vidslim-dl-*）能被清掉，且不影响 bin
+    left = tempfile.mkdtemp(prefix="vidslim-dl-test-")
+    try:
+        with open(os.path.join(left, "ffmpeg.7z"), "w", encoding="utf-8") as fh:
+            fh.write("x")
+        r.ok("残留目录存在时 has_install_leftover = True",
+             envcheck.has_install_leftover())
+        rm2 = envcheck.remove_installed_files()
+        r.ok("残留清理 ok", bool(rm2.get("ok")))
+        r.ok("残留目录已删", not os.path.exists(left))
+    finally:
+        shutil.rmtree(left, ignore_errors=True)
 
     # ---- 解压后找 exe（gyan 结构）----
     tmp2 = tempfile.mkdtemp(prefix="vidslim-envtest2-")

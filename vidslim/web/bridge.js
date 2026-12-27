@@ -1039,13 +1039,23 @@
         '</div>';
     }).join('');
 
-    const inst = !!(res && res.ffmpeg_installed);
+    /* 按钮显隐（2026-12-27 用户定）：
+       · 缺 ffmpeg（fatal 项不 ok）-> 显示「下载并安装」+「打开下载页手动下载」
+       · ffmpeg 已就绪 -> 两个下载按钮都不显示（引导区整块隐藏）
+       · 「移除安装文件」只在**有安装残留**时可用（走了 VidSlim 安装但残留了
+         临时目录）；没走安装 / 没残留 -> 不可用。永远不删 bin/ 的依赖本体。 */
+    const ffmpegOk = !!(res && res.items && res.items.some(
+      it => it.key === 'ffmpeg' && it.ok));
     const btnDl = document.getElementById('btn-env-download');
     const btnRm = document.getElementById('btn-env-remove');
     const btnOpen = document.getElementById('btn-env-open');
-    if (btnDl) btnDl.style.display = (inst || (res && res.ok)) ? 'none' : '';
-    if (btnRm) btnRm.style.display = inst ? '' : 'none';
-    if (btnOpen) btnOpen.style.display = '';
+    const hasLeftover = !!(res && res.has_leftover);
+    if (btnDl) btnDl.style.display = ffmpegOk ? 'none' : '';
+    if (btnOpen) btnOpen.style.display = ffmpegOk ? 'none' : '';
+    if (btnRm) {
+      btnRm.style.display = hasLeftover ? '' : 'none';
+      btnRm.disabled = !hasLeftover;
+    }
   }
 
   function renderEnvDownload(dl) {
@@ -1080,8 +1090,12 @@
   function renderEnvState(env) {
     if (!env) return;
     renderEnvDownload(env.download);
-    const btnDl = document.getElementById('btn-env-download');
-    if (btnDl && env.ready) btnDl.style.display = 'none';
+    if (env.ready) {
+      const btnDl = document.getElementById('btn-env-download');
+      const btnOpen = document.getElementById('btn-env-open');
+      if (btnDl) btnDl.style.display = 'none';
+      if (btnOpen) btnOpen.style.display = 'none';
+    }
   }
   window.renderEnvState = renderEnvState;
 
