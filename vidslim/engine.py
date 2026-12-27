@@ -286,7 +286,7 @@ class FolderJob:
     # 当前正在探测/采样的文件（完整路径），界面状态栏显示用。
     # 并发时会互相覆盖，但状态栏只需要"知道在动"，取任一即可。
     scan_current: str = ""
-    # 分级采样统计：粗算直接拍板了几个、真正跑 ffmpeg 采样了几个
+    # 分级采样统计：粗算直接得出结果的数量、实际调用 ffmpeg 采样的数量
     coarse_count: int = 0
     sample_count: int = 0
     # 当前层里还有子文件夹 —— 本工具不会进去，界面上用橙色提醒
@@ -773,10 +773,10 @@ class Engine:
         """
         保存应用配置。返回 (成功, 提示, 是否需要重扫)。
 
-        **只有编码器变了才重扫**：并发/优先级只影响速度和占用，不影响
-        "压成什么样"。改并发还重扫一遍，白花时间还让人以为出了事。
-        编码器变了必须重扫 —— 采样是按旧编码器的尺子量的，预估会系统性
-        偏掉约 15%，而且 CQ 的换算也跟着换。
+        **仅当编码器变更时才需要重扫**：并发/优先级只影响速度和占用，不影响
+        输出结果。改为并发后重新扫描会浪费等待时间，并可能与异常情况混淆。
+        编码器变更时必须重扫 —— 采样基于旧编码器的基准，预估会系统性
+        偏差约 15%，且 CQ 的换算也随之变化。
         """
         if self.is_busy():
             return False, i18n.t("tip.busy_settings"), False
@@ -1073,7 +1073,7 @@ class Engine:
             job.encode_concurrency = self.run.encode_concurrency
         self._notify()
 
-        # 顺手刷新一下子文件夹情况（用户可能在加完之后才往里放了子目录）
+        # 同时刷新子文件夹情况（用户可能在添加后才放入子目录）
         self._probe_subdirs(job)
 
         if job.only_files:
@@ -1201,8 +1201,8 @@ class Engine:
                    if p not in reused
                    and not sample_data.get(p, {}).get("estimated_size")]
         if pending:
-            # 先零成本粗算过一遍：一眼能定的直接拍板，只有算不准的才真跑 ffmpeg。
-            # 这是分级采样的核心 —— 采样成本约 7 秒/文件，能省一个是一个。
+            # 先执行一轮零成本粗算：可明确判断的直接得出结论，无法判断的才调用 ffmpeg。
+            # 这是分级采样的核心 —— 采样成本约 7 秒/文件，每省一个都有收益。
             with self._lock:
                 job.scan_stage = i18n.t("scan.estimate")
                 job.scan_done = 0
@@ -1224,7 +1224,7 @@ class Engine:
                     continue
                 if (saving >= config.COARSE_BAND_HIGH
                         or saving < config.COARSE_BAND_LOW):
-                    # 粗算就能拍板：省得多 → 压；几乎不省甚至变大 → 跳过。
+                    # 粗算可得出结论：节省较多 → 压缩；几乎不节省甚至变大 → 跳过。
                     # 标记 coarse，避免下次把它当成采样实测值复用。
                     sample_data[path] = {
                         "estimated_size": est,
@@ -1290,7 +1290,7 @@ class Engine:
                 "scan done",
                 path=logger.short(job.path),
                 files=len(files),
-                coarse=job.coarse_count,   # 粗算直接拍板（没跑采样）
+                coarse=job.coarse_count,   # 粗算直接得出结论（未执行采样）
                 sampled=job.sample_count,  # 真正跑了 ffmpeg 采样
                 reused=job.reused_count or None,      # 复用输出目录里的成品
                 temp=job.temp_removed or None,        # 清掉的半成品
@@ -1591,9 +1591,9 @@ class Engine:
         # 原文件，它本身是完整的，一探测就会被当成成品复用 —— 失败品永远
         # 等不到重压。所以只要有记录，就以记录为准。
         # 当前规则的指纹：旧成品如果不是用这套参数压的，不能直接复用。
-        # 踩过的坑：用户对压过一次的路径换更低质量，结果全被跳过 ——
-        # 因为这里直接拿旧成品的体积当预估，旧成品是高画质压的大体积，
-        # 一比较多半"省不下"，于是降质量也白降。
+        # 历史问题：用户对压过一次的路径切换为更低画质档位后，文件全部被跳过 ——
+        # 原因是此处直接以旧成品体积作为预估，而旧成品为高画质、体积较大，
+        # 比较后往往判定"节省不足"，导致降低画质也无法产生收益。
         cur_sig = job.rule.signature(self.encoder) if job.rule else ""
 
         need_verify: List[Tuple[str, str]] = []
@@ -2352,7 +2352,7 @@ class Engine:
 
         **"还有活"包括正在编码中的文件**，不能只看 PENDING ——
         只看 PENDING 的话，一条只剩 1 个文件的路径刚派发出去就被
-        判成"跑完了"，立刻切下一条，两条路径同时被占用（踩过）。
+        判为"已跑完"，立即切换下一条，两条路径同时被占用（历史问题）。
         """
         batch = self._batch_paths
         return [j for j in self.jobs
@@ -2544,9 +2544,9 @@ class Engine:
             self._skip(task)
 
         # ---- 自动重试 ----
-        # 编码、写入这类失败常常是瞬时冲突（显卡编码器被占满、目标文件
-        # 被播放器锁着），等一下再来一次往往就过了。探测和校验是确定性的
-        # —— 同一个输入必然得到同一个结果，重试只是白等。
+        # 编码、写入类失败常由瞬时冲突引起（显卡编码器已占满、目标文件
+        # 被播放器锁定），等待后重试通常即可成功。探测与校验是确定性的
+        # —— 相同输入必然得到相同结果，重试没有意义。
         rule = task.plan.rule if task.plan else None
         retry_limit = int(rule.retries) if rule is not None else config.RETRY_TIMES
         if (task.status == Status.FAILED

@@ -10,12 +10,12 @@
      12.0 = Blackwell（50 系）；AV1 硬编从 Ada 开始有
   2. 拿不到算力就退回**型号名**匹配：RTX 40xx / 50xx → AV1，其余 → HEVC
 
-⚠️ 没有 N 卡 / 调不到 nvidia-smi 时**不报错**，按 HEVC 处理并在日志里留一行。
-本工具没有软件编码回退，猜错的代价是编码阶段直接失败，所以宁可保守。
+⚠️ 无 N 卡 / 无法调用 nvidia-smi 时**不报错**，按 HEVC 处理并在日志中记录一行。
+本工具没有软件编码回退，判断错误的代价是编码阶段直接失败，因此采用保守策略。
 
-注意：这里的 nvidia-smi 查找和 logger.py 里的 `_find_nvidia_smi` 重复了几行。
-不合并是因为 logger 反过来依赖本模块的探测结果，合并会形成环 —— 重复
-十行代码换一个干净的依赖方向，值。
+注意：本模块的 nvidia-smi 查找与 logger.py 中的 `_find_nvidia_smi` 有若干行重复。
+未合并的原因是 logger 反向依赖本模块的探测结果，合并会形成循环依赖 ——
+以十行重复代码换取清晰的依赖方向，是合理的取舍。
 """
 
 import os
@@ -217,7 +217,7 @@ _NVENC_ENGINES = (
 # 理论值（社区实测 1080p30 纯编码）：单引擎约 5 路饱和。
 # 但本工具是**转码**不是纯编码：还要解码、还要写盘，实测 4070 Ti
 # （2 引擎）在 4 路就到顶，5 路下降 —— 相当于每引擎 2 路。
-# 取 2 而不是 5，宁可保守：多开一路反而拖慢全部，比少开一路更糟。
+# 取 2 而非 5，采用保守策略：多开一路反而拖慢全部，比少开一路更糟。
 _TARGET_ENCODES_PER_ENGINE = 2
 _ENGINE_ENCODE_CAP = 8      # 再高对本工具的场景无意义（见 CONCURRENCY_CHOICES 注释）
 
@@ -319,7 +319,7 @@ def suggest_concurrency(cap: Optional[float] = None,
         enc = engines * _TARGET_ENCODES_PER_ENGINE
         enc = min(enc, _ENGINE_ENCODE_CAP)
 
-        # 显存兜底：<4G 的老卡别硬上，一路 1080p 编码要 2G 上下
+        # 显存回退：<4G 的旧卡不适用，单路 1080p 编码需约 2G
         if vram_mb and vram_mb < 4096:
             enc = min(enc, 2)
 

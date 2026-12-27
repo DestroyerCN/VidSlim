@@ -22,7 +22,7 @@ the program contains no code path that deletes, renames or overwrites them.
 
 **设计目标 | Design goals**
 
-- **质量优先于体积** — 以 VMAF 为画质基准标定编码参数，不做"能压多小压多小"的取舍。
+- **质量优先于体积** — 以 VMAF 为画质基准标定编码参数，不追求"能压多小压多小"。
 - **Quality over size** — encoding parameters are calibrated against VMAF, not against minimum output size.
 - **不可逆操作前先验证** — 输出文件只有在完整写入并通过校验后才获得正式文件名。
 - **Verify before commit** — an output file only gets its final name after it is fully written and checked.
@@ -57,15 +57,15 @@ the output size and processing time. Encoding starts only when the estimate just
 
 - **Windows 10 / 11 64 位** | Windows 10 / 11, 64-bit
 - **Python 3.13**（开发与打包）| Python 3.13 (development and packaging)
-- **支持 AV1 / HEVC / H.264 的硬件编码器**（运行，软件编码兜底）
-  | Hardware encoder for AV1 / HEVC / H.264 (runtime; software encoding always available)
+- **支持 AV1 / HEVC / H.264 的硬件编码器**（运行；不可用时回退软件编码）
+  | Hardware encoder for AV1 / HEVC / H.264 (runtime; falls back to software encoding)
 - **ffmpeg / ffprobe**（自行下载，见下）| ffmpeg / ffprobe (download separately, see below)
 - **WebView2 运行时**（Windows 11 自带；Windows 10 需装 Edge WebView2 Runtime）
 - **WebView2 runtime** (bundled with Windows 11; Windows 10 needs Edge WebView2 Runtime)
 
 三家硬件编码器都支持，每个格式按 `NVENC → AMF → QSV → 软件` 的顺序挑第一个可用的：
 
-| 格式 | 硬件实现 | 软件兜底 |
+| 格式 | 硬件实现 | 软件回退 |
 |---|---|---|
 | AV1 | av1_nvenc / av1_amf / av1_qsv | libsvtav1 |
 | HEVC | hevc_nvenc / hevc_amf / hevc_qsv | libx265 |
@@ -103,8 +103,8 @@ in the UI. With no hardware encoder, software encoding still works — just slow
 
 ## 获取 ffmpeg | Getting ffmpeg
 
-**本程序不捆绑 ffmpeg**：`ffmpeg.exe` + `ffprobe.exe` 合起来约 412 MB，
-塞进安装包太重，所以由使用者自己放到 `bin\` 下。
+**本程序不捆绑 ffmpeg**：`ffmpeg.exe` + `ffprobe.exe` 合计约 412 MB，
+纳入安装包体积过大，因此由使用者自行放入 `bin\` 目录。
 
 > 📥 下载地址：<https://www.gyan.dev/ffmpeg/builds/>
 > 选 **`ffmpeg-release-full.7z`**（不是 essentials）
@@ -138,12 +138,12 @@ VidSlim/
 2. `<程序目录>\*\bin\ffmpeg.exe`（解压后没挪动，比如 `ffmpeg-7.1-full_build\bin\`）
 3. 系统 `PATH`
 
-**最省事的做法**：把下载的压缩包解压，把里面的 `bin` 文件夹整个
-复制到程序目录即可 —— 第 2 条查找规则就是为这种情况加的。
+**最简便的做法**：解压下载的压缩包，将其中 `bin` 文件夹整体
+复制到程序目录即可 —— 第 2 条查找规则即为此场景设计。
 
 ### 版本兼容性
 
-硬件编码的参数名在不同 ffmpeg 版本里**改过**，没有统一的"最低版本"可写
+硬件编码的参数名在不同 ffmpeg 版本中**曾有变更**，没有统一的"最低版本"可写
 （见 `vidslim/encoder.py` 的 `ENCODER_CAPS`，每个 flag 都注明了对应的
 编码器行为）。开发与测试用的是：
 
@@ -226,17 +226,17 @@ _dev\venv313\Scripts\python _dev\build.py
 | 打 exe | `python _dev\build.py` |
 | Build executable | `python _dev\build.py` |
 
-### 四个容易踩的点 | Four things that bite
+### 四个常见注意事项 | Four common pitfalls
 
-**1. 改了前端必须跑 `web_build.py`**
-界面是拼出来的：`body.html` + `style.css` + `app.js` + `bridge.js` 合成
-`vidslim\web\index.html`。后者不进 git，改完不组装等于没改。
-打包时读的是已有 `index.html`，只跑 `web_build` 不重新打包，exe 里还是旧界面。
+**1. 改了前端必须运行 `web_build.py`**
+界面由以下文件组装生成：`body.html` + `style.css` + `app.js` + `bridge.js`
+合成为 `vidslim\web\index.html`。后者不入 git，修改后不组装不会生效。
+打包时读取已有的 `index.html`；仅运行 `web_build` 而不重新打包，exe 中仍是旧界面。
 
 **1. Frontend changes require `web_build.py`**
 The UI is assembled from `body.html`, `style.css`, `app.js` and `bridge.js` into
 `vidslim\web\index.html`, which is not tracked. Editing sources without rebuilding
-changes nothing — and `build.py` packages whatever `index.html` already exists.
+has no effect — and `build.py` packages whatever `index.html` already exists.
 
 **2. `_dev/venv313` 这个路径不能改**
 `build.py` 和 `t.py` 都按这个路径找解释器。
@@ -244,16 +244,16 @@ changes nothing — and `build.py` packages whatever `index.html` already exists
 **2. The `_dev/venv313` path is fixed**
 Both `build.py` and `t.py` look for the interpreter there.
 
-**3. 不要删 `.gitignore` 里那几项**
-`testvideo/`、`_internal/`、`bin/`、`runtime.json` 等都是本机的东西。
-其中那几个 `.json` 存着真实素材路径，提交上去等于泄露目录结构。
+**3. 不要删除 `.gitignore` 中的条目**
+`testvideo/`、`_internal/`、`bin/`、`runtime.json` 等均为本机专用内容。
+其中若干 `.json` 文件保存着真实素材路径，提交即等于泄露目录结构。
 
 **3. Do not remove entries from `.gitignore`**
 `testvideo/`, `_internal/`, `bin/` and the `.json` files are machine-local.
 The JSON files record real source paths — committing them leaks the folder layout.
 
-**4. 打 exe 前先 `web_build.py`**
-`build.py` 只打包已有的 `index.html`，不会替你组装。
+**4. 打包 exe 前先运行 `web_build.py`**
+`build.py` 只打包已有的 `index.html`，不会代为组装。
 
 **4. Run `web_build.py` before `build.py`**
 `build.py` only packages the existing `index.html`; it does not assemble one.
@@ -320,7 +320,7 @@ Vidslim/
 
 ## 配置说明 | Configuration
 
-程序有两套配置，判据是"换一份完全不同的素材，这个参数还该是同一个值吗？"
+程序有两套配置，划分判据是"换用完全不同的素材时，该参数是否应保持不变？"
 The program keeps two configuration sets. The split criterion: would this value stay the same
 if you swapped in a completely different set of source videos?
 

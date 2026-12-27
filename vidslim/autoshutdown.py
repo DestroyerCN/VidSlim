@@ -2,31 +2,31 @@
 """
 全部任务完成后自动关机。
 
-两个约束（2026-11-27 用户定的）：
+两项约束（2026-11-27 确定）：
 
-1. **倒计时可取消**：触发前给 25 秒，期间随时取消。
-2. **触发即复位**：真关过一次就把开关关掉，避免用户忘了、下次开机跑完
-   一批静悄悄又关机。这个复位在"确认要关机"那一刻就写盘，不是等关机后 ——
-   关机之后进程就没了，没机会再写。
+1. **倒计时可取消**：触发前提供 25 秒，期间可随时取消。
+2. **触发即复位**：按确认关机后即关闭该开关，避免用户遗忘后下次开机又
+   在无提示的情况下自动关机。复位在"确认要关机"时立即落盘，而非等到关机后 ——
+   关机后进程已退出，没有再次写入的机会。
 
-退出流程复用主窗口的 `_shutdown()`，不另起一条路 —— 两条退出路径会让
-进程与单实例守卫对不上（详见开发记录 §0 的重启双窗口条目）。
+退出流程复用主窗口的 `_shutdown()`，不另建路径 —— 两条退出路径会使
+进程状态与单实例守卫不一致（详见开发记录 §0 的重启双窗口条目）。
 
-下次启动时若发现"上次是自动关机收尾的"，弹一次报告（只出现一次）。
+下次启动时若发现"上次为自动关机收尾"，弹一次报告（仅出现一次）。
 
 用法（界面侧）：
     self._auto_off = AutoShutdown(self)
     ...
-    self._auto_off.maybe_schedule(snapshot)   # 每次刷新调，内部自己判重
+    self._auto_off.maybe_schedule(snapshot)   # 每次刷新调用，内部自行判重
 
-界面侧需要提供的成员（都是可选的，缺了就用保守默认值）：
+界面侧需提供的成员（均为可选，缺失时使用保守默认值）：
     engine.run.auto_shutdown      开关状态（读写都走引擎配置）
     engine.set_auto_shutdown(x)   关闭开关
-    _shutdown_quietly()           走一遍正常退出流程（不弹窗）
-    show_autoshutdown_hint(text)  把倒计时文字显示到界面上
+    _shutdown_quietly()           执行正常退出流程（不弹窗）
+    show_autoshutdown_hint(text)  将倒计时文字显示到界面
 
-早先这些直接绑 tkinter（`root.after` / `_set_status` / `lbl_progress`），
-2026-12-05 换成 WebView2 界面后改成上面这套回调，两套界面都能用。
+早期版本直接绑定 tkinter（`root.after` / `_set_status` / `lbl_progress`），
+2026-12-05 切换为 WebView2 界面后改为上述回调，两套界面均可使用。
 """
 
 import os
@@ -37,19 +37,19 @@ from typing import Any, Dict, Optional
 
 from . import i18n, logger
 
-# 倒计时秒数（用户定的 25 秒）
+# 倒计时秒数（既定值 25 秒）
 COUNTDOWN_SECONDS = 25
 
-# 上一次是"自动关机收尾"的标记文件（重启后弹报告用）
+# 标记文件：记录上次为"自动关机收尾"（重启后用于提示报告）
 MARKER_FILE = "auto_shutdown.json"
 
 
 def _marker_path() -> str:
     """
-    标记文件放 logs 下，和其它运行记录在一起。
+    标记文件置于 logs 目录，与其他运行记录放在一起。
 
-    不放软件根目录：那里用户会当成"程序文件"，清理软件目录时容易连它一起删
-    （删了只是不弹报告，没有副作用，可以接受）。
+    不置于软件根目录：该位置会被用户视作"程序文件"，清理软件目录时容易被一并删除
+    （删除后仅不再弹出报告，无其他副作用，可以接受）。
     """
     return os.path.join(logger.LOG_DIR, MARKER_FILE)
 
@@ -93,10 +93,10 @@ def write_marker(elapsed: float, count: int) -> bool:
 
 def take_pending_report() -> Optional[Dict[str, Any]]:
     """
-    取一份"待展示"的自动关机报告，**取完就删掉标记**。
+    取出一份"待展示"的自动关机报告，**取出后即删除标记**。
 
-    只出现一次：用户点确定之后就不再提。即使他直接杀进程，
-    标记也已经被删了 —— 报告是告知，不是必须确认的事务。
+    仅出现一次：用户确认后不再提示。即使强制结束进程，
+    标记也已被删除 —— 该报告仅用于告知，不是必须确认的事务。
     """
     path = _marker_path()
     data = _read_json(path)
@@ -208,10 +208,10 @@ class AutoShutdown:
         return i18n.t("autoshutdown.counting", n=left)
 
     def shutdown_now(self, why: str = "user") -> None:
-        """用户点了「立即关机」：不等倒计时，马上走关机流程。
+        """用户点击「立即关机」：跳过倒计时，直接执行关机流程。
 
-        走到这里说明浮窗已经弹出来过、用户看清楚了，
-        所以不再二次确认 —— 那个浮窗本身就是确认。
+        进入此分支说明浮窗已显示、用户已确认，
+        因此不再二次确认 —— 该浮窗本身即为确认环节。
         """
         was_counting = self._counting
         self._counting = False

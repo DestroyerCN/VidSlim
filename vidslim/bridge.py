@@ -1014,8 +1014,8 @@ class Bridge:
     def build_feedback_package(self, note: str = "") -> Dict[str, Any]:
         """把日志打成 zip 放桌面，并打开所在文件夹。
 
-        用户只要把那个文件拖给我们就行。不发邮件、不联网 ——
-        本程序不做任何自动上报，避免用户不知情时把日志传出去。
+        用户只需将该文件拖放至反馈渠道即可。不发邮件、不联网 ——
+        本程序不进行任何自动上报，避免在用户不知情时上传日志。
         """
         from . import diagnostics
         try:
@@ -1096,9 +1096,9 @@ class Bridge:
                         "size_text": _human_size(st.st_size),
                         "ext": os.path.splitext(entry.name)[1].lstrip(".").upper(),
                         "width": 0, "height": 0, "dur_sec": 0,
-                        # 空串 = 还没探测（前端显示"获取中"）；
-                        # "-"  = 探测过了但读不到。两者不能混，否则
-                        # 刚展开就一片横杠，看着像全都读不出来。
+                        # 空串 = 尚未探测（前端显示"获取中"）；
+                        # "-"  = 已探测但无法读取。两者不可混用，否则
+                        # 展开后立即显示大量横杠，易被误判为全部无法读取。
                         "res_text": "", "dur_text": "",
                         "_full": entry.path,
                     })
@@ -1159,8 +1159,8 @@ class Bridge:
         取 Win32 窗口句柄。
 
         只在 bridge 内部用（窗口拖动），主窗口那个在 web_app 里。
-        退路按标题找时要**排除托盘窗口** —— pystray 的窗口标题也叫
-        VidSlim，抓到它就拖不动了（踩过）。
+        按标题查找的退路须**排除托盘窗口** —— pystray 的窗口标题同样为
+        VidSlim，误选它会导致窗口无法拖动（历史问题）。
         """
         # 主窗口句柄由 web_app 在窗口建好后存进来（见 attach_window）
         h = getattr(self, "_win_hwnd", 0)
@@ -1374,10 +1374,10 @@ class Bridge:
 
     def refresh_checked(self) -> Dict[str, Any]:
         """
-        只刷新勾选的路径（老大定的行为）。
+        仅刷新勾选的路径（已确定的交互行为）。
 
-        没勾选时返回 needs_choice，让前端提示"请先勾选要刷新的路径"，
-        不要静默什么都不做 —— 用户会以为按钮坏了。
+        未勾选时返回 needs_choice，前端据此提示"请先勾选要刷新的路径"，
+        不可静默返回 —— 否则用户会误以为按钮失效。
         """
         paths = [t.path for t in self.engine.job_store.tasks
                  if getattr(t, "checked", True) and self.engine.has_folder(t.path)]
@@ -2461,8 +2461,8 @@ class Bridge:
 
     # ---- 调试工具（config.DEBUG_TOOLS 关掉后界面上整块消失）----
     #
-    # 假任务只活在内存里，不写 state.json / cache.json —— 验前端不能把
-    # 用户真实的处理记录搞脏。见 debugtools.py 开头的说明。
+    # 假任务仅存在于内存，不写入 state.json / cache.json —— 调试前端时
+    # 不能污染用户的真实处理记录。见 debugtools.py 开头的说明。
 
     def debug_make_report(self) -> Dict[str, Any]:
         """造一批假任务装进引擎。返回装了几条。"""
@@ -2526,8 +2526,8 @@ class Bridge:
 
     # ---- 调试通道（前端 → 文件 → 助手，见 vidslim/debugtap.py）----
     #
-    # 全部方法先查 debugtools.enabled() 再查通道开关。两处判断是故意的：
-    # 这个通道能把 JS 执行权交出去，多一道检查不亏。
+    # 所有方法先查 debugtools.enabled() 再查通道开关。两处判断是有意为之：
+    # 该通道可将 JS 执行权交出，增加一道检查是必要的。
 
     def _tap_guard(self) -> Optional[Dict[str, Any]]:
         """通道不可用时返回一个"拒绝"结果，可用时返回 None。"""
