@@ -35,16 +35,11 @@ Current documentation lives in the project root instead.
 - **要看失败的实现** → 直接读 `vidslim/failure.py` 和 `vidslim/engine.py` 的 `_fail()`，
   不要读 `失败处理方案.md`。
 
-## 关于「开发记录.md」 | About 开发记录.md
+## 关于「开发记录」 | About development records
 
-2026-12-06 之前，所有内容都堆在 `docs/开发记录.md`（4266 行）里，
-包含当前状态、界面约定、踩坑记录和 83 条迭代日志。
+2026-12-27 起，迭代记录、机制约定与易错点统一记在 `../CHANGELOG.md`：
+顶部为时间线，末尾附录为机制约定与协作偏好。原 `docs/开发记录.md` 已合并进
+`CHANGELOG.md` 并移除，不再单独维护。
 
-拆分之后：
-- 迭代日志 → `../CHANGELOG.md`
-- 当前有效的约定与参数 → `../README.md`
-- 原文件保留，但**不再更新**，仅作历史参考
-
-Before 2026-12-06 everything lived in `开发记录.md` (4266 lines).
-After the split, the changelog moved to `../CHANGELOG.md`, current conventions
-moved to `../README.md`. The original file is kept but **no longer maintained**.
+As of 2026-12-27, development records (timeline, conventions and pitfalls) live in
+`../CHANGELOG.md`. The former `docs/开发记录.md` was merged into it and removed.

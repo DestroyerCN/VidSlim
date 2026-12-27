@@ -12,7 +12,7 @@ WM_NCCALCSIZE 把客户区各向内收 1px 解决。
   3. 用的是私有 WinDLL，不是 ctypes.windll（后者污染全进程函数表）
   4. 挂接点在 before_show（on_loaded 里挂会因跨线程失败）
 
-启动窗口的实测见 docs/开发记录.md 的对应条目。
+启动窗口的实测见 CHANGELOG.md 的对应条目。
 
 用法：python _dev/test_frameless.py
 """

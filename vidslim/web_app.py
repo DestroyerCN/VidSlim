@@ -709,7 +709,7 @@ class WebApp:
         真正的收尾（停推送线程、释放单实例守卫、写退出日志）在 main() 的
         finally 里，销毁窗口后 webview.start() 返回就会走到那里。
         这里**不要**重复做那些 —— 两处都做会让守卫提前 close，
-        新进程抢占时判定出错（老版本踩过，详见开发记录的重启双窗口条目）。
+        新进程抢占时判定出错（历史问题，详见 CHANGELOG.md 附录 A0 的重启双窗口条目）。
         """
         self._shutdown_quietly_flag = True
         self._remember_geometry()

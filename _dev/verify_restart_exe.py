@@ -101,7 +101,7 @@ def kill_all() -> None:
 def reset_heartbeat(note: str) -> None:
     """
     强杀之后必须把心跳写成 clean —— 否则下次启动会判定"上次闪退"，
-    归档一份假 crash 档案（这条踩过，见开发记录 5.4）。
+    归档一份假 crash 档案（历史易错点见 CHANGELOG.md 附录 A5.4）。
     """
     hb = r"./logs\heartbeat.json"
     try:

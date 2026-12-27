@@ -300,14 +300,13 @@ Vidslim/
 │   └── venv313/                # 虚拟环境，不进 git | Virtualenv, not tracked
 ├── docs/                       # 方案稿存档 | Design records
 │   ├── INDEX.md                # 本目录索引与状态说明 | Index and status notes
-│   ├── 开发记录.md              # 历史记录（已归档，不再更新） | Archived log
 │   ├── 规则配置方案.md           # 压缩规则设计稿 | Compression profile design
 │   ├── 运行配置方案.md           # 应用配置设计稿 | Application settings design
 │   ├── 前端改造-方案对齐.md      # 界面改版需求来源 | UI redesign requirements
 │   ├── 文件分类方案.md           # 早期目录清理依据 | Early cleanup rationale
 │   └── 失败处理方案.md           # 失败分类设计（已过时） | Failure design (outdated)
 ├── bin/                        # ffmpeg / ffprobe，自行下载 | Download separately
-├── CHANGELOG.md                # 更新日志 | Changelog
+├── CHANGELOG.md                # 开发记录（时间线 + 机制约定附录） | Development log
 ├── USER_GUIDE.md               # 使用说明 | User guide
 ├── README.md                   # 开发文档（本文件） | Developer docs (this file)
 ├── requirements.txt            # Python 依赖 | Python dependencies
