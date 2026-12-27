@@ -70,6 +70,8 @@ function switchView(id){
   // 进设置页时重取一次：自启动的真实状态在程序外面（启动文件夹里的快捷方式），
   // 用户可能刚在资源管理器里删掉它。只靠推送不会变，重取一次才准。
   if(id==='settings' && typeof refreshSettings === 'function') refreshSettings();
+  // 进设置页时刷新一次环境检查（缺 ffmpeg 时界面照常开，靠这里给引导）
+  if(id==='settings' && typeof refreshEnvCheck === 'function') refreshEnvCheck();
   activateView(id);
 }
 

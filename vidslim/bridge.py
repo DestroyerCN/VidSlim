@@ -386,6 +386,9 @@ class Bridge:
             "last_done_at": self._last_done_index(),
             # 草稿区 + 任务队列一起带过来，省一次往返
             "queue": self.queue(),
+            # 环境检查结果（2026-12-27）：缺 ffmpeg 时界面照常开，靠这个
+            # 给「环境检查」卡片和「开始压缩」禁用判断用。
+            "env": self._env_state(),
             "rules": [{"id": r.id,
                        "name": r.name,
                        # 内置规则的名字由系统起，界面按语言显示
@@ -393,6 +396,33 @@ class Bridge:
                        # 默认规则是内建的那条，id 固定为 presets.DEFAULT_ID
                        "is_default": r.id == presets.DEFAULT_ID}
                       for r in self.engine.rules.rules],
+        }
+
+    def _env_state(self) -> Dict[str, Any]:
+        """环境检查的轻量状态：只回答「能不能开始压缩」+ 下载进度。
+
+        完整检查（逐项明细）走 env_check()，只在打开设置页 / 点重检时才跑。
+        这里每帧都推，所以只放最便宜的计算 —— ffmpeg/ffprobe 是否可用，
+        结果按 10 秒缓存，别每帧起两个子进程。
+        """
+        now = time.monotonic()
+        cache = getattr(self, "_env_cache", None)
+        if cache and now - cache[0] < 10.0:
+            ready = cache[1]
+        else:
+            try:
+                from . import envcheck
+                # 用 -version 真实探一次（PATH 里的也算），不能只看 bin/ 下有没有文件
+                ready = bool(envcheck._run_version(config.FFMPEG)
+                             and envcheck._run_version(config.FFPROBE))
+            except Exception:
+                ready = False
+            self._env_cache = (now, ready)
+        from . import envcheck
+        dl = envcheck.download_state()
+        return {
+            "ready": bool(ready),
+            "download": dl,
         }
 
     def _ghost_jobs(self, existing: List[Dict[str, Any]],
@@ -948,6 +978,38 @@ class Bridge:
         except Exception:
             logger.warn("open_url failed: " + traceback.format_exc(limit=2))
             return {"ok": False}
+
+    # ---- 环境检查（2026-12-27）-----------------------------------------
+    # 启动时在 web_app 里已经查过一次（缺 ffmpeg 不再弹窗退出，界面照常开）。
+    # 这里给界面提供「重新检查 / 下载安装 / 移除安装文件」三个动作。
+
+    def env_check(self) -> Dict[str, Any]:
+        """返回环境检查结果（各检查项 + 安装状态 + 下载进度）。"""
+        from . import envcheck
+        try:
+            return envcheck.check()
+        except Exception:
+            logger.warn("env_check failed: " + traceback.format_exc(limit=2))
+            return {"ok": False, "items": [], "ffmpeg_installed": False,
+                    "download": dict(envcheck._DOWNLOAD)}
+
+    def env_download(self) -> Dict[str, Any]:
+        """开始后台下载安装 ffmpeg（到 bin/）。立刻返回；进度走 env_check。"""
+        from . import envcheck
+        try:
+            return envcheck.install_async()
+        except Exception:
+            logger.warn("env_download failed: " + traceback.format_exc(limit=2))
+            return {"ok": False, "message": "无法开始下载"}
+
+    def env_remove(self) -> Dict[str, Any]:
+        """移除 bin/ 下的 ffmpeg.exe / ffprobe.exe（只删这两个文件）。"""
+        from . import envcheck
+        try:
+            return envcheck.remove_installed_files()
+        except Exception:
+            logger.warn("env_remove failed: " + traceback.format_exc(limit=2))
+            return {"ok": False, "removed": [], "failed": ["未知错误"]}
 
     def build_feedback_package(self, note: str = "") -> Dict[str, Any]:
         """把日志打成 zip 放桌面，并打开所在文件夹。
@@ -1929,6 +1991,14 @@ class Bridge:
             return {"started": False, "reason": "error"}
 
     def start(self) -> Dict[str, Any]:
+        # ffmpeg 缺失时不启动：defense in depth（按钮已禁用，这里再拦一道）
+        try:
+            from . import envcheck
+            if not envcheck._run_version(config.FFMPEG):
+                self._mark_dirty()
+                return {"ok": False, "missing_env": True}
+        except Exception:
+            pass
         ok = self.engine.start()
         self._mark_dirty()
         return {"ok": bool(ok)}

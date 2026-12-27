@@ -843,6 +843,72 @@ def _harden_webview2() -> None:
         (flags + " " + extra).strip() if flags else extra)
 
 
+WEBVIEW2_GUID = "{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+WEBVIEW2_DOWNLOAD_URL = "https://go.microsoft.com/fwlink/p/?LinkId=2124701"
+
+
+def detect_webview2() -> str:
+    """返回已安装的 WebView2 运行时版本号；找不到返回空串。
+
+    检测顺序：注册表（64 位 / 32 位 / 当前用户）→ 安装目录兜底。
+    注册表是微软官方推荐的方式（EdgeUpdate 的 pv 值）；路径检查只作兜底，
+    覆盖注册表被清理但文件还在的情况。
+    """
+    try:
+        import winreg
+    except Exception:
+        return ""
+    sub = "SOFTWARE\\Microsoft\\EdgeUpdate\\Clients\\" + WEBVIEW2_GUID
+    sub_wow = ("SOFTWARE\\WOW6432Node\\Microsoft\\EdgeUpdate\\Clients\\"
+               + WEBVIEW2_GUID)
+    for root, path in ((winreg.HKEY_LOCAL_MACHINE, sub_wow),
+                       (winreg.HKEY_LOCAL_MACHINE, sub),
+                       (winreg.HKEY_CURRENT_USER, sub)):
+        try:
+            with winreg.OpenKey(root, path) as key:
+                pv, _ = winreg.QueryValueEx(key, "pv")
+            pv = str(pv or "").strip()
+            if pv and pv != "0.0.0.0":
+                return pv
+        except OSError:
+            continue
+        except Exception:
+            continue
+    for base in (os.environ.get("ProgramFiles(x86)"),
+                 os.environ.get("ProgramFiles")):
+        if not base:
+            continue
+        d = os.path.join(base, "Microsoft", "EdgeWebView", "Application")
+        try:
+            if os.path.isdir(d):
+                vers = [x for x in os.listdir(d) if x[:1].isdigit()]
+                if vers:
+                    return sorted(vers)[-1]
+        except OSError:
+            continue
+    return ""
+
+
+def _check_webview2_or_explain() -> bool:
+    """启动时确认 WebView2 运行时存在。
+
+    缺了它界面会退到 IE 内核（pywebview 的 mshtml 分支）——窗口能开，但
+    ES6 脚本跑不动，表现为白窗且没有任何提示（--noconsole 下连日志都看不见）。
+    所以必须在建窗口之前用原生 MessageBox 拦下。
+
+    返回 True 表示可以继续建窗口。
+    """
+    version = detect_webview2()
+    if version:
+        logger.boot_mark("webview2 ok (%s)" % version)
+        return True
+
+    logger.warn("WebView2 运行时未安装")
+    _alert(i18n.t("error.webview2_title"),
+           i18n.t("error.webview2_body", url=WEBVIEW2_DOWNLOAD_URL))
+    return False
+
+
 def _check_ffmpeg_or_explain() -> bool:
     """
     启动时确认 ffmpeg / ffprobe 真的能跑，不能跑就明确告诉用户怎么办。
@@ -870,21 +936,9 @@ def _check_ffmpeg_or_explain() -> bool:
     if not missing:
         return True
 
+    # 不再弹 MessageBox 退出：界面照常打开，由「应用设置 → 环境检查」卡片
+    # 给出下载/安装引导（2026-12-27 起）。这里只记日志。
     logger.warn("ffmpeg 自检未通过：%s" % ", ".join(missing))
-    _alert(
-        "缺少 ffmpeg",
-        "VidSlim 需要 ffmpeg 和 ffprobe 才能工作，但没有找到它们。\n\n"
-        "请按下面三步处理：\n"
-        "1. 下载 %s\n"
-        "   %s\n"
-        "2. 解压后，把里面的 ffmpeg.exe 和 ffprobe.exe\n"
-        "   复制到本程序目录下的 bin 文件夹\n"
-        "   （没有 bin 文件夹就自己建一个）\n"
-        "3. 重新打开 VidSlim\n\n"
-        "注意要选 full 版，essentials 版缺少画质校验所需的组件。\n\n"
-        "程序目录：%s"
-        % (config.FFMPEG_DOWNLOAD_HINT, config.FFMPEG_DOWNLOAD_URL,
-           config.APP_DIR))
     return False
 
 
@@ -912,13 +966,18 @@ def main() -> int:
     crash_log = logger.init("web")
     logger.boot_mark("logger ready")
 
-    # ffmpeg 自检放在建窗口之前：没有它整个程序没法工作，
-    # 与其让用户点半天才发现，不如一开始就说清楚。
-    if not _check_ffmpeg_or_explain():
+    # WebView2 必须在建窗口之前确认：缺了它界面会退到 IE 内核 → 白窗无提示。
+    if not _check_webview2_or_explain():
         guard.close()
-        logger.shutdown("ffmpeg missing")
+        logger.shutdown("webview2 missing")
         return 1
-    logger.boot_mark("ffmpeg ok")
+
+    # ffmpeg 自检不阻塞启动：缺了界面照常开，由「设置 → 环境检查」引导下载。
+    # 开始压缩按钮会被禁用（见 bridge.snapshot 的 env.ready）。
+    if _check_ffmpeg_or_explain():
+        logger.boot_mark("ffmpeg ok")
+    else:
+        logger.boot_mark("ffmpeg missing (界面已打开，等待安装引导)")
 
     app = WebApp()
     app._want_tray = True   # 真正运行时才装托盘

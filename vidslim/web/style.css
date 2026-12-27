@@ -890,6 +890,20 @@ tr.sub-row.collapsed{display:none}
 .clean-foot .del-btn.cl-no{color:var(--text-2)}
 .clean-foot .del-btn.cl-no:hover{color:var(--text);background:var(--card-2);border-color:var(--border)}
 .notice{display:flex;gap:10px;padding:12px 14px;border-radius:var(--radius);font-size:12.5px;background:var(--accent-soft);color:var(--text-2);margin-bottom:16px;line-height:1.6}
+
+/* ---- 环境检查（2026-12-27）---- */
+.env-list{display:flex;flex-direction:column;gap:2px;margin-bottom:14px}
+.env-row{display:flex;align-items:center;gap:10px;padding:7px 10px;border-radius:6px;
+  font-size:12.5px;background:var(--panel)}
+.env-ico{width:16px;text-align:center;font-weight:700;flex:none}
+.env-ico.env-ok{color:var(--ok)}
+.env-ico.env-miss{color:var(--err)}
+.env-label{flex:0 0 170px;color:var(--text)}
+.env-detail{flex:1;min-width:0;color:var(--text-2);overflow-wrap:anywhere;word-break:break-word;line-height:1.45}
+.env-level{flex:none;color:var(--text-3);font-size:11.5px}
+.env-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.env-actions .spacer{flex:1}
+.env-dl-status{margin-top:10px;font-size:12.5px;color:var(--text-2);min-height:18px}
 .empty-tip{color:var(--text-3);font-size:12.5px;padding:10px 4px}
 .disabled-row{opacity:.45;pointer-events:none}
 .unsupported{font-size:11px;color:var(--text-3);border:1px solid var(--border);border-radius:10px;padding:1px 7px;margin-left:8px}

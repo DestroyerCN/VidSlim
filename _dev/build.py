@@ -261,6 +261,12 @@ def _hidden_imports() -> list:
         "pystray._win32",
         "PIL.Image",
         "PIL.ImageDraw",
+        # 环境检查的 ffmpeg 下载安装：py7zr 是动态导入（envcheck 里
+        # `import py7zr` 在函数内），静态分析能扫到，但它的子模块/扩展
+        # 需要显式带上，漏了就解压失败。
+        "py7zr",
+        "py7zr.py7zr",
+        "py7zr.io",
     ]
 
 

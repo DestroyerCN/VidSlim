@@ -52,6 +52,8 @@ ENGINE = ["test_engine.py", "test_engine_parallel.py", "test_encode.py",
 # 队列链路
 QUEUE = ["test_queue_flow.py", "test_queue_run.py", "test_job_rule.py",
          "test_scan_cancel.py"]
+# 环境检查（2026-12-27）：check() 结构 + 移除只删两个 exe + 解压找 exe
+ENVCHECK = ["test_envcheck.py"]
 # 进程/崩溃：最慢，只在动 logger / 启动流程时跑
 CRASH = ["test_crash_log.py"]
 # 自动关机：状态机 + 浮窗。**这个测试开头就把 shutdown_system 打了桩**，
@@ -70,7 +72,7 @@ SMOKE = ["smoke.py"]
 # 34 个（含当天新加的编码器参数检查）都在裸奔。
 # 与其指望每次都记得登记，不如让程序自己发现：没登记的一律并进 all，
 # 并在开头打一行警告，提醒去补分组。
-_KNOWN = set(UI + I18N + DATA + ENGINE + QUEUE + CRASH + SHUTDOWN)
+_KNOWN = set(UI + I18N + DATA + ENGINE + QUEUE + CRASH + SHUTDOWN + ENVCHECK)
 try:
     _FOUND = sorted(
         f for f in os.listdir(DEV)
@@ -89,10 +91,11 @@ GROUPS = {
     "shutdown": SHUTDOWN,
     # 冒烟（起 exe）—— 不进 all，要单独跑：t.py smoke
     "smoke": SMOKE,
+    "env": ENVCHECK,
     # all 要去重：test_i18n_ui.py 同时在 UI 和 I18N 里，
     # 不去重会跑两遍（多耗约 24 秒，还会让"要跑 N 个"这个数虚高）
     "all": list(dict.fromkeys(
-        UI + I18N + DATA + ENGINE + QUEUE + CRASH + SHUTDOWN + LOST)),
+        UI + I18N + DATA + ENGINE + QUEUE + CRASH + SHUTDOWN + ENVCHECK + LOST)),
 }
 
 # ---- 按文件路径推断该测哪组 --------------------------------------------

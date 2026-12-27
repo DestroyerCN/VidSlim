@@ -537,6 +537,7 @@
     // 统计条必须在它之后刷，否则会被原型假数据盖住。
     renderStrip(snap);
     if (typeof syncToolbar === 'function') syncToolbar(snap);
+    if (typeof renderEnvState === 'function') renderEnvState(snap && snap.env);
 
     // 草稿区与任务队列：两页共用同一份 queue 数据
     if (snap.queue && typeof window.QUEUE !== 'undefined') {
@@ -995,6 +996,133 @@
   }
 
   window.refreshRulesNow = refreshRules;
+
+  /* ============================================================
+     环境检查（2026-12-27）
+     · 完整检查（逐项明细）走 env_check，只在打开设置页 / 点重检时跑
+     · 下载进度由快照的 env.download 每帧推过来（轻量）
+     · 开始压缩按钮的禁用也看 env.ready
+     ============================================================ */
+  let ENV_LAST_CHECK = null;
+  let ENV_DL_ACTIVE = false;
+
+  function _fmtSizeBytes(n) {
+    n = Number(n) || 0;
+    if (n <= 0) return '0';
+    const mb = n / (1024 * 1024);
+    if (mb >= 1024) return (mb / 1024).toFixed(2) + ' GB';
+    return mb.toFixed(1) + ' MB';
+  }
+
+  function renderEnvCheck(res) {
+    const box = document.getElementById('env-check-list');
+    if (!box) return;
+    const items = (res && res.items) || [];
+    if (!items.length) { box.innerHTML = ''; return; }
+    box.innerHTML = items.map(it => {
+      const okCls = it.ok ? 'env-ok' : 'env-miss';
+      const icon = it.ok ? '✓' : '✕';
+      const lvl = it.level === 'fatal'
+        ? t('web.settings.env.level_fatal')
+        : t('web.settings.env.level_warn');
+      // label / detail 用后端给的 i18n 键按当前语言翻译；没键才用中文兜底
+      const label = it.label_key ? t(it.label_key) : (it.label || it.key);
+      let detail = it.detail || '';
+      if (it.detail_key) {
+        detail = t(it.detail_key, it.detail_args || {});
+      }
+      return '<div class="env-row">' +
+        '<span class="env-ico ' + okCls + '">' + icon + '</span>' +
+        '<span class="env-label">' + escapeHtml(label) + '</span>' +
+        '<span class="env-detail">' + escapeHtml(detail) + '</span>' +
+        '<span class="env-level">' + escapeHtml(lvl) + '</span>' +
+        '</div>';
+    }).join('');
+
+    const inst = !!(res && res.ffmpeg_installed);
+    const btnDl = document.getElementById('btn-env-download');
+    const btnRm = document.getElementById('btn-env-remove');
+    const btnOpen = document.getElementById('btn-env-open');
+    if (btnDl) btnDl.style.display = (inst || (res && res.ok)) ? 'none' : '';
+    if (btnRm) btnRm.style.display = inst ? '' : 'none';
+    if (btnOpen) btnOpen.style.display = '';
+  }
+
+  function renderEnvDownload(dl) {
+    const el = document.getElementById('env-download-status');
+    if (!el) return;
+    if (!dl || dl.state === 'idle') { el.textContent = ''; return; }
+    if (dl.state === 'downloading') {
+      ENV_DL_ACTIVE = true;
+      const got = _fmtSizeBytes(dl.got), tot = _fmtSizeBytes(dl.total);
+      el.textContent = t('web.settings.env.downloading', { got: got, total: tot });
+      return;
+    }
+    if (dl.state === 'extracting') {
+      el.textContent = t('web.settings.env.extracting');
+      return;
+    }
+    if (dl.state === 'done') {
+      el.textContent = t('web.settings.env.downloaded');
+      if (ENV_DL_ACTIVE) {
+        ENV_DL_ACTIVE = false;
+        refreshEnvCheck();
+      }
+      return;
+    }
+    if (dl.state === 'error') {
+      ENV_DL_ACTIVE = false;
+      el.textContent = t('web.settings.env.download_failed', { msg: dl.message || '' });
+    }
+  }
+
+  /* 快照推来的轻量状态：只更新下载进度。完整明细按需重查。 */
+  function renderEnvState(env) {
+    if (!env) return;
+    renderEnvDownload(env.download);
+    const btnDl = document.getElementById('btn-env-download');
+    if (btnDl && env.ready) btnDl.style.display = 'none';
+  }
+  window.renderEnvState = renderEnvState;
+
+  function refreshEnvCheck() {
+    const box = document.getElementById('env-check-list');
+    if (box && !box.innerHTML) box.innerHTML = '<div class="env-row">' + escapeHtml(t('web.settings.env.checking')) + '</div>';
+    return call('env_check').then(res => {
+      ENV_LAST_CHECK = res || null;
+      renderEnvCheck(res || {});
+      if (res && res.download) renderEnvDownload(res.download);
+      return res;
+    }).catch(() => {
+      if (box) box.innerHTML = '';
+    });
+  }
+  window.refreshEnvCheck = refreshEnvCheck;
+
+  /* 「移除安装文件」：要用户确认一下，然后调后端删两个 exe。
+     只删 bin/ 下的 ffmpeg.exe / ffprobe.exe，不动其它文件。 */
+  function envRemove() {
+    const msg = t('web.settings.env.remove_confirm');
+    const go = () => call('env_remove').then(r => {
+      if (r && r.removed && r.removed.length) {
+        toast(t('web.settings.env.removed'));
+      }
+      refreshEnvCheck();
+    });
+    if (typeof jsConfirm === 'function') {
+      jsConfirm({ title: t('common.confirm'), body: msg, okText: t('common.ok'),
+                  cancelText: t('common.cancel') }).then(ok => { if (ok) go(); });
+    } else {
+      go();
+    }
+  }
+  window.envRemove = envRemove;
+
+  /* 「打开下载页手动下载」：走系统浏览器。地址在 config.FFMPEG_DOWNLOAD_URL。 */
+  function openEnvDownloadPage() {
+    call('open_url', 'https://www.gyan.dev/ffmpeg/builds/').then(() => {});
+  }
+  window.openEnvDownloadPage = openEnvDownloadPage;
 
   /* 编辑态只管按钮能不能按，文字始终不变 —— 变文字会让按钮宽度跳。 */
   /* 把"这条规则被占用"的锁套到编辑区上。
@@ -1917,7 +2045,9 @@
     const btnStart = document.getElementById('btn-start');
     const btnPause = document.getElementById('btn-pause');
     if (btnStart) {
-      btnStart.disabled = !!snap.running && !snap.paused;
+      // 环境缺 ffmpeg 时禁掉开始（界面照常开，引导去「环境检查」安装）
+      const envReady = !snap.env || snap.env.ready !== false;
+      btnStart.disabled = (!!snap.running && !snap.paused) || !envReady;
       // 文字在 <span data-i18n> 里，不是裸文本节点
       const label = btnStart.querySelector('span[data-i18n]');
       if (label) {
@@ -2699,6 +2829,10 @@
     },
 
     /* ---- 调试工具（config.DEBUG_TOOLS 关掉后整块界面消失）---- */
+    /* ---- 环境检查（2026-12-27）---- */
+    envDownload: function () { return call('env_download'); },
+    envRemove: function () { return call('env_remove'); },
+
     debugInfo: function () { return call('debug_info'); },
     debugMakeReport: function () { return call('debug_make_report'); },
 

@@ -584,6 +584,7 @@
             <div class="n-item" data-sec="sec-ui" onclick="scrollToSec('sec-ui')"><svg class="i i-sm"><use href="#i-layout"/></svg><span data-i18n="web.settings.ui">界面</span></div>
             <div class="n-item" data-sec="sec-appearance" onclick="scrollToSec('sec-appearance')"><svg class="i i-sm"><use href="#i-appearance"/></svg><span data-i18n="web.settings.appearance">外观</span></div>
             <div class="n-item" data-sec="sec-clean" onclick="scrollToSec('sec-clean')"><svg class="i i-sm"><use href="#i-clean"/></svg><span data-i18n="settings.tab.data">数据清理</span></div>
+            <div class="n-item" data-sec="sec-env" onclick="scrollToSec('sec-env')"><svg class="i i-sm"><use href="#i-perf"/></svg><span data-i18n="web.settings.env">环境检查</span></div>
             <!-- 调试工具：config.DEBUG_TOOLS=False 时由 JS 隐藏（连同下面的板块） -->
             <div class="n-item" data-sec="sec-debug" id="nav-debug" style="display:none" onclick="scrollToSec('sec-debug')"><svg class="i i-sm"><use href="#i-bug"/></svg><span>调试工具</span></div>
           </div>
@@ -805,6 +806,31 @@
                   </button>
                 </span>
               </div>
+            </section>
+
+            <!-- ⑥ 环境检查（2026-12-27）：ffmpeg / WebView2 状态 + 下载安装引导 -->
+            <section class="set-sec" id="sec-env">
+              <div class="sec-title"><svg class="i"><use href="#i-perf"/></svg><span data-i18n="web.settings.env">环境检查</span></div>
+              <div class="notice" data-i18n="web.settings.env.note">VidSlim 依赖 ffmpeg 与 WebView2 运行时。下方显示当前状态；缺少 ffmpeg 时可一键下载安装到程序的 bin 目录。</div>
+              <div id="env-check-list" class="env-list"></div>
+              <div class="env-actions">
+                <button class="btn primary" id="btn-env-download" type="button" onclick="VSACT.envDownload()">
+                  <svg class="i i-xs"><use href="#i-download"/></svg>
+                  <span data-i18n="web.settings.env.download">下载并安装（推荐）</span>
+                </button>
+                <button class="btn" id="btn-env-open" type="button" onclick="openEnvDownloadPage()">
+                  <svg class="i i-xs"><use href="#i-link"/></svg>
+                  <span data-i18n="web.settings.env.manual">打开下载页手动下载</span>
+                </button>
+                <button class="btn danger-soft" id="btn-env-remove" type="button" onclick="VSACT.envRemove()">
+                  <span data-i18n="web.settings.env.remove">移除安装文件</span>
+                </button>
+                <span class="spacer"></span>
+                <button class="btn" id="btn-env-refresh" type="button" onclick="refreshEnvCheck()">
+                  <span data-i18n="web.settings.env.recheck">重新检查</span>
+                </button>
+              </div>
+              <div id="env-download-status" class="env-dl-status"></div>
             </section>
 
             <!-- ============ 调试工具 ============
