@@ -13,7 +13,7 @@ import sys
 import tempfile
 import time
 
-sys.path.insert(0, r".")
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 from vidslim import bridge, cache, engine, jobstore, presets, runtime  # noqa: E402
@@ -36,7 +36,7 @@ def main():
     import shutil
     tmp = tempfile.mkdtemp(prefix="ftask_")
     # 用 fixtures 里的真视频文件（拷到临时目录，别动原文件）
-    FIX = r"./_dev\fixtures"
+    FIX = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "_dev", "fixtures")
     src = os.path.join(tmp, "src")
     os.makedirs(src, exist_ok=True)
     for n in ("f_rotate90.mp4", "f_cover_mkv.mkv", "f_cover_mp4.mp4"):

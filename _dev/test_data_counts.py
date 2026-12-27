@@ -11,7 +11,7 @@ import html
 import subprocess
 import tempfile
 
-sys.path.insert(0, r'.')
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 # ---------- 1. 真实后端取 counts ----------
 from vidslim import datafiles  # noqa: E402

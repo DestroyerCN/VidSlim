@@ -23,7 +23,7 @@ import tempfile
 import threading
 import time
 
-sys.path.insert(0, r".")
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 LOG = r"./_dev\_ui_overflow.log"
 FAILS = []
 out = io.open(LOG, "a", encoding="utf-8")

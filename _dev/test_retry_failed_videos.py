@@ -16,7 +16,8 @@ import os
 import sys
 import tempfile
 
-sys.path.insert(0, r".")
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 from vidslim import jobstore as J  # noqa: E402
@@ -80,7 +81,7 @@ def main():
     print("=" * 56)
     print("④ queue() 快照里有 failed_retried_id")
     print("=" * 56)
-    src = open(r"./vidslim/bridge.py", encoding="utf-8").read()
+    src = open(os.path.join(ROOT, "vidslim", "bridge.py"), encoding="utf-8").read()
     check("bridge 暴露了该字段", '"failed_retried_id"' in src)
     check("bridge 有 retry_failed_videos 接口",
           "def retry_failed_videos" in src)
@@ -89,13 +90,13 @@ def main():
     print("=" * 56)
     print("⑤ 前端接线")
     print("=" * 56)
-    qj = open(r"./vidslim/web/queue.js", encoding="utf-8").read()
+    qj = open(os.path.join(ROOT, "vidslim", "web", "queue.js"), encoding="utf-8").read()
     check("签名包含 failed_retried_id",
           "'failed_retried_id'" in qj)
     check("有 ctxRetryFailed", "ctxRetryFailed" in qj)
     check("叹号移到独立列", "q-fail-cell" in qj)
     check("状态列加 has-fail", "has-fail" in qj)
-    bj = open(r"./vidslim/web/bridge.js", encoding="utf-8").read()
+    bj = open(os.path.join(ROOT, "vidslim", "web", "bridge.js"), encoding="utf-8").read()
     check("VSACT 有 retryFailedVideos", "retryFailedVideos" in bj)
 
     print()

@@ -6,7 +6,7 @@ import shutil
 import sys
 import time
 
-sys.path.insert(0, r".")
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 from vidslim import cache, config, probe  # noqa: E402
@@ -14,8 +14,9 @@ from vidslim import cache, config, probe  # noqa: E402
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _tutil import Result  # noqa: E402
 
-SRC_DIR = r"./testVideo"
-TMP_CACHE = r"./_dev\_test_cache.json"
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SRC_DIR = os.path.join(ROOT, "testvideo")
+TMP_CACHE = os.path.join(ROOT, "_dev", "_test_cache.json")
 
 
 def main():

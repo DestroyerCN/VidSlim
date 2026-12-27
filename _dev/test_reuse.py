@@ -28,7 +28,7 @@ from vidslim import config, presets, encoder, engine     # noqa: E402
 from vidslim.engine import Status               # noqa: E402
 
 PASS, FAIL = 0, 0
-FIXTURES = r"./_dev\fixtures"
+FIXTURES = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "_dev", "fixtures")
 
 
 def check(name, ok, detail=""):

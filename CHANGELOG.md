@@ -15,6 +15,31 @@ Each entry records what changed, why, and what it affects.
 
 ---
 
+
+## 2026-12-27 修复测试对工作目录的隐式依赖（18:02）
+
+**问题**：`t.py` 跑分组测试时以 `_dev/` 为工作目录，约 20 个测试用
+`sys.path.insert(0, r".")` 或 `./_dev/fixtures`、`./vidslim/...` 等
+相对当前目录的写法，导致 `ModuleNotFoundError: vidslim` 或
+`FileNotFoundError`。i18n 组因此恒失败。
+
+**修复**：
+- 20 个 `test_*.py` 的 `sys.path.insert(0, r".")` 改为基于
+  `__file__` 的仓库根路径；
+- `test_cache.py`、`test_reuse.py`、`test_drop_files_task.py` 的
+  `./_dev/fixtures`、`./testVideo` 等改为基于仓库根解析；
+- `test_retry_failed_videos.py` 读取的 `./vidslim/...` 同样改为基于根路径。
+
+**结果**：`i18n` 组 2/2 通过；`be` 组 10/10 通过（修复前 4 个失败）。
+剩余失败（`test_scan_cancel.py`、`test_fixtures.py`、`test_engine.py`、
+`test_encoder_support.py`、`test_progress_total.py` 等）为既有问题，
+与本次改动无关。
+
+**另注**：`t.py` 的自动选组按 60 分钟 mtime 窗口判断，空闲超过一小时后
+会提示「没有 git 记录」而无法自动选组，属既有行为。
+
+---
+
 ## 2026-12-27 开发记录合并进 CHANGELOG + 私人口吻清理（16:58）
 
 **背景**：两份文档（`CHANGELOG.md` 与 `docs/开发记录.md`）功能重复，
