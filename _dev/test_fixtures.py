@@ -76,7 +76,9 @@ def main():
         if ov.rotation != 0:
             print(f"  ⚠ 输出仍带旋转标记 {ov.rotation}°（需确认播放是否双重旋转）")
 
-        vr = verify.verify_output(src_info, plan, out)
+        # fixtures 是测试图案生成的极低码率视频，压完变大是常态（见 test_engine 注释）。
+        # 本用例只验封面/旋转/隔行/非方形像素/声道等结构属性，不要求体积变小。
+        vr = verify.verify_output(src_info, plan, out, check_size=False)
         r.ok(f"{name} 成品校验", vr.ok, vr.summary())
 
     return r.finish()

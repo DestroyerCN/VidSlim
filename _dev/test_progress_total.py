@@ -56,6 +56,11 @@ def main():
     # ---------------------------------------------------------------
     print("[1] 分母只算「要压缩的」，不含跳过的")
     # ---------------------------------------------------------------
+    # 每次运行前清掉上次残留的 vsOutput（否则文件会被识别为「已复用」）
+    import shutil
+    out_dir = os.path.join(FIX, "vsOutput")
+    if os.path.isdir(out_dir):
+        shutil.rmtree(out_dir, ignore_errors=True)
     job = eng.add_folder(FIX, scan=False)
     # 真实流程里：加路径进草稿 → 点「加入压缩任务」→ 扫描 → 建队列任务。
     # 这里直接建队列任务，跳过按钮那一步（扫描由下面手动触发）。
@@ -68,6 +73,7 @@ def main():
     will = [t for t in pend if t.plan and t.plan.will_encode]
     skipped = [t for t in pend if t.plan and not t.plan.will_encode]
     print("  待处理 %d：要压 %d、跳过 %d" % (len(pend), len(will), len(skipped)))
+
 
     snap = eng.snapshot()
     check("待处理里确实有被跳过的（否则这条测不出来）", len(skipped) > 0,

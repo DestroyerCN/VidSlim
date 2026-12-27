@@ -5,8 +5,9 @@
 错误埋在日志里」，等于让用户自己猜。
 
 这里守住三件事：
-  1. GUI 启动时会检查 ffmpeg，缺失就弹窗说明步骤（不是默默失败）
-  2. 弹窗文案里有下载地址，且指向 full 版
+  1. GUI 启动时会检查 ffmpeg，缺失时界面照常打开并给出引导（2026-12-27 起
+     不再弹 MessageBox 退出，「应用设置 → 环境检查」卡片负责下载/安装引导）
+  2. 启动检查失败时不阻塞、只记日志
   3. 文档里给了下载链接（README + USER_GUIDE），不是只写"自行下载"
 """
 import io
@@ -48,15 +49,17 @@ def main():
     i_win = web_app.find("app.create_window()", i_main)
     check("早于创建窗口", 0 < i_call < i_win,
           "call=%d window=%d" % (i_call, i_win))
-    check("失败时返回非零", "return 1" in web_app[i_call:i_call + 400])
+    # 2026-12-27 起：检查失败不阻塞启动，界面照常打开，由环境检查卡片引导
+    check("失败时不阻塞（只记日志、不 return）",
+          "return 0" not in web_app[i_call:i_call + 250])
 
-    print("\n[2] 弹窗文案里有可照做的步骤")
+    print("\n[2] 启动检查的实现要点")
     seg = web_app[web_app.find("def _check_ffmpeg_or_explain"):
                   web_app.find("def main()")]
-    check("提示下载地址", "FFMPEG_DOWNLOAD_URL" in seg, seg[:300])
-    check("提示 full 版", "full" in seg.lower())
-    check("说明放哪个目录", "bin" in seg)
-    check("说明是 exe 文件名", "ffmpeg.exe" in seg)
+    check("同时检查 ffmpeg 与 ffprobe", "ffprobe" in seg)
+    check("失败时记日志", "logger.warn" in seg)
+    check("不再弹窗退出", "ctypes.windll.user32.MessageBoxW" not in seg
+          and "return False" in seg)
 
     print("\n[3] 配置里有下载渠道常量")
     check("FFMPEG_DOWNLOAD_URL", "FFMPEG_DOWNLOAD_URL" in config)

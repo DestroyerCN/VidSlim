@@ -54,7 +54,8 @@ def main():
     check("补建时带上 rule", "job.rule = self.rule" in rev)
     check("补建时带上 encoder", "job.encoder = self.encoder" in rev)
     check("目录不存在就不补建", "os.path.isdir(path)" in rev)
-    check("已有同名 job 不重复建", "any(j.path == path for j in self.jobs)" in rev)
+    # 2026-12-14 起（同路径任务共存）改为 _find_job 按 scope 精确匹配
+    check("已有同名 job 不重复建", "_find_job(self.jobs, path, scope)" in rev)
     check("回调里复查队列", "next_pending_task()" in rev)
     check("队首换了就不启动", "task.path != _job.path" in rev)
 
@@ -70,6 +71,7 @@ def main():
         class FakeEngine:
             def __init__(self):
                 self.jobs = []
+                self.job_store = None
                 self._lock = threading.RLock()
                 self._scan_lock = threading.Lock()
                 self._scan_done_hooks = {}

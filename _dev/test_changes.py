@@ -19,7 +19,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from vidslim import cache as cache_mod, config, engine  # noqa: E402
 
-FIXTURES = r"./_dev\fixtures"
+FIXTURES = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "_dev", "fixtures")
 COPIES = 6
 
 

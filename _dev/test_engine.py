@@ -85,9 +85,9 @@ def main():
     print("  " + "-" * 62)
     for task in job.tasks:
         plan = task.plan
-        verdict = "压缩" if plan.will_encode else "跳过"
+        decision = "压缩" if plan.will_encode else "跳过"
         est = gb(plan.skip.estimated_size) if plan.will_encode else "—"
-        print(f"  {task.filename:<24}{verdict:<10}{est:>10}   {task.status}")
+        print(f"  {task.filename:<24}{decision:<10}{est:>10}   {task.status}")
 
     print("\n开始处理...")
     t0 = time.monotonic()

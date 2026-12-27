@@ -13,8 +13,9 @@ sys.stdout.reconfigure(encoding="utf-8")
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from vidslim import config, probe, rules, sampler  # noqa: E402
 
-CACHE = r"./cache.json"
-SRC = r"./testvideo"
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+CACHE = os.path.join(ROOT, "logs", "cache.json")
+SRC = os.path.join(ROOT, "testvideo")
 SKIP_FACTOR = config.SKIP_FACTOR
 
 
@@ -23,6 +24,9 @@ def verdict(src, pred):
 
 
 def main():
+    if not os.path.isfile(CACHE):
+        print("没有缓存文件 %s —— 先让程序扫一遍 testvideo（或跑完整流程）再回来测。" % CACHE)
+        return
     d = json.load(open(CACHE, encoding="utf-8"))
     rec = (d.get("folders") or {}).get(SRC) or {}
     entries = rec.get("entries") or {}

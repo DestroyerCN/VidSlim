@@ -16,6 +16,29 @@ Each entry records what changed, why, and what it affects.
 ---
 
 
+
+## 2026-12-27 清理全量测试剩余旧失败（18:21）
+
+`t.py all` 修复路径问题后仍有 13 个失败，逐项处置：
+
+**测试自身修正（断言过时 / 写法错误）**
+- `test_engine.py`：局部变量 `verdict` 遮蔽同名函数 → 改名 `decision`
+- `test_encoder_support.py`：补 `import os`
+- `test_changes.py` / `test_data_counts.py`：相对路径改基于仓库根
+- `test_coarse.py`：`./cache.json` → `logs/cache.json`，文件缺失时给出提示并返回
+- `test_footer_width.py`：「磁盘写入」断言更新为现行文案「磁盘速率」
+- `test_output_dir_lazy.py`：`.rlist.is-empty` 断言兼容多行 CSS（正则）
+- `test_queue_done_cols.py`：列数断言更新为现行 12 格表头 / 10 列模板
+- `test_progress_total.py`：运行前清理 `fixtures/vsOutput` 残留（否则文件被判复用）
+- `test_fixtures.py`：校验用 `check_size=False`（fixture 是极低码率测试图，压后变大是常态）
+- `test_ffmpeg_bootstrap.py`：断言匹配 2026-12-27 起「不弹窗、只记日志」的行为
+- `test_start_revive.py`：`FakeEngine` 补 `job_store`；重复建断言改为 `_find_job`
+- `test_scan_cancel.py`：`total` 口径断言改为 `total == totals.encode`
+
+**结果**：`t.py all` 65 个文件全部通过（耗时约 300s）。
+
+---
+
 ## 2026-12-27 修复测试对工作目录的隐式依赖（18:02）
 
 **问题**：`t.py` 跑分组测试时以 `_dev/` 为工作目录，约 20 个测试用

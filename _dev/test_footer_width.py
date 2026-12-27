@@ -57,8 +57,8 @@ def main():
     for lang in i18n.LANGUAGES:
         v = i18n.t("hw.disk_write", lang=lang)
         check("%s 有文案" % lang, bool(v) and v != "hw.disk_write", v)
-    check("中文是「磁盘写入」",
-          i18n.t("hw.disk_write", lang="zh-CN") == "磁盘写入",
+    check("中文是「磁盘速率」",
+          i18n.t("hw.disk_write", lang="zh-CN") == "磁盘速率",
           i18n.t("hw.disk_write", lang="zh-CN"))
 
     print("\n[3] 多路标签 ×N")

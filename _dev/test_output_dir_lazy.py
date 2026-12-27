@@ -94,7 +94,8 @@ def main():
                   encoding="utf-8").read()
     app = io.open(os.path.join(ROOT, "vidslim", "web", "app.js"),
                   encoding="utf-8").read()
-    check("有 .rlist.is-empty 规则", ".rlist.is-empty{flex:1 1 auto}" in css)
+    check("有 .rlist.is-empty 规则",
+          re.search(r"\.rlist\.is-empty\s*\{[^}]*flex:1 1 auto", css) is not None)
     check("空状态时加类", "box.classList.add('is-empty')" in app)
     check("有内容时移除类", "box.classList.remove('is-empty')" in app)
 

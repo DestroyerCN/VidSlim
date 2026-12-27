@@ -21,7 +21,7 @@ print('后端 counts =', counts)
 assert sum(counts.values()) > 0, '后端没有数据，无法验证'
 
 # ---------- 2. 无头浏览器验证前端填充 ----------
-SRC = r'./vidslim\web\index.html'
+SRC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'vidslim', 'web', 'index.html')
 s = open(SRC, encoding='utf-8').read()
 
 PROBE = """

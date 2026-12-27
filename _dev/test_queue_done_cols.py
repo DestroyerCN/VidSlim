@@ -75,7 +75,7 @@ def main():
     head = body[body.find('<div class="qg-head">'):
                 body.find('<div id="queue-tbody">')]
     n_head = len(re.findall(r"<div", head)) - 1
-    check("表头 11 格（含 2 格待隐藏）", n_head == 11, n_head)
+    check("表头 12 格（含 2 格待隐藏）", n_head == 12, n_head)
     check("勾选格有定位 class", "q-all-cell" in head)
     check("序号格有定位 class", 'class="c q-order-cell"' in head,
           "少了这个 class 就藏不掉")
@@ -86,8 +86,8 @@ def main():
     check("tab-done 模板存在", bool(m2))
     if m2:
         cols = m2.group(1).split()
-        check("模板是 9 列", len(cols) == 9, len(cols))
-        check("表头 11-2 = 9 与模板一致", n_head - 2 == len(cols),
+        check("模板是 10 列", len(cols) == 10, len(cols))
+        check("表头 12-2 = 10 与模板一致", n_head - 2 == len(cols),
               "%d vs %d" % (n_head - 2, len(cols)))
     check("表头两格有 display:none",
           ".queue-grid.tab-done .qg-head > .q-all-cell," in css

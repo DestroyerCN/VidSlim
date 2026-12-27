@@ -113,7 +113,11 @@ try:
         check("扫描后取消标志已被清掉", not eng._cancel_evt.is_set())
         check("没有把任务判成失败", snap["failed"] == 0,
               f"failed={snap['failed']}")
-        check("文件数对得上", snap["total"] >= 1, f"total={snap['total']}")
+        # 2026-12-13 起 total 只算「可压缩」：这个素材画质高、压它反而更大，
+        # 会被判成跳过 → total 为 0 是正确结果（不再要求 >= 1）。
+        check("total 与可压缩一致",
+              snap["total"] == snap["totals"]["encode"],
+              f"total={snap['total']} encode={snap['totals']['encode']}")
         fails = [t for t in job.tasks if t.status == Status.FAILED]
         check("任务列表里也没有 FAILED", not fails,
               str([t.filename for t in fails]))
