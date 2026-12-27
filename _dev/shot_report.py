@@ -38,7 +38,7 @@ def task(name, status, src=1_754_000_000, out=225_400_000, err="", note="",
     t.note = note
     t.stage = stage
     if stage:
-        t.detail = os.path.join("D:\\VidSlim\\logs\\失败详情",
+        t.detail = os.path.join("./logs\\失败详情",
                                 name.replace(".mp4", "") + "_a1b2c3.txt")
     t.vmaf = 96.4 if status == Status.DONE and "巨乳" in name else None
     return t

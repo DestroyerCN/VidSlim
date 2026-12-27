@@ -89,7 +89,7 @@ def main() -> int:
     app.engine.jobs = [job]
     app.engine._running = True
     task = engine.FileTask(
-        src_path=os.path.join(FOLDER, "sample-06 中文字幕.mp4"),
+        src_path=os.path.join(FOLDER, "sample-06.mp4"),
         folder=FOLDER, out_dir=os.path.join(FOLDER, "vsOutput"))
     task.status = engine.Status.ENCODING
     task.src_size = 2_500_000_000
@@ -125,7 +125,7 @@ def main() -> int:
     app.lbl_status.configure(text="")
     task.src_path = (r"G:\Videos\folder-c"
                      r"\BDrip 1080p 内封字幕\第01-12话全"
-                     r"\sample-06 中文字幕.mp4")
+                     r"\sample-06.mp4")
     app._tick()
     print("  超长路径行:", repr(app.lbl_current.cget("text")))
     shot(app.root, "bottom_longpath.png")

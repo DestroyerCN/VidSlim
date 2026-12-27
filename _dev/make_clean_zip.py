@@ -92,7 +92,7 @@ def main() -> int:
     print()
     print("  打完记得把这个 zip 挪到任务目录归档：")
     print(r"    D:\(工作区)\2026-09-23-23-00-08\VidSlim_devdocs")
-    print("    （D:\\VidSlim 是运行目录，不放开发产物）")
+    print("    （. 是运行目录，不放开发产物）")
     return 0
 
 

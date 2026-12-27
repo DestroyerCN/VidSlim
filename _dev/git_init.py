@@ -3,7 +3,7 @@
 """
 VidSlim 版本控制初始化。
 
-用法（在 D:\\VidSlim 下）：
+用法（在 . 下）：
     ./_dev/venv313/Scripts/python.exe _dev/git_init.py           看会提交什么，不真做
     ./_dev/venv313/Scripts/python.exe _dev/git_init.py --do      真初始化 + 提交
     ./_dev/venv313/Scripts/python.exe _dev/git_init.py --push    提交完再推送到远程

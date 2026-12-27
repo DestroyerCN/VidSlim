@@ -169,7 +169,7 @@ fake_exc = FFmpegError(
     "命令执行失败（退出码 1）",
     returncode=1,
     stderr="[mov,mp4,m4a @ 0x1] moov atom not found\n"
-           r"G:\x\sample-10-UC.mp4: Invalid data found when processing input")
+           r"G:\x\sample-10.mp4: Invalid data found when processing input")
 text = probe_mod._probe_error_text(fake_exc)
 check("探测错误里带上 ffprobe 的原文", "Invalid data found" in text, text)
 check("异常消息不再独占（不只是'命令执行失败'）",
@@ -179,7 +179,7 @@ check("异常消息不再独占（不只是'命令执行失败'）",
 summary = failure.summarize(failure.PROBE, text)
 check("摘要点明源文件已损坏", "源文件本身已损坏" in summary, summary)
 check("摘要不再只写退出码", "命令执行失败" not in summary, summary)
-check("摘要里不带完整路径", r"G:\x\sample-10-UC.mp4: " not in summary, summary)
+check("摘要里不带完整路径", r"G:\x\sample-10.mp4: " not in summary, summary)
 
 # 3) 失败结果不能从缓存复用
 check("带 probe_error 的缓存条目被判为坏",

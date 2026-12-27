@@ -3,7 +3,7 @@
 """
 按改动范围选测，不无脑跑全量。
 
-用法（在 D:\\VidSlim 下）：
+用法（在 . 下）：
     ./_dev/venv313/Scripts/python.exe _dev/t.py            自动判断改了什么
     ./_dev/venv313/Scripts/python.exe _dev/t.py fe         只测界面
     ./_dev/venv313/Scripts/python.exe _dev/t.py be         只测数据/引擎层
@@ -123,7 +123,7 @@ def changed_files(minutes=60):
     """
     判断"最近改了什么"。
 
-    D:\\VidSlim 不是 git 仓库，所以按**修改时间**推断：
+    . 不是 git 仓库，所以按**修改时间**推断：
     取最近 N 分钟内动过的源码文件（默认 60 分钟，覆盖一次连续改动）。
     宁可多测也不少测 —— 时间窗内的都算。
     窗口别开太大，否则连续开发几小时后会把全量都选上。

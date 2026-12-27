@@ -87,7 +87,7 @@ def main():
           f"{r_right - r_left}x{r_bottom - r_top}")
     from PIL import ImageGrab
     ImageGrab.grab(bbox=(r_left, r_top, r_right, r_bottom)).save(
-        r"D:////VidSlim////_dev////_shots////exe_runtime.png")
+        r"./_dev////_shots////exe_runtime.png")
     # Esc 只发给**前台**窗口。SetForegroundWindow 之后要给它时间真正激活，
     # 0.2 秒不够（实测会丢一次）—— 这里等 0.5 并最多重试 3 次。
     user32.SetForegroundWindow(rt)
