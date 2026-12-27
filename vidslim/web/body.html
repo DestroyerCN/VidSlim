@@ -159,6 +159,18 @@
     <symbol id="i-power" viewBox="0 0 24 24">
       <path d="M12 3.5v8"/><path d="M7.2 6.4a8 8 0 1 0 9.6 0"/>
     </symbol>
+    <!-- 窗口控制：最小化 / 最大化 / 关闭（2026-12-27 改 SVG：
+         原来用文本字形 —▢✕，字形垂直位置不在同一条线上，X 悬停变红时
+         看起来偏下。SVG 用几何居中，和全站图标同源） -->
+    <symbol id="i-min" viewBox="0 0 24 24">
+      <path d="M5 12h14"/>
+    </symbol>
+    <symbol id="i-max" viewBox="0 0 24 24">
+      <rect x="6" y="6" width="12" height="12" rx="1"/>
+    </symbol>
+    <symbol id="i-close" viewBox="0 0 24 24">
+      <path d="M6 6l12 12M18 6L6 18"/>
+    </symbol>
   </defs>
 </svg>
 
@@ -173,9 +185,9 @@
          这里只保留拖拽区和右侧窗口按钮。 -->
     <div class="tb-spacer"></div>
     <div class="win-btns">
-      <button title="最小化" onclick="VSACT.winMinimize()">—</button>
-      <button title="最大化" id="btn-max" onclick="VSACT.winToggleMax()">▢</button>
-      <button class="close" title="关闭" onclick="VSACT.winClose()">✕</button>
+      <button title="最小化" onclick="VSACT.winMinimize()"><svg class="i i-sm"><use href="#i-min"/></svg></button>
+      <button title="最大化" id="btn-max" onclick="VSACT.winToggleMax()"><svg class="i i-sm"><use href="#i-max"/></svg></button>
+      <button class="close" title="关闭" onclick="VSACT.winClose()"><svg class="i i-sm"><use href="#i-close"/></svg></button>
     </div>
   </div>
 

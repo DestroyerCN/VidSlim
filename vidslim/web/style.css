@@ -207,7 +207,12 @@ body{
 .brand-ico{width:48px;height:48px;flex:none;display:block;object-fit:contain}
 .tb-spacer{flex:1}
 .win-btns{display:flex;gap:4px}
-.win-btns button{width:29px;height:26px;border:none;background:transparent;color:var(--text-2);border-radius:6px;cursor:pointer;font-size:13px}
+.win-btns button{width:29px;height:26px;border:none;background:transparent;color:var(--text-2);
+  border-radius:6px;cursor:pointer;font-size:13px;
+  /* 三个按钮图标的垂直居中（2026-12-27）：用 SVG + flex 居中，
+     不再靠文本字形的基线 —— 字形（—▢✕）在字体里高低不一，X 会显偏下 */
+  display:inline-flex;align-items:center;justify-content:center;padding:0}
+.win-btns button svg{display:block}
 .win-btns button:hover{background:var(--card-2);color:var(--text)}
 .win-btns .close:hover{background:var(--err);color:var(--on-accent)}
 
