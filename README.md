@@ -295,7 +295,7 @@ Vidslim/
 │   ├── t.py                    # 测试入口 | Test runner
 │   ├── test_*.py               # 单元 / 回归测试 | Unit and regression tests
 │   ├── smoke.py                # 冒烟测试（起 exe 看活不活）| Smoke test
-│   ├── verify_*.py             # 端到端验证 | End-to-end verification
+│   ├── verify_*.py             # 端到端验证（本机专用，不入库）| Local-only E2E checks
 │   ├── vidslim.ico             # 程序图标 | Application icon
 │   └── venv313/                # 虚拟环境，不进 git | Virtualenv, not tracked
 ├── docs/                       # 方案稿存档 | Design records
