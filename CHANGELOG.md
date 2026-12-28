@@ -14,6 +14,17 @@ Each entry records what changed, why, and what it affects.
 
 ---
 
+## 2026-12-28 main 分支保护（规则集，22:12）
+
+- 新增规则集 `main-only-owner`：`deletion`（禁止删除）、`non_fast_forward`
+  （禁止强推）、`pull_request`（PR 合并通道）；目标 `refs/heads/main`。
+- 绕过角色：RepositoryRole admin（所有者本人）可绕过 —— 维护者仍可直接 push。
+- 个人仓库的经典分支保护不支持 `restrictions`，改用 rulesets 实现；
+  `pull_request_creation_policy = collaborators_only` 已使非协作者无法在
+  本仓库直接建 PR。
+
+---
+
 ## 2026-12-28 仓库公开后：许可证文案更新 + 仓库描述（21:57）
 
 - 仓库已设为公开（`private=false`）。
