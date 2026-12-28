@@ -215,8 +215,10 @@
       <div class="nav-item" data-view="settings" onclick="switchView('settings')"><svg class="i"><use href="#i-settings"/></svg><span data-i18n="web.nav.settings">设置</span></div>
       <div class="nav-item" data-view="about" onclick="switchView('about')"><svg class="i"><use href="#i-info"/></svg><span data-i18n="web.nav.about">关于</span></div>
       <div class="side-foot">
-        <div class="row"><span class="dot"></span><span data-i18n="web.tasks.idle">空闲 · 未开始压缩</span></div>
-        <div class="row"><span class="dot"></span><span data-i18n="web.tasks.sleep_off">已阻止睡眠</span></div>
+        <!-- 状态灯：两行文字由 bridge.js 的 syncSideStatus() 按快照刷新，
+             所以不带 data-i18n（否则切语言会被覆盖回静态中文）。 -->
+        <div class="row" id="side-run-state"><span class="dot off" id="side-run-dot"></span><span id="side-run-text">未开始压缩</span></div>
+        <div class="row" id="side-sleep-state"><span class="dot off" id="side-sleep-dot"></span><span id="side-sleep-text">压缩时阻止睡眠</span></div>
       </div>
     </aside>
 

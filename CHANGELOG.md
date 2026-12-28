@@ -14,6 +14,42 @@ Each entry records what changed, why, and what it affects.
 
 ---
 
+## 2026-12-28 侧栏状态灯改为随状态变化 + 补回防休眠调用（23:10）
+
+侧栏底部两行原来是写死的静态文案（`data-i18n` 静态文字 + 常亮绿点），
+与真实状态无关。改成由快照驱动的「指示灯」：
+
+- 运行状态：`running` 时绿点 +「正在压缩中」，否则灰点 +「未开始压缩」。
+- 睡眠状态：`sleep_blocked` 时绿点 +「已阻止睡眠」，否则灰点 +
+  「压缩时阻止睡眠」（未生效时也写明这个功能存在）。
+- `body.html`：两行加 `id`（`side-run-dot/text`、`side-sleep-dot/text`），
+  去掉 `data-i18n`（文字由 JS 写，避免 `applyLanguage` 覆盖回静态中文）；
+  初始带 `off` 类 → 灰点。
+- `style.css`：`.dot.off{background:var(--text-3);opacity:.45}`（灰=未激活）。
+- `bridge.js`：`syncToolbar()` 末尾调 `syncSideStatus(snap)`；
+  该函数由 `applySnapshot` 每次快照触发，且 `applyLanguage` 末尾会
+  `applySnapshot(lastSnap, true)`，切语言时文字自动跟着换。
+- `engine.py`：`snapshot()` 增加 `sleep_blocked`（`power.is_active()`）；
+  `bridge.py` 快照白名单同步补 `sleep_blocked`。
+- 文案：`web.tasks.idle` 去掉「空闲 · 」前缀，新增 `web.tasks.running`、
+  `web.tasks.sleep_idle`（四语言同步）。
+
+**同时补回防休眠调用**：`power.prevent_sleep()` / `allow_sleep()` 在
+2026-12-05 移除 tkinter 版时丢了全部调用点（只剩 `apply_nice_priority`）。
+- `engine.start()` 成功启动派发线程后调 `power.prevent_sleep()`；
+- `_dispatch_loop` 的 `finally` 里调 `power.allow_sleep()`。
+- 该实现走 Windows `SetThreadExecutionState`（进程级、不改电源计划、
+  不需管理员；进程退出/崩溃时系统自动清除），**不碰用户系统设置**，
+  无需还原逻辑。
+
+验证：真实窗口（WebView2）跑三态 —— 空闲灰点+「未开始压缩」、
+`running` 绿点+「正在压缩中」、`sleep_blocked` 绿点+「已阻止睡眠」、
+切英文后为 `Not started` / `Sleep blocked while compressing`；
+`SetThreadExecutionState` 实测返回非零；`t.py all` 65/65 通过；
+`build.py` + 部署 + `smoke.py 1` 通过。
+
+---
+
 ## 2026-12-28 测试通知挪进调试工具（22:43）
 
 「应用设置 → 界面 → 通知」里的「测试通知」（成功 / 警告 / 失败 / 提示 四个
@@ -6659,7 +6695,7 @@ Canvas 没有裁剪区 → 表头在所有行之后**再画一遍**盖住。
 | 项           | 值                                                                                                                                                                                                                                |
 | ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 版本标识        | **2026-12-13 · code review 修复 + 进度条口径 · 0.5.0（23:30）**                                                                                                                                                                           |
-| 打包时间        | 2026-12-28 22:43                                                                                                                                                                                                                 |
+| 打包时间        | 2026-12-28 23:10                                                                                                                                                                                                                 |
 | 产物          | `./VidSlim.exe`（6.0 MB）+ `_internal\`（31.6 MB）+ `bin\`                                                                                                                                                                           |
 | 源码是否都进了 exe | ✅ 源码修改 ≤ 12:23，exe 12:24                                                                                                                                                                                                         |
 | 冒烟测试        | `smoke.py`（原 `verify_startup.py`）3/3 全过（心跳复位正常）                                                                                                                                                                                  |

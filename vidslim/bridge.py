@@ -364,6 +364,7 @@ class Bridge:
             },
             "running": bool(raw.get("running")),
             "paused": bool(raw.get("paused")),
+            "sleep_blocked": bool(raw.get("sleep_blocked")),
             # 「在动」= 跑批 or 某条路径还在扫描/探测。
             # 底栏的正在压缩/正在采样据此显示，都不动时两块一起隐藏
             # （用户 2026-12-12 要求）。

@@ -257,6 +257,10 @@ body{
 .side-foot .row{display:flex;align-items:center;gap:8px}
 .dot{width:7px;height:7px;border-radius:50%;background:var(--ok);flex:none}
 .dot.warn{background:var(--warn)}
+/* 指示灯未激活：灰色（不亮）。状态一变由 JS 摘掉 .off，恢复绿色亮起。 */
+.dot.off{background:var(--text-3);opacity:.45}
+/* 侧栏状态文字：未激活时与灰点同色，激活点亮后回到高对比 */
+.side-foot .row .state-text{transition:color .15s}
 
 /* ----- 内容区 ----- */
 /* 内容区设最小宽度：窗口再窄也不把表格挤变形。

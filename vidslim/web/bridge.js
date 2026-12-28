@@ -2076,6 +2076,34 @@
          暂停中该点主按钮的「继续压缩」，暂停键自身禁用，语义才清楚。 */
       btnPause.disabled = !snap.running || !!snap.paused;
     }
+    syncSideStatus(snap);
+  }
+
+  /* 侧栏底部的两行状态灯：由快照驱动（2026-12-28 起，原来是写死的静态文案）。
+     · 运行状态：running 时绿点 +「正在压缩中」，否则灰点 +「未开始压缩」
+       （暂停也属于「没在压缩」—— 没有文件在跑，灯不该亮），
+     · 睡眠状态：sleep_blocked（power.is_active()）时绿点 +「已阻止睡眠」，
+       否则灰点 +「压缩时阻止睡眠」（表示这个功能会随压缩开启，现在未生效）。
+     文字和点的颜色都由 JS 写，所以 <span> 不能带 data-i18n（否则切语言时
+     applyLanguage 会把 textContent 覆盖回静态中文）。 */
+  function syncSideStatus(snap) {
+    const running = !!snap.running;
+    const blocked = !!snap.sleep_blocked;
+    const rDot = document.getElementById('side-run-dot');
+    const rTxt = document.getElementById('side-run-text');
+    const sDot = document.getElementById('side-sleep-dot');
+    const sTxt = document.getElementById('side-sleep-text');
+    if (rDot) rDot.classList.toggle('off', !running);
+    if (rTxt) {
+      rTxt.textContent = running ? t('web.tasks.running') : t('web.tasks.idle');
+      rTxt.title = '';
+    }
+    if (sDot) sDot.classList.toggle('off', !blocked);
+    if (sTxt) {
+      sTxt.textContent = blocked ? t('web.tasks.sleep_off')
+                                 : t('web.tasks.sleep_idle');
+      sTxt.title = '';
+    }
   }
 
   function refreshOpenReport() {

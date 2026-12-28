@@ -1985,6 +1985,11 @@ class Engine:
         self._dispatcher = threading.Thread(target=self._dispatch_loop,
                                             name="vidslim-dispatch", daemon=True)
         self._dispatcher.start()
+        try:
+            from . import power
+            power.prevent_sleep()
+        except Exception:
+            pass
         self._notify()
         return True
 
@@ -2312,6 +2317,11 @@ class Engine:
                 if not self.finished_at:
                     self.finished_at = time.monotonic()
             self._finished.set()
+            try:
+                from . import power
+                power.allow_sleep()
+            except Exception:
+                pass
 
             # 批次级报告数据：耗时 + 硬件指标。以前只活在内存里，
             # 重启就没了 —— 报告只剩"改了什么"，缺了"跑得怎么样"，
@@ -3211,9 +3221,16 @@ class Engine:
             # 剩余时间：按已完成任务的实际速度滚动修正
             eta = self._estimate_remaining(all_tasks, elapsed, done + failed)
 
+            try:
+                from . import power
+                sleep_blocked = power.is_active()
+            except Exception:
+                sleep_blocked = False
+
             return {
                 "running": running,
                 "paused": paused,
+                "sleep_blocked": sleep_blocked,
                 "cancelled": self._cancel_evt.is_set(),
                 "jobs": [self._job_snapshot(j) for j in jobs],
                 "totals": totals,
