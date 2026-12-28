@@ -449,18 +449,18 @@ Semantic versioning is not used; this is an internal tool and date-based iterati
 
 ## 许可证 | License
 
-**本项目为私有项目，未提供开源许可证。**
-**This is a private project and does not carry an open-source license.**
+**本项目未提供开源许可证，保留所有权利。**
+**This project does not carry an open-source license. All rights reserved.**
 
-Copyright © 2026. 保留所有权利。
-Copyright © 2026. All rights reserved.
+Copyright © 2026.
 
-未经著作权人书面许可，不得复制、修改、分发本软件或其任何部分，也不得将其用于商业用途。
-No part of this software may be copied, modified, distributed or used commercially
-without the prior written permission of the copyright holder.
+任何人可以查看、复制、学习本项目的代码与文档，并可用于非商业用途。
+用于商业销售、付费服务（含对本项目或修改版本的商业分发与售卖）需事先取得著作权人书面许可。
 
-本仓库公开可见不代表授予任何使用许可。
-Public visibility of this repository does not grant any license to use it.
+Anyone may view, copy, study the code and documentation of this project and use it
+for non-commercial purposes. Commercial sales or paid services (including commercial
+distribution or sale of this project or its modified versions) require prior written
+permission from the copyright holder.
 
 ---
 
