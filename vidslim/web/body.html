@@ -726,16 +726,6 @@
                   </div>
                   <div class="hint" data-i18n="web.settings.ui.notify.hint">超出条数时最早的先消失</div>
                 </div>
-                <div class="form-row">
-                  <div class="label" data-i18n="web.settings.ui.test">测试通知</div>
-                  <div class="btn-row">
-                    <button class="btn sm" onclick="testNotify('ok')" data-i18n="web.notify.ok">成功</button>
-                    <button class="btn sm" onclick="testNotify('warn')" data-i18n="web.notify.warn">警告</button>
-                    <button class="btn sm" onclick="testNotify('err')" data-i18n="web.notify.err">失败</button>
-                    <button class="btn sm" onclick="testNotify('info')" data-i18n="web.notify.info">提示</button>
-                  </div>
-                  <div class="hint" data-i18n="web.settings.ui.test.hint">点一下各类型，检查出现位置与配色</div>
-                </div>
                 <!-- 关机确认提示：勾了「不再提示」之后，得有个地方改回来。
                      之前只存在 localStorage，界面里没有任何入口，
                      勾一次就再也取消不了（用户反馈）。 -->
@@ -915,6 +905,22 @@
                     <svg class="i i-xs"><use href="#i-refresh"/></svg>
                     <span>刷新状态</span>
                   </button>
+                </div>
+              </div>
+
+              <!-- 通知测试：调试用，不属于用户功能。
+                   原先在「应用设置 → 界面 → 通知」里（当时还没有调试工具），
+                   2026-12-28 挪进调试工具。 -->
+              <div class="group-card" style="padding:14px 18px;margin-top:12px">
+                <h3 style="margin:0 0 6px">测试通知</h3>
+                <div class="hint" style="margin-bottom:10px">
+                  依次点击各类型，检查通知出现位置与配色。
+                </div>
+                <div class="btn-row">
+                  <button class="btn sm" onclick="testNotify('ok')" data-i18n="web.notify.ok">成功</button>
+                  <button class="btn sm" onclick="testNotify('warn')" data-i18n="web.notify.warn">警告</button>
+                  <button class="btn sm" onclick="testNotify('err')" data-i18n="web.notify.err">失败</button>
+                  <button class="btn sm" onclick="testNotify('info')" data-i18n="web.notify.info">提示</button>
                 </div>
               </div>
             </section>
