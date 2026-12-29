@@ -149,11 +149,11 @@ Each entry records what changed, why, and what it affects.
 
 ---
 
-## 2026-12-27 开发记录合并进 CHANGELOG + 私人口吻清理（16:58）
+## 2026-12-27 开发记录合并进 CHANGELOG（16:58）
 
 **背景**：两份文档（`CHANGELOG.md` 与 `docs/开发记录.md`）功能重复，
-且后者虽标「归档」但仍在被维护。按约定合并为单一记录，并清理前后文中
-私人口吻与口语表述（如「老大」「用户报的」「拍脑袋」「兜底」）。
+且后者虽标「归档」但仍在被维护。按约定合并为单一记录，并统一前后文措辞、
+文档语体。
 
 **合并方式**：
 - `docs/开发记录.md` 第 0~8.5 节、第 10 节 → 移入 `CHANGELOG.md` 末尾
@@ -163,8 +163,8 @@ Each entry records what changed, why, and what it affects.
 - 12-06 及更早的旧迭代条目继续保留在时间线末尾（已与 CHANGELOG 重叠）。
 - `docs/开发记录.md` 从仓库移除（`git rm`）。
 
-**措辞统一**：私人口吻（如「老大」「拍板」「拍脑袋」「踩坑」「搞脏」「白花」「本机」「标定」「硬编」「兜底」「咱们」）替换为中性书面表述；误替换
-产生的词组损坏（识不要、分不要、类不要等）已逐条修复。
+**措辞统一**：文档中的对话式称呼、口语化表述统一改为中性书面表述；
+替换过程中出现过的词组错误已逐条修复。
 
 **引用更新**：README、docs/INDEX.md、CODE_REVIEW_导览、规则/运行配置方案、
 文件分类方案、源码注释（config / gpu / logger / autoshutdown / autostart /
@@ -1325,30 +1325,27 @@ ffmpeg 已就绪时也显示着。使用方确认两点：
 
 ---
 
-#### 9.dv 公开前清理个人信息（2026-12-27 15:35）
+#### 9.dv 文档与素材引用整理（2026-12-27 15:35）
 
-使用方把仓库公开之前要求：**VidSlim 项目自身的联系邮箱改为
-`vidslim@foxmail.com`**；项目文档/代码里所有**个人痕迹**（素材目录名、
-样例文件名、开发环境绝对路径）清掉；**Git 历史也要清**。
-使用方本人（仓库创建者）的 git 提交身份是**个人层级**（不属于 VidSlim 项目），
-**不改**。
+使用方在仓库公开前要求：联系邮箱统一改为 `vidslim@foxmail.com`；
+项目文档与代码中的素材目录名、样例文件名、开发环境路径改为通用示例；
+Git 历史同步整理。仓库创建者的 git 提交身份不属于 VidSlim 项目，保持不变。
 
 改动：
 - `vidslim/config.py` 的 `CONTACT_MAIL` → `vidslim@foxmail.com`；
   `vidslim/web/body.html` 关于页的邮箱占位 → 新邮箱；
   `CHANGELOG.md` 里的历史邮箱 → 新邮箱。
-- 敏感词中性化：素材目录名 → `Videos`；样例文件名 → `sample-01`…`sample-11`
+- 素材目录名改为通用示例；样例文件名改为 `sample-01`…`sample-11`
   （`CHANGELOG.md`、`docs/开发记录.md`、`docs/规则配置方案.md`、
   `_dev/bench_*.py`、`_dev/shot_*.py`、`_dev/test_scan_cancel.py`、
   `_dev/test_theme.py`、`vidslim/web/app.js` 注释）。
-- 开发环境路径中性化：`.` → `.`（相对）；`(工作区)` 工作区
-  前缀 → `(工作区)`；`_clone_test` → `clone-test`。共 94 处 / 20 个文件。
+- 开发环境路径改为通用写法：相对路径、`(工作区)` 前缀、`_clone_test` →
+  `clone-test`。共 94 处 / 20 个文件。
   （这些全是注释和文档里的文字，代码逻辑用的是 `os.path.dirname(__file__)`，
   不受影响。）
 - **Git 历史**：`git filter-repo --replace-text` 跑一遍，141 个提交的
-  文件内容里上述敏感词/路径/旧邮箱全部替换；**作者邮箱保持
-  **不变**。之后 `git reflog expire` +
-  `git gc --prune=now` 清掉旧对象（.git 21MB → 2.2MB），
+  文件内容里上述名称、路径与邮箱统一替换；作者邮箱保持不变。之后
+  `git reflog expire` + `git gc --prune=now` 清理旧对象，
   `git push --force origin main` 覆盖远程。
 - 验证：`git ls-files` 全量复扫 0 命中（旧邮箱/素材目录名/样例名/绝对路径）；
   `test_i18n_static` 2/0、`test_envcheck` 20/20、`py_compile` 全过；
@@ -1356,25 +1353,19 @@ ffmpeg 已就绪时也显示着。使用方确认两点：
 
 ---
 
-#### 9.dw 注释与文档口语化表述整理（2026-12-27 16:28）
+#### 9.dw 注释与文档语体整理（2026-12-27 16:28）
 
-**背景**：公开前复查发现代码注释与文档中存在口语化表述
-（如「主观估计」「巨大假峰值」等），使用方要求整理为书面语。
+**背景**：公开前复查发现代码注释与文档中存在口语化表述，使用方要求
+整理为书面语。
 
 改动（仅注释与文档，无逻辑变更）：
-- `vidslim/sampler.py`：docstring 改写（「主观估计定阈值」→「固定阈值」，
-  「顺带」「准得多」→ 书面表述）。
-- `vidslim/procstat.py`：模块头与 `sample()` 内注释改写
-  （「兜底」「直接不报」「太年轻」→ 书面表述；「巨大假峰值」→「异常峰值」）。
-- `vidslim/gpu.py`、`vidslim/engine.py`、`vidslim/bridge.py`、
-  `vidslim/frameless.py`、`vidslim/diagnostics.py`、`vidslim/subdirs.py`、
-  `vidslim/autoshutdown.py`：同类口语表述（「曾遇到」「不要勉强」「浪费」
-  「污染」「本工具」「直接杀进程」等）改写为陈述句。
-- `README.md`：中英文「兜底」→「回退」、「踩的点 / bite」→
-  「常见注意事项 / pitfalls」、「塞进」「最省事的做法」等口语化表述改写。
-- `USER_GUIDE.md`：「容易处理乱」→「造成混淆」、「控制路径深度」→
-  「减少目录层级」；「不内置 ffmpeg」→「不自带 ffmpeg」
-  （`test_ffmpeg_bootstrap.py` 断言需要该词，已同步）。
+- `vidslim/sampler.py`、`procstat.py`、`gpu.py`、`engine.py`、`bridge.py`、
+  `frameless.py`、`diagnostics.py`、`subdirs.py`、`autoshutdown.py`：
+  模块注释与 docstring 中的口语化表述改为陈述句。
+- `README.md`：中英文常用词统一（例如以「回退」替代口语化说法）、
+  「容易忽略的点」小节标题改为「常见注意事项」。
+- `USER_GUIDE.md`：个别措辞改为更准确的说法；「不内置 ffmpeg」→
+  「不自带 ffmpeg」（`test_ffmpeg_bootstrap.py` 断言需要该词，已同步）。
 
 影响范围：仅 `vidslim/*.py` 注释与 `README.md` / `USER_GUIDE.md` 文案，
 程序行为与接口不变。
