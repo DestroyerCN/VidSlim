@@ -26,8 +26,8 @@ the program contains no code path that deletes, renames or overwrites them.
 - **Quality over size** — encoding parameters are calibrated against VMAF, not against minimum output size.
 - **不可逆操作前先验证** — 输出文件只有在完整写入并通过校验后才获得正式文件名。
 - **Verify before commit** — an output file only gets its final name after it is fully written and checked.
-- **参数可解释** — 每个默认值都有实测依据，改动前先看 `docs/` 下的记录。
-- **Explainable defaults** — every default value has a measured basis; check `docs/` before changing one.
+- **参数可解释** — 每个默认值都有实测依据，改动前先看 `README.md` 与 `docs/`。
+- **Explainable defaults** — every default value has a measured basis; check `README.md` and `docs/` before changing one.
 
 **技术选型 | Technology choices**
 
@@ -306,7 +306,7 @@ Vidslim/
 │   ├── 文件分类方案.md           # 早期目录清理依据 | Early cleanup rationale
 │   └── 失败处理方案.md           # 失败分类设计（已过时） | Failure design (outdated)
 ├── bin/                        # ffmpeg / ffprobe，自行下载 | Download separately
-├── CHANGELOG.md                # 开发记录（时间线 + 机制约定附录） | Development log
+├── CHANGELOG.md                # 更新日志（用户可感知的变化） | Changelog
 ├── USER_GUIDE.md               # 使用说明 | User guide
 ├── README.md                   # 开发文档（本文件） | Developer docs (this file)
 ├── requirements.txt            # Python 依赖 | Python dependencies
@@ -434,8 +434,8 @@ Semantic versioning is not used; this is an internal tool and date-based iterati
 
 **代码风格 | Code style**
 
-- 注释只写"现在是什么 / 不能怎么做"，不写改动历史（历史进 `CHANGELOG.md`）
-- Comments describe what the code is and what it must not do; history goes to `CHANGELOG.md`
+- 注释只写"现在是什么 / 不能怎么做"，不写改动历史
+- Comments describe what the code is and what it must not do
 - 界面文字一律走 `i18n.t("key")`，源码里不留裸中文字面量（日志正文除外）
 - All UI strings go through `i18n.t("key")`; no bare Chinese literals in UI code (log text excepted)
 - 涉及不可逆操作（写文件、删文件、关机）的代码，必须能被打桩测试
@@ -466,6 +466,6 @@ permission from the copyright holder.
 
 ## 延伸阅读 | Further reading
 
-- `CHANGELOG.md` — 每次改动的原因与影响范围 | Rationale and impact of each change
+- `CHANGELOG.md` — 版本更新记录（用户可感知的变化） | User-facing changelog
 - `USER_GUIDE.md` — 面向使用者的操作说明 | End-user instructions
 - `docs/` — 设计阶段的方案稿，保留作为决策依据 | Design-stage documents kept as decision records
