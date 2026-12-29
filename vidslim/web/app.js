@@ -637,7 +637,7 @@ function renderMetricChart(points, hw){
     if(left + tw > r.width - 4) left = clientX - r.left - tw - 12;
     tip.style.left = Math.max(4, left) + 'px';
     /* 定位基准是 .mch-wrap（曲线区）。
-       2026-12-24 用户定：**小窗只能向上突破，不向下突破** —— 底边贴住
+       **小窗只能向上突破，不向下突破** —— 底边贴住
        曲线区底部、整体往上长。这样它永远不越过「运行指标」卡片的下边界，
        不会被下方内容裁掉，悬停时画面也稳。
        bottom:auto 时用 CSS 的 bottom 贴底 + 自动高度：tip 内容变多就往上顶。 */
@@ -734,7 +734,7 @@ function setActiveNav(id){
    ⚠️ 别减 box.offsetTop。`.settings-content` 自己就是各 `.set-sec` 的
    offsetParent，所以 el.offsetTop **已经相对于滚动内容**了；
    再减一次容器偏移等于多减，第一个分组会算出负数，
-   滚到页顶时永远判不出当前是哪一块（2026-12-13 用户报的"不同步"）。
+   滚到页顶时永远判不出当前是哪一块。
    直接用 el.offsetTop 和 scrollTop 比即可。 */
 function onBoxScroll(box){
   /* 返回 true 表示"这次真的处理了"，false 表示被时间窗挡掉。
@@ -1390,7 +1390,7 @@ function _unlockDone(){
   /* 这里**不能读 LAST_CFG** —— 它是 bridge.js 闭包里的私有变量，
      app.js 访问不到。原来写 `LAST_CFG || {}` 会抛
      ReferenceError: LAST_CFG is not defined，函数在这一行就崩了，
-     下面的 notify 永远执行不到（2026-12-13 用户实测：能解锁但没提示）。
+     下面的 notify 永远执行不到。
      能走到这里说明后端许可位本来就是 true，直接给一个等价的 cfg 即可。 */
   applyDebugToolsUI({ debug_tools: true });
   /* 提示用一句最无害的话。用户 2026-12-13 定：任何语言都显示 helloworld，

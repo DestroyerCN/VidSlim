@@ -109,7 +109,7 @@
      theme.js 的 syncAccentInk() 只在"用户自定义了亮色强调色、
      这个色在白底上看不清"时才覆写成深一点的同色相值。
      ⚠️ 色块/描边/对勾底色仍然用 --accent，不参与这个调整 ——
-        否则用户选的亮色会被改掉，自定义就白选了（2026-12-13 用户指出）。 */
+        否则用户选的亮色会被改掉，自定义就白选了。 */
   --accent-ink:var(--accent);
   /* 压在强调色块上的文字：强调色深浅变化时它必须始终够对比 */
   --on-accent:#ffffff;
@@ -350,7 +350,7 @@ tbody tr.path-row:hover{background:var(--panel)}
      同一行里摆的控件（下拉、按钮、小按钮）高度必须一模一样。
      之前 .select-box.sm 是 28、.btn.sm 是 28、但 [data-tact=remove]
      硬写 30 —— 一行里三个控件三个高度，看着就有高有低、基线对不齐
-     （2026-12-11 用户指出"移除比加入压缩任务高 1px"）。
+     。
      统一成一个变量，以后要调只改这里。 */
   --row-ctrl-h:28px;
 }
@@ -1089,7 +1089,7 @@ tr.sub-row.collapsed{display:none}
   top:0;left:0;width:8px;
   border-radius:4px;
   /* 写死 rgba(190,196,208,…) 是浅灰，浅色模式下压在白底上几乎看不见
-     （2026-12-13 用户报）。改用 --surface 派生 —— 它是"往哪个方向走"
+     。改用 --surface 派生 —— 它是"往哪个方向走"
      的开关：深色往白走、浅色往黑走，两边都保证能看见。
      三档浓度对应 静止 / 悬停 / 拖动，跟原来一样逐级加重。 */
   background:color-mix(in srgb, var(--surface) 30%, transparent);
@@ -1429,7 +1429,7 @@ tr.sub-row.collapsed{display:none}
    现在：每行底部一条线 + 悬停整行变色 + 状态色优先于悬停色 */
 /* ===== 任务队列（Grid + 拖拽） =====
    列：勾选 / # / 抓手 / 路径 / 规则 / 文件 / 跳过 / 预计节省 / 状态 / 删除
-   数字三列分开（用户要求），行内只写值、含义在表头。 */
+   数字三列分开，行内只写值、含义在表头。 */
 .queue-grid{
   display:flex;flex-direction:column;
   flex:1 1 auto;min-height:0;
@@ -1834,7 +1834,7 @@ tr.sub-row.collapsed{display:none}
    display:flex 不能省：只有 justify-content/align-items 而没有 flex 容器，
    那两个属性是无效的，居中全靠行盒 —— 而中文墨迹在行盒里偏下。
    height 用行内统一高度，不再硬写 30 —— 它比同行的下拉(28)和
-   .btn.sm(28) 高 2px，整行看着就有高有低（2026-12-11 用户指出）。 */
+   .btn.sm(28) 高 2px，整行看着就有高有低。 */
 .btn[data-act="remove"],.btn[data-tact="remove"]{
   min-width:78px;width:78px;height:var(--row-ctrl-h);
   padding:0;display:inline-flex;justify-content:center;align-items:center;
@@ -2237,7 +2237,7 @@ tr.sub-row.collapsed{display:none}
 
 /* ④ 赞助卡片：静态双径向渐变。
    不做动效 —— 导航栏那圈跑马灯已经在吸引注意力，这里再动就重复了。
-   （曾经加过一圈旋转光带，转起来挺晃眼，用户要求去掉。） */
+   （曾经加过一圈旋转光带，转起来挺晃眼。） */
 .sponsor-card{
   position:relative;
   overflow:hidden;
@@ -2269,7 +2269,7 @@ tr.sub-row.collapsed{display:none}
   -webkit-text-fill-color:transparent;
 }
 
-/* ---- 两栏布局（2026-12-25 用户参考图）----
+/* ---- 两栏布局----
    左栏：标题 + 文案；中间竖线；右栏：渠道按钮（上）+ 二维码（下）。 */
 .sponsor-cols{position:relative;display:flex;gap:18px;align-items:stretch}
 .sponsor-left{flex:1 1 0;min-width:0}
@@ -2315,7 +2315,7 @@ tr.sub-row.collapsed{display:none}
 .sp-link:hover{color:var(--text);border-color:var(--accent);background:var(--accent-soft)}
 .sp-link-wrap{width:100%;height:100%;display:flex;flex-direction:column;align-items:center;gap:8px}
 .sp-link-hint{font-size:11.5px;color:var(--text-3);text-align:center;line-height:1.4}
-/* 完整网址（用户要求「显示下完整网址」）：小号等宽，可换行，不截断 */
+/* 完整网址：小号等宽，可换行，不截断 */
 .sp-link-url{font-size:11.5px;color:var(--text-2);text-align:center;line-height:1.4;
   word-break:break-all}
 

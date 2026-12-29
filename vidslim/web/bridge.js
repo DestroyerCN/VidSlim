@@ -630,7 +630,7 @@
   window.ruleDisplayName = ruleDisplayName;
 
   /* 原来这里渲染一行"28（高）：数值越小画质越高、体积越大"。
-     2026-12-04 用户要求去掉：这句话和滑条下面的"更高画质 / 更小体积"
+     这句话和滑条下面的"更高画质 / 更小体积"
      说的是同一件事，重复了。留个空函数，老调用点不用全改。 */
   function renderQualityHint() {}
   window.renderQualityHint = renderQualityHint;
@@ -1039,7 +1039,7 @@
         '</div>';
     }).join('');
 
-    /* 按钮显隐（2026-12-27 用户定）：
+    /* 按钮显隐：
        · 缺 ffmpeg（fatal 项不 ok）-> 显示「下载并安装」+「打开下载页手动下载」
        · ffmpeg 已就绪 -> 两个下载按钮都不显示（引导区整块隐藏）
        · 「移除安装文件」只在**有安装残留**时可用（走了 VidSlim 安装但残留了
@@ -2181,7 +2181,7 @@
       });
 
       // 整棵树（含根层）都没有视频 → 空文件夹 / 无视频可压。
-      // 直接红字提示，不创建路径行、不弹子目录窗（2026-12-18 用户要求）。
+      // 直接红字提示，不创建路径行、不弹子目录窗。
       var empties = plain.filter(function (x) {
         return x.probe && x.probe.empty;
       });
@@ -2590,7 +2590,7 @@
 
   /* ---------- 窗口拖放：挡住浏览器默认行为 ----------
      没有 preventDefault 的话，把文件夹拖到窗口上会触发 WebView2 的
-     默认导航 —— 打开该目录的索引页，整个界面被顶掉（2026-12-18 用户报）。
+     默认导航 —— 打开该目录的索引页，整个界面被顶掉。
      真正的路径由 pywebview 的 DOM API 拿（web_app._bind_window_drop），
      这里只管把默认动作拦住。 */
   function initDropGuard() {

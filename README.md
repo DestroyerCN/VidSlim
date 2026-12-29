@@ -414,11 +414,11 @@ _dev\venv313\Scripts\python _dev\build.py
 #    产物在 %TEMP%\VidSlim_build\dist\VidSlim\
 ```
 
-**版本标识规则**：日期 + 改动摘要，例如 `2026-12-06 · 恢复自动关机（11:10）`。
-不使用语义化版本号 —— 这是内部工具，按日期迭代更直观。
-
-**Version label format**: date plus a short summary, e.g. `2026-12-06 · 恢复自动关机（11:10）`.
-Semantic versioning is not used; this is an internal tool and date-based iteration is clearer.
+**版本号**：`主.次.修订`，唯一来源是 `vidslim/__init__.py` 的 `__version__`。
+每次迭代修订号 +1；主.次由维护者按发布节奏确定。版本变更同时更新 `CHANGELOG.md`。
+**Version**: `major.minor.patch`, single source in `vidslim/__init__.py`.
+Each iteration bumps the patch number; major/minor are set by the maintainer.
+Version changes also update `CHANGELOG.md`.
 
 **产物构成 | Build artifacts**：`VidSlim.exe`（约 5.6 MB）+ `_internal/`（约 32 MB，必须一起带走）
 + `bin/`（ffmpeg，须自行放置）。整个目录可任意移动，无需安装。

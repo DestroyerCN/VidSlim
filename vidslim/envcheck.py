@@ -208,7 +208,7 @@ def check() -> Dict[str, Any]:
 
 
 def _bin_exe_state() -> bool:
-    """bin/ 下是否两个 exe 都在（我们装的 / 用户放的都算）。"""
+    """bin/ 下是否两个 exe 都在（程序下载或用户手动放置）。"""
     for name in ("ffmpeg.exe", "ffprobe.exe"):
         if not os.path.isfile(os.path.join(config.BIN_DIR, name)):
             return False
@@ -328,7 +328,7 @@ def _collect_exes(root: str) -> List[tuple]:
 
 
 # --------------------------------------------------------------------------
-# 安装残留（2026-12-27 用户定：选项 B）
+# 安装残留（选项 B）
 # --------------------------------------------------------------------------
 # 「移除安装文件」只清安装过程留下的临时文件（下载的 7z、解压中间产物），
 # **绝不碰 bin/ 下的 ffmpeg.exe / ffprobe.exe** —— 那是依赖本体，删了软件

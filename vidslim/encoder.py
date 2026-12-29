@@ -313,7 +313,7 @@ def _quality_value(codec: str, cq: int) -> str:
     规则里的 cq 是**按 NVENC 的 0-51 标定**的。别的编码器量表不同
     （SVT-AV1 是 0-63），直接传会偏。
 
-    ⚠️ 不能一律线性拉伸（2026-12-13 code review 的 A-7）。
+    ⚠️ 不能一律线性拉伸。
     QUALITY_CQ_TABLE 里的 av1 是 23–51 —— 这是**在 NVENC 上挑的
     「肉眼还能看出差别」的区间**，不是 0–51 的百分比。把它按比例
     拉到 SVT-AV1 的 0–63 会得到 low=52、lowest=63：落在 SVT-AV1

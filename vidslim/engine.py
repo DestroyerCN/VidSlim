@@ -393,7 +393,7 @@ class FolderJob:
         **必须排除已经有终态的文件**：复用输出目录里的成品时，
         `plan.will_encode` 还是扫描时算的 True，但 status 已经改成
         DONE/SKIPPED 了。只看 plan 的话，界面会一直显示"还有 N 个待压缩"，
-        点开始却什么都不发生（2026-12-11 用户报的"任务无法开始"就是这个）。
+        点开始却什么都不发生。
         """
         if self.status == "done":
             return sum(1 for t in self.tasks if t.status == Status.DONE)
@@ -574,7 +574,7 @@ class Engine:
         self._batch_persisted = False
         # 本批次计划处理多少个文件。进度条按"本批次"算：
         # 复用的成品和历史跳过不该算进本次进度，否则一点开始就显示 91%
-        # （2026-12-11 用户提的）。start() 时按 pending 数量填。
+        # 。start() 时按 pending 数量填。
         self.batch_total = 0
 
     # ==================================================================
@@ -1043,9 +1043,9 @@ class Engine:
         ⚠️ 空闲时开头必须**清掉取消标志**：取消是给"当前这一批压缩"用的，
         扫完就该复位。否则用户暂停/停止之后再添加路径，`detect()` 一进来就
         return，所有文件都探测不到、被填成"已取消"，进而整批标成失败 ——
-        表现为"刚加的路径莫名有 4 个失败"（2026-11-27 用户报过）。
+        表现为"刚加的路径莫名有 4 个失败"。
 
-        ⚠️ 但**压缩中扫描绝不能清**（2026-12-13 code review 的 S-2）：
+        ⚠️ 但**压缩中扫描绝不能清**：
         这两个事件是 cancel() 与 wait() 的唯一依据。扫描线程
         （`_scan_worker_loop`）和压缩线程之间没有互斥，压缩时用户
         从草稿区点「加入压缩任务」就会走到这里。无条件清掉的后果：
@@ -1468,7 +1468,7 @@ class Engine:
                 # 参数换过就不能算完成。这里原来只问 is_done（记录在不在、
                 # 产物在不在），完全不看 rule_sig —— 于是用户把 CQ 从 34 调到 51
                 # 重扫一遍，仍然全判"之前已完成"，一个都不重压
-                # （2026-12-11 用户报的）。
+                # 。
                 #
                 # 空指纹单独处理：那是加这个字段之前留下的老记录，**不能**
                 # 因为"没见过"就全部重压（那会把老用户的历史成果全作废）。
@@ -1795,7 +1795,7 @@ class Engine:
         **为什么需要**：`self.jobs` 只活在内存里（没有 folders.json），
         重启后必然是空的；而队列任务存在 queue.json，界面上照样显示
         上次的 file_count，于是出现"界面正常、点开始没反应"
-        （2026-12-12 用户报的，日志是 start rejected reason=no_pending）。
+        。
 
         返回 True 表示至少补建了一条，调用方应放弃本次启动 ——
         扫描是异步的，等它扫完再由回调自动重新开始。
@@ -1879,7 +1879,7 @@ class Engine:
             # 队列任务的扫描结果（file_count 等）是上次写盘的，界面照样显示，
             # 但引擎侧没有 FolderJob、也就没有 tasks，这里会判成"没东西可压"
             # 直接拒绝，用户看到的就是"界面正常、点开始没反应"
-            # （2026-12-12 用户报的）。
+            # 。
             #
             # 处理：batch 里的路径在引擎里不存在就从磁盘补建一个，
             # 并按当前规则重扫一遍，再重新收集 pending。
@@ -1932,7 +1932,7 @@ class Engine:
         #
         # 这一整段原来在 hold 判断之前（和 locked.state 一起在锁内），
         # 于是 hold 一 return 就留下了「_running=True 但派发线程没起」的
-        # 中间态（2026-12-13 code review 的 S-3）：
+        # 中间态：
         #   · is_running 为真 → 再点「开始」被 already_running 拒掉
         #   · _finished 已 clear 且永不 set → wait() 永不返回，
         #     cli.py 的 `while not eng.wait(1.0)` 变成死循环
@@ -1964,7 +1964,7 @@ class Engine:
             # 进度条的分母 = 本批次**真要压缩**的文件数。
             # 原来用 len(pending)（含判定为不用压的），于是界面出现
             # 「0 / 27」而实际上只有 4 个要压 —— 那 23 个是"源已够小、
-            # 跳过"，它们不该占进度条的位置（2026-12-13 用户指出）。
+            # 跳过"，它们不该占进度条的位置。
             # 跳过的仍然会被派发、仍然走 _after_task，只是不推进这个计数。
             self.batch_total = sum(
                 1 for t in pending if t.plan and t.plan.will_encode)
@@ -2133,7 +2133,7 @@ class Engine:
         而 `remove_folder()` / `drop_job()` / `clear_folders()` 会在锁内
         pop / 替换这个列表。CPython 下并发迭代 + 删除不抛异常，但会
         **跳过元素** —— 表现为快照里少一条任务、界面闪一下
-        （2026-12-13 code review 的 M-6）。概率低但属于无保护共享状态。
+        。概率低但属于无保护共享状态。
 
         调用方拿到的是浅拷贝：列表本身安全了，元素对象仍然共享
         （它们是同一个 FolderJob，本来就是让界面读的）。
@@ -2209,7 +2209,7 @@ class Engine:
             # 当前这条任务跑完了：把它的耗时与硬件指标落盘。
             # 以前只在整轮 run_encode 结束时写一次 —— 多条任务连跑时
             # `_batch_paths` 清空后只剩最后一条，前几条的数据全丢，
-            # 报告页只剩「指标 —」（2026-12-21 用户报）。
+            # 报告页只剩「指标 —」。
             # 落盘后把统计清零，给下一条任务一轮干净的采样。
             # 记下已经写过：finally 里不再重复写同一份。
             self._persist_batch(set(self._batch_paths or ()))
@@ -2435,8 +2435,7 @@ class Engine:
             # 进度口径：**只数要压缩的**。
             # 跳过的不进分子也不进分母 —— 进度条上那行是「已压 / 可压缩」，
             # 把"判定为不用压"的文件也算进去，用户会看到 27 个待处理里
-            # 有 23 个瞬间完成（2026-12-13 用户指出：进度条应该是可压缩
-            # 的总数，不是压缩+跳过的总数）。
+            # 有 23 个瞬间完成。
             if task.status == Status.DONE:
                 self.done_count += 1
                 self.saved_bytes += task.saved_bytes
@@ -2581,7 +2580,6 @@ class Engine:
             # 用 _cancel_evt.wait 而不是 time.sleep：取消要能立刻穿透。
             # 裸 sleep 的话，用户点了取消还得等满 RETRY_DELAY_SEC，
             # 而 pool.shutdown(wait=True) 会一起等，表现为"点了没反应"
-            # （2026-12-13 code review 的补充项）。
             if self._cancel_evt.wait(config.RETRY_DELAY_SEC):
                 # wait 返回 True = 等待期间被 set 了 = 用户取消
                 task.status = Status.CANCELLED
@@ -2935,7 +2933,7 @@ class Engine:
         """
         失败处理：**不产出任何文件**，只记录失败原因。
 
-        为什么不再复制原文件（2026-11-27 用户定的）：
+        为什么不再复制原文件：
         以前失败会把原文件复制进输出目录并给它正式文件名，理由是
         "用户整批替换回去时不会少片子"。这个理由不成立 ——
         用户剪切回去覆盖的是**源目录**，而 VidSlim 从不动源文件，
@@ -3176,12 +3174,11 @@ class Engine:
             elapsed = self.elapsed_seconds()
             # 进度条按**本批次**算，不按"全部任务"：
             # all_tasks 里混着复用的成品和历史完成记录，一点开始就显示
-            # 91% 会让人以为跑了一大半（2026-12-11 用户提的）。
+            # 91% 会让人以为跑了一大半。
             # 没跑过（batch_total=0）就 0%，跑完按实际处理数收尾。
             # 没跑过（batch_total=0）的时候，分母不能是"全部任务数"——
             # 那会把判定为跳过的一起算进去（27 而不是 4），而且用户
-            # 取消勾选某条路径时这个数也不会变（2026-12-13 用户报的
-            # 第二个问题）。改成**按当前勾选状态实时数一遍要压的**。
+            # 取消勾选某条路径时这个数也不会变。改成**按当前勾选状态实时数一遍要压的**。
             if self.batch_total:
                 shown_total = self.batch_total
                 shown_done = self.done_count
@@ -3387,7 +3384,7 @@ class Engine:
             # 已完成的被漏过去，于是又 add_folder 建出一条只有空壳的 job。
             # 那条空 job 会把报告页的历史行（ghost）顶掉：行变成
             # 「0 文件 0 成功 0 跳过」、没有生成时间，点进去也是空的
-            # （2026-12-21 用户报：删了 vsOutput 后报告全空）。
+            # 。
             if (self.job_store.get_draft(path)
                     or self.job_store.task_of_path(path) is not None):
                 continue

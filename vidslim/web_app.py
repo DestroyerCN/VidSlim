@@ -709,7 +709,7 @@ class WebApp:
         真正的收尾（停推送线程、释放单实例守卫、写退出日志）在 main() 的
         finally 里，销毁窗口后 webview.start() 返回就会走到那里。
         这里**不要**重复做那些 —— 两处都做会让守卫提前 close，
-        新进程抢占时判定出错（历史问题，详见 CHANGELOG.md 附录 A0 的重启双窗口条目）。
+        新进程抢占时判定出错（历史问题）。
         """
         self._shutdown_quietly_flag = True
         self._remember_geometry()
@@ -917,7 +917,7 @@ def _check_ffmpeg_or_explain() -> bool:
     本程序不捆绑 ffmpeg，用户拿到的是一个空 bin 目录。以前没有任何前置
     检查，界面照常打开、路径能加、扫描也行 —— 直到点开始压缩才失败，
     而且错误埋在日志里，用户完全不知道是"少放了两个 exe"
-    （2026-12-13 用户提出这个场景）。
+    。
 
     返回 True 表示可以继续启动。
     """

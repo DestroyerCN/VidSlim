@@ -154,7 +154,7 @@ def build_package(note: str = "") -> Dict[str, Any]:
     打一个诊断包到桌面，返回路径。
 
     参数 note 是用户填的描述，会写成 report.txt 放进包里 ——
-    用户忘了在聊天里说，我们也能从包里看到。
+    用户忘记说明时也能从包里看到。
     """
     info = environment_summary()
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")

@@ -546,7 +546,7 @@
         '<path d="M4.6 8.2 L7 10.6 L11.6 5.4" class="pick-tick"/></svg></button>';
     }
 
-    // ---- 抓手：放在压缩规则左边（用户要求这个位置试手感） ----
+    // ---- 抓手：放在压缩规则左边 ----
     var grip = sortable
       ? '<span class="grip" data-grip title="' + esc(t('web.queue.drag_hint')) +
         '"><svg viewBox="0 0 8 14" aria-hidden="true">' +

@@ -111,7 +111,7 @@ def _quarantine_broken(path: str) -> str:
         # 改名失败（文件被别的进程占着、目录只读等）。
         # 返回空串让调用方知道"没留成档"，此时**不能**再当作
         # "没有历史"继续往下走 —— 文件还在原位，下一次 save() 会
-        # 直接覆盖它，正是这个函数要避免的事（code review M-5）。
+        # 直接覆盖它，正是这个函数要避免的事。
         return ""
     _prune_broken(path)
     return dest
@@ -123,8 +123,7 @@ def _prune_broken(path: str, keep: int = 3) -> None:
 
     不加这一步的话，频繁崩溃的用户会线性堆积隔离文件 ——
     仓库根目录那个 11-27 的 148KB 文件就是这么留下来的
-    （2026-12-13 code review 的 M-4）。删的是我们自己生成的
-    隔离副本，不是用户数据；最近 3 份足够事后捞。
+    删的是程序自己生成的隔离副本，不是用户数据；最近 3 份足够事后捞。
     """
     try:
         folder = os.path.dirname(path) or "."
@@ -383,7 +382,7 @@ class TaskState:
         self._dirty = False
         # 只读保护：原文件读不出/版本不符、且改名隔离也失败时置位。
         # 这种状态下 save() 一律跳过，避免用空内存覆盖掉可能还完整的
-        # 原文件（code review M-5）。
+        # 原文件。
         self._readonly = False
         # 同 SampleCache：save() 序列化 completed 时，扫描线程可能正在
         # 读、处理线程正在 mark_done，需要加锁避免迭代中被改。
@@ -403,7 +402,7 @@ class TaskState:
                 else:
                     # 改名失败 = 原文件还在原位。此时若继续按"没有历史"
                     # 往下走，下一次 save() 会直接覆盖它 —— 正是要避免的
-                    # 事（code review M-5）。宁可这次会话不写盘。
+                    # 事。宁可这次会话不写盘。
                     self._readonly = True
                     logger.warn("state.json 隔离失败，本次会话改为只读，"
                                 "不覆盖原文件：%s" % self.path)
@@ -412,7 +411,7 @@ class TaskState:
             # 版本对不上（升级后第一次启动，或文件被旧版本写过）。
             # 以前这里直接 return，内存保持空 —— 接着第一次 save()
             # 就用空状态覆盖了旧的完整记录（完成记录、批次数据全丢）。
-            # 和 SampleCache 对齐：先留档再说（code review M-3）。
+            # 和 SampleCache 对齐：先留档再说。
             kept = _quarantine_broken(self.path)
             if kept:
                 logger.warn("state.json 版本不是 %s，已保留为 %s"
@@ -444,7 +443,7 @@ class TaskState:
                 return
             if self._readonly:
                 # 原文件没能隔离出去，还在原位。这时候写盘就是用空状态
-                # 覆盖它 —— 宁可这次会话的改动不落盘（code review M-5）。
+                # 覆盖它 —— 宁可这次会话的改动不落盘。
                 return
             _write_json_atomic(self.path, {
                 "version": STATE_VERSION,

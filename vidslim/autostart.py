@@ -16,7 +16,7 @@
 
 ⚠️ COM 与 Python 线程
     本模块的调用都发生在主线程（界面线程）的同步调用里，
-    不从这里起线程、也不在回调里调 —— 见 CHANGELOG.md 附录中 ctypes+tkinter 的教训。
+    不从这里起线程，也不在回调里调用。
 """
 
 import os

@@ -325,7 +325,7 @@ class Bridge:
         jobs = [self._job(j, raw) for j in self.engine.jobs_snapshot()]
         # 引擎里没有、但 state.json 里有完成记录的路径也要列出来 ——
         # 报告页是"翻历史"的地方，不能因为重启丢了内存对象就一片空白
-        # （2026-12-13 用户报：昨晚压完都成功，报告页却是空的）。
+        # 。
         jobs.extend(self._ghost_jobs(jobs, raw))
 
         totals = raw.get("totals") or {}
@@ -433,7 +433,7 @@ class Bridge:
 
         用途：报告页要能翻历史。self.jobs 是内存对象，重启即空，
         而报告数据是持久的 —— 只列 jobs 的话重启之后报告页就只剩空的
-        （2026-12-13 用户报的）。
+        。
 
         数据源两级：
         1. **batches**（首选）：每批带耗时和硬件指标，同路径跑两次是两行
@@ -460,8 +460,7 @@ class Bridge:
             # 这条路径已经在 existing（本轮引擎里还真有 job）里了 →
             # 不能再造一条 ghost，否则同一个路径在报告列表出现两行。
             # 以前只在下面 completed 聚合分支做了这个判断，batch 分支漏了
-            # （2026-12-23 用户「没看到曲线」时查出来的：点中的是 job 那行
-            # 没有 hw，有数据的 batch 行在下面）。
+            # 。
             if path in have:
                 continue
             out.append({
@@ -733,7 +732,7 @@ class Bridge:
         """
         选中文件夹后判断要不要弹"选择子目录"的窗口。
 
-        用户定的规则：任何方式添加路径时都先看一遍 ——
+        任何方式添加路径时都先看一遍 ——
         下面如果有含视频的子目录（不含 vsOutput）就弹窗，否则直接添加。
 
         返回 needs_pick=False 时调用方直接 add_folder，不要多弹一个窗。
@@ -752,7 +751,7 @@ class Bridge:
 
         if not need:
             # 整棵树（含根层）都没有视频 → 空文件夹 / 没有可压的东西。
-            # 拖入时前端据此直接红字提示、不建草稿行（2026-12-18 用户要求）。
+            # 拖入时前端据此直接红字提示、不建草稿行。
             try:
                 empty = not subdirs_mod.has_any_video(path)
             except Exception:
@@ -1484,7 +1483,7 @@ class Bridge:
         #
         # 预估体积在 task.plan.**skip**.estimated_size 上，不是 plan.estimated_size。
         # 原来读的是后者（Plan 没这个字段），getattr 兜底成 0，于是
-        # 每个文件都返回 0 —— 界面那一列永远显示「0 B」（2026-12-11 用户报的）。
+        # 每个文件都返回 0 —— 界面那一列永远显示「0 B」。
         # 这里和 FolderJob.estimated_size 用同一个取值路径，两处口径必须一致。
         def _est(t):
             if not t.plan or not t.plan.will_encode:
@@ -1499,7 +1498,7 @@ class Bridge:
 
         # 这条路径有没有活可干（全都已压过 / 全都压不动就是没有）。
         # **只在加入队列这一刻判断一次**，之后不强制 —— 用户想勾回去、
-        # 想拖上去都随他（2026-12-12 用户要求的）。
+        # 想拖上去都随他。
         #
         # 两种都要归位，不能只管无活的：
         #   无活的 → 沉到队尾
@@ -1681,7 +1680,7 @@ class Bridge:
 
     def create_files_task(self, files: List[str], rule_id: str = "") -> Dict[str, Any]:
         """
-        拖拽视频文件后的「直接创建任务」（2026-12-18 用户要求）。
+        拖拽视频文件后的「直接创建任务」。
 
         文件必须：都是存在的视频、且来自同一个文件夹。
         建一条只含这几个文件的 job（only_files），扫描完立刻成队列任务，
@@ -1723,7 +1722,7 @@ class Bridge:
             new_id = self._finish_enqueue(j, rule)
             if not new_id:
                 return
-            # 老大要求"直接开始采样"—— 扫描完成后自动开跑。
+            # 扫描完成后自动开始采样。
             # 仅在没在跑、没暂停时自动启动，否则交给用户手动点开始
             # （避免打断正在进行的批处理）。
             try:
@@ -1893,7 +1892,7 @@ class Bridge:
             # 这时用 file_count - skip_count —— skip_count 是扫描时存下的
             # "这次不用动"的总数（跳过的 + 复用成品的），相减就是还要压的。
             # 直接返回 0 会让"可压缩"永远显示 0，而总数里明明有活干
-            # （2026-12-12 用户看到的：54 个文件、跳过 37、可压缩 0，差 17 个）。
+            # 。
             return max(0, int(t.file_count or 0) - int(t.skip_count or 0))
 
         return {
@@ -2398,7 +2397,7 @@ class Bridge:
         except Exception as exc:
             # 保存失败时内存已改、磁盘没改 —— 下次启动会回到那个不可用的
             # 旧值，用户会以为"又坏了"。而且原来这里连日志都没有，
-            # 排查时完全看不出规则被改过（code review A-4）。
+            # 排查时完全看不出规则被改过。
             logger.warn("规则回退后保存失败，已回滚内存：%s" % exc)
             rule.encoder, rule.encoder_mode = prev_encoder, prev_mode
 
@@ -2820,7 +2819,7 @@ class Bridge:
             # 引擎里没有这条路径（重启后 queue.json 恢复了任务，但 jobs
             # 是内存对象，没重建）。这时从 state.json 的完成记录凑一份报告，
             # 否则「查看报告」返回 ok:false，前端静默什么都不显示 ——
-            # 看起来就是"按钮点不了"（2026-12-11 用户报的）。
+            # 看起来就是"按钮点不了"。
             # task_id 在多批次场景下是批次 id，交给 _report_from_state
             # 按它挑出对应的那一条（否则同路径点哪行都是同一份报告）。
             return self._report_from_state(path, task_id)
