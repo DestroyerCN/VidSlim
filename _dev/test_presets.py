@@ -157,6 +157,11 @@ check("套 3 点预设", presets.apply_sample_preset(pr, "3 点")
       and pr.sample_clips == 3 and pr.sample_positions == [0.15, 0.5, 0.85]
       and abs(pr.sample_duration - 10.0) < 1e-9
       and presets.sample_preset_of(pr) == "3 点")
+# 改时长不切模式：3 点预设下改时长后仍算 3 点预设
+pr.sample_duration = 8.0
+check("3 点预设下改时长仍是 3 点", presets.sample_preset_of(pr) == "3 点",
+      presets.sample_preset_of(pr))
+pr.sample_duration = 10.0
 check("套 4 点预设", presets.apply_sample_preset(pr, "4 点")
       and pr.sample_clips == 4 and pr.sample_duration == 10.0
       and pr.sample_positions == [0.1, 0.37, 0.63, 0.9],

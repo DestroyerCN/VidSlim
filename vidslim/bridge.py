@@ -2185,11 +2185,12 @@ class Bridge:
             logger.warn("set_rule_field failed: " + traceback.format_exc(limit=3))
             return {"ok": False, "message": "值不合法"}
 
-        # 只改点数/点位/时长时自动进入自定义（sample_preset / sample_custom
-        # 两个字段的开关已在上面处理完毕，不再动）。
+        # 只改点数/点位时自动进入自定义（sample_preset / sample_custom 两个
+        # 字段的开关已在上面处理完毕，不再动）。每段时长与点数/预设无关，
+        # 不切模式 —— 在 2 点/4 点下改时长仍留在该预设。
         # 注意：自定义模式下 custom_clips / custom_positions 是权威来源，
         # 只改 sample_clips 不更新它的话会被 sanitize 拉回旧值 —— 这里同步过去。
-        if field_name in ("sample_clips", "sample_positions", "sample_duration"):
+        if field_name in ("sample_clips", "sample_positions"):
             rule.sample_custom = True
             if field_name == "sample_clips":
                 rule.custom_clips = int(rule.sample_clips)
