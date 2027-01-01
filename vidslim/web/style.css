@@ -1193,6 +1193,34 @@ tr.sub-row.collapsed{display:none}
   display:flex;align-items:center;justify-content:center;line-height:1;
 }
 
+/* ---------- 采样方案控件（点位可拖的轨道） ---------- */
+.sample-block{display:flex;flex-direction:column;gap:10px;margin-bottom:16px}
+.sample-head{display:flex;align-items:center;gap:6px}
+.sample-title{font-size:12px;color:var(--text-2)}
+.sample-block .seg{display:flex;flex:none}
+.sample-block .seg button{flex:1 1 0}
+.sample-track-wrap{position:relative;padding:18px 0 4px}
+.sample-track{position:relative;height:28px;cursor:pointer;user-select:none}
+.sample-line{position:absolute;left:0;right:0;top:50%;height:4px;margin-top:-2px;border-radius:2px;background:var(--card-2)}
+.sample-dot{position:absolute;top:50%;width:14px;height:14px;margin:-7px 0 0 -7px;border-radius:50%;background:var(--accent);border:2px solid var(--panel);box-shadow:0 0 0 1px var(--accent);cursor:grab;transition:transform .12s}
+.sample-dot:hover{transform:scale(1.15)}
+.sample-dot.dragging{cursor:grabbing;transform:scale(1.25)}
+.sample-dot.removing{background:var(--err);box-shadow:0 0 0 1px var(--err)}
+.sample-dot-label{position:absolute;top:-16px;font-size:11px;color:var(--text-2);white-space:nowrap;pointer-events:none;font-variant-numeric:tabular-nums}
+.sample-block.locked .sample-dot{cursor:default;opacity:.6;pointer-events:none}
+.sample-tip{position:absolute;top:0;font-size:11.5px;color:var(--text-2);background:var(--panel);border:1px solid var(--border-soft);border-radius:6px;padding:2px 7px;pointer-events:none;display:none;white-space:nowrap;z-index:3}
+.sample-tip.show{display:block}
+.sample-meta{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.sample-count{font-size:11.5px;color:var(--text-3)}
+.sample-duration{display:flex;align-items:center;gap:8px;font-size:11.5px;color:var(--text-3)}
+.sample-dur-label{color:var(--text-3)}
+.sample-dur-step{display:inline-flex;align-items:center;gap:6px}
+.sample-dur-btn{width:22px;height:22px;border-radius:5px;border:1px solid var(--border);background:var(--card);color:var(--text-2);cursor:pointer;line-height:1;font-size:13px}
+.sample-dur-btn:hover{background:var(--card-2)}
+.sample-dur-val{min-width:22px;text-align:center;font-size:12px;color:var(--text);font-variant-numeric:tabular-nums}
+.sample-dur-unit{font-size:11px;color:var(--text-3)}
+.sample-block.locked .sample-dur-btn{opacity:.45;cursor:not-allowed}
+
 .cq-input{
   display:flex;align-items:center;gap:9px;
   width:100%;min-width:0;flex-wrap:nowrap;

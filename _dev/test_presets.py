@@ -134,9 +134,9 @@ check("声道兜回 stereo", fixed.audio_channels == "stereo")
 check("烧字幕降级为内封", fixed.subtitle == "mov_text")
 check("跳过门槛夹到 1.6", abs(fixed.skip_factor - 1.6) < 1e-9)
 check("最小收益夹到 0", abs(fixed.min_saving) < 1e-9)
-check("采样段数夹到 3", fixed.sample_clips == 3)
-check("采样时长夹到 60", abs(fixed.sample_duration - 60.0) < 1e-9)
-check("采样点补齐到 3 个", len(fixed.sample_positions) == 3)
+check("采样段数夹到 5", fixed.sample_clips == 5)
+check("采样时长夹到 25", abs(fixed.sample_duration - 25.0) < 1e-9)
+check("采样点补齐到 5 个", len(fixed.sample_positions) == 5)
 check("只降不升强制开", fixed.no_upscale is True)
 check("帧率策略强制减半", fixed.fps_mode == "halve")
 check("每次夹取都有说明", len(notes) >= 10, f"只有 {len(notes)} 条")
@@ -247,6 +247,7 @@ for label, mutate in (
         ("改档位", lambda r: r.set_quality_tier("medium")),
         ("改清晰度", lambda r: setattr(r, "short_side", 720)),
         ("改采样段数", lambda r: setattr(r, "sample_clips", 3)),
+        ("改采样位置", lambda r: setattr(r, "sample_positions", [0.2, 0.8])),
 ):
     variant = presets.default_rule()
     mutate(variant)

@@ -638,6 +638,8 @@
   function renderRulePane(data) {
     RULE_STATE = data;
     const rule = data.rule || {};
+    // 切规则 / 整包刷新时清掉采样预设的本地覆盖，跟随后端判定
+    window.__samplePresetLocal = '';
 
     // 左侧规则列表：只往 #rule-list 里写，按钮和计数固定在底部不参与重排
     const list = document.getElementById('rule-list');
@@ -766,6 +768,9 @@
 
     // 输出位置：互斥单选 + 目标目录（只读显示）
     renderOutputMode(rule);
+
+    // 采样方案：预设分段 + 轨道点位
+    renderSampleBlock(rule);
   }
 
   /* 输出位置：源文件夹 / 指定目录 二选一 */
@@ -801,6 +806,217 @@
     }
   }
 
+  /* ============ 采样方案（轨道控件） ============
+     行内点轨道：点空白新建 / 拖圆点移动 / 拖出轨道移除。
+     读写的是规则字段 sample_clips / sample_duration / sample_positions。
+     预设命中时（sample_preset !== 'custom'）整个控件锁定只读。 */
+  var SAMPLE_MIN = 1, SAMPLE_MAX = 5, SAMPLE_DUR_MIN = 5, SAMPLE_DUR_MAX = 25;
+  var SAMPLE_GAP = 0.08;
+  function clampN(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+
+  function renderSampleBlock(rule) {
+    rule = rule || {};
+    var block = document.getElementById('sample-block');
+    var track = document.getElementById('sample-track');
+    if (!block || !track) return;
+    var preset = rule.sample_preset || 'custom';
+    // 本地状态覆盖：用户刚点了「自定义」/ 拖了点，后端 snapshot 里还是旧 preset
+    if (window.__samplePresetLocal && window.__samplePresetLocal !== '') {
+      preset = window.__samplePresetLocal;
+      rule.sample_preset = preset;
+    }
+    var locked = preset !== 'custom';
+    block.classList.toggle('locked', locked);
+
+    var seg = document.getElementById('seg-sample');
+    if (seg) {
+      seg.querySelectorAll('button').forEach(function (b) {
+        b.classList.toggle('active', b.dataset.value === preset);
+      });
+    }
+
+    var pos = (rule.sample_positions || []).map(function (x) { return Number(x); });
+    var dur = Number(rule.sample_duration != null ? rule.sample_duration : 20);
+    var clips = Number(rule.sample_clips != null ? rule.sample_clips : pos.length);
+
+    // 轨道上的点
+    Array.prototype.slice.call(track.querySelectorAll('.sample-dot, .sample-dot-label'))
+      .forEach(function (el) { el.remove(); });
+    pos.forEach(function (p, i) {
+      var d = document.createElement('div');
+      d.className = 'sample-dot';
+      d.dataset.idx = String(i);
+      d.style.left = (clampN(p, 0, 1) * 100) + '%';
+      track.appendChild(d);
+      var lb = document.createElement('span');
+      lb.className = 'sample-dot-label';
+      lb.dataset.idx = String(i);
+      lb.style.left = (clampN(p, 0, 1) * 100) + '%';
+      lb.textContent = Math.round(p * 100) + '%';
+      track.appendChild(lb);
+    });
+
+    var cnt = document.getElementById('sample-count');
+    if (cnt) {
+      cnt.textContent = (typeof t === 'function'
+        ? (t('rules.sample.count', { n: clips }) || '')
+        : '') || ('采样点 ' + clips + ' 个');
+    }
+    var durVal = document.getElementById('sample-dur-val');
+    if (durVal) durVal.textContent = String(Math.round(dur));
+  }
+
+  /* 点轨道空白：在点击位置新建一个采样点（上限 5 个） */
+  function onSampleTrackClick(ev) {
+    var track = document.getElementById('sample-track');
+    if (!track) return;
+    var rule = (RULE_STATE && RULE_STATE.rule) || {};
+    if ((rule.sample_preset || 'custom') !== 'custom') return;
+    if (ev.target && ev.target.closest && ev.target.closest('.sample-dot')) return;
+    var rect = track.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    var p = clampN((ev.clientX - rect.left) / rect.width, 0.02, 0.98);
+    var pos = (rule.sample_positions || []).map(function (x) { return Number(x); });
+    if (pos.length >= SAMPLE_MAX) return;
+    pos.push(p);
+    pos.sort(function (a, b) { return a - b; });
+    commitSamplePositions(pos);
+  }
+
+  /* 拖圆点：移动（实时显示百分比），拖出轨道移除 */
+  function onSampleDotPointerDown(ev) {
+    var dot = ev.target && ev.target.closest ? ev.target.closest('.sample-dot') : null;
+    if (!dot) return;
+    var rule = (RULE_STATE && RULE_STATE.rule) || {};
+    if ((rule.sample_preset || 'custom') !== 'custom') return;
+    var track = document.getElementById('sample-track');
+    var tip = document.getElementById('sample-tip');
+    if (!track) return;
+    var idx = Number(dot.dataset.idx);
+    var pos = (rule.sample_positions || []).map(function (x) { return Number(x); });
+    var rect = track.getBoundingClientRect();
+    var dragging = true;
+    var willRemove = false;
+
+    function onMove(e) {
+      if (!dragging) return;
+      var dy = e.clientY - (rect.top + rect.height / 2);
+      willRemove = Math.abs(dy) > 22;          // 离开轨道上下足够远 = 移除
+      dot.classList.toggle('removing', willRemove);
+      if (willRemove) {
+        if (tip) tip.classList.remove('show');
+        return;
+      }
+      var p = clampN((e.clientX - rect.left) / rect.width, 0.02, 0.98);
+      pos[idx] = p;
+      dot.style.left = (p * 100) + '%';
+      var lb = track.querySelector('.sample-dot-label[data-idx="' + idx + '"]');
+      if (lb) { lb.style.left = (p * 100) + '%'; lb.textContent = Math.round(p * 100) + '%'; }
+      if (tip) {
+        tip.textContent = Math.round(p * 100) + '%';
+        tip.style.left = (p * 100) + '%';
+        tip.classList.add('show');
+      }
+    }
+    function onUp() {
+      if (!dragging) return;
+      dragging = false;
+      dot.classList.remove('dragging', 'removing');
+      document.removeEventListener('pointermove', onMove);
+      document.removeEventListener('pointerup', onUp);
+      if (tip) tip.classList.remove('show');
+      if (willRemove) {
+        pos.splice(idx, 1);
+        if (pos.length < SAMPLE_MIN) return;   // 下限 1 个：不许删掉最后一个
+        commitSamplePositions(pos);
+        return;
+      }
+      pos.sort(function (a, b) { return a - b; });
+      commitSamplePositions(pos);
+    }
+    dot.classList.add('dragging');
+    dot.setPointerCapture && dot.setPointerCapture(ev.pointerId);
+    document.addEventListener('pointermove', onMove);
+    document.addEventListener('pointerup', onUp);
+    ev.preventDefault();
+  }
+
+  /* 提交点位：合并重叠后一次性写 sample_positions（顺带清 sample_preset → custom） */
+  function commitSamplePositions(pos) {
+    var rule = (RULE_STATE && RULE_STATE.rule) || {};
+    // 最小间距：相邻太近的点互相推开
+    var out = pos.map(function (x) { return Number(x); })
+                  .sort(function (a, b) { return a - b; });
+    for (var i = 1; i < out.length; i++) {
+      if (out[i] - out[i - 1] < SAMPLE_GAP) out[i] = Math.min(0.98, out[i - 1] + SAMPLE_GAP);
+    }
+    for (var j = out.length - 2; j >= 0; j--) {
+      if (out[j + 1] - out[j] < SAMPLE_GAP) out[j] = Math.max(0.02, out[j + 1] - SAMPLE_GAP);
+    }
+    out = out.map(function (x) { return Math.round(x * 1000) / 1000; });
+    if (RULE_STATE && RULE_STATE.rule) RULE_STATE.rule.sample_preset = 'custom';
+    if (out.length !== Number(rule.sample_clips || 0)) {
+      window.applyRuleField('sample_clips', out.length, String(out.length));
+    }
+    window.applyRuleField('sample_positions', out, '采样点位置');
+  }
+
+  /* 点预设按钮：把预设的三元组一次写进规则；「自定义」不写值 */
+  window.applySamplePreset = function (key) {
+    if (key === 'custom') {
+      // 自定义：只切本地状态（后端没有这个字段），不改点位
+      if (RULE_STATE && RULE_STATE.rule) RULE_STATE.rule.sample_preset = 'custom';
+      window.__samplePresetLocal = 'custom';
+      renderSampleBlock((RULE_STATE && RULE_STATE.rule) || {});
+      setRuleDirty(true);
+      return;
+    }
+    window.__samplePresetLocal = '';
+    var MAP = {
+      '2 点': { clips: 2, dur: 20, pos: [0.15, 0.85] },
+      '3 点': { clips: 3, dur: 20, pos: [0.15, 0.5, 0.85] },
+      '1 点': { clips: 1, dur: 20, pos: [0.5] }
+    };
+    var v = MAP[key];
+    if (!v) return;
+    window.applyRuleField('sample_clips', v.clips, String(v.clips));
+    window.applyRuleField('sample_duration', v.dur, String(v.dur));
+    window.applyRuleField('sample_positions', v.pos, 'pred');
+  };
+
+  /* 每段时长 +/- 按钮（1 秒步进，5~25） */
+  function bindSampleEvents() {
+    var block = document.getElementById('sample-block');
+    if (!block || block.dataset.bound) return;
+    block.dataset.bound = '1';
+    var track = document.getElementById('sample-track');
+    if (track) {
+      track.addEventListener('click', onSampleTrackClick);
+      track.addEventListener('pointerdown', onSampleDotPointerDown);
+    }
+    var seg = document.getElementById('seg-sample');
+    if (seg) {
+      seg.addEventListener('click', function (e) {
+        var b = e.target.closest('button');
+        if (!b) return;
+        if (typeof window.applySamplePreset === 'function') window.applySamplePreset(b.dataset.value);
+      });
+    }
+    var dec = document.getElementById('sample-dur-dec');
+    var inc = document.getElementById('sample-dur-inc');
+    function step(delta) {
+      var rule = (RULE_STATE && RULE_STATE.rule) || {};
+      if ((rule.sample_preset || 'custom') !== 'custom') return;
+      var cur = Number(rule.sample_duration != null ? rule.sample_duration : 20);
+      var next = clampN(cur + delta, SAMPLE_DUR_MIN, SAMPLE_DUR_MAX);
+      if (next === cur) return;
+      window.applyRuleField('sample_duration', next, String(next));
+    }
+    if (dec && !dec.dataset.bound) { dec.dataset.bound = '1'; dec.addEventListener('click', function () { step(-1); }); }
+    if (inc && !inc.dataset.bound) { inc.dataset.bound = '1'; inc.addEventListener('click', function () { step(1); }); }
+  }
+
+
   /* 拼路径：浏览器侧不做系统判断，简单处理分隔符即可 */
   function joinPath(base, name) {
     if (!base) return '';
@@ -828,6 +1044,8 @@
     // 先按当前状态渲染一次 —— 规则面板要等后端返回才填值，
     // 在它之前这一行会是空的（用户看到一片空白）。
     renderOutputMode((RULE_STATE && RULE_STATE.rule) || {});
+    bindSampleEvents();
+    renderSampleBlock((RULE_STATE && RULE_STATE.rule) || {});
   }
 
   /* 选目录 → 存盘。取消选择时界面回滚到原状态 */
@@ -1265,6 +1483,10 @@
       // 否则切了模式、选了目录，下面那行还停在旧内容。
       if (key === 'output_mode' || key === 'output_dir') {
         renderOutputMode(r.rule);
+      }
+      if (key === 'sample_clips' || key === 'sample_duration'
+          || key === 'sample_positions' || key === 'sample_preset') {
+        renderSampleBlock(r.rule);
       }
     });
   };

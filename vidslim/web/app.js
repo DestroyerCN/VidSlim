@@ -1320,7 +1320,7 @@ document.querySelectorAll('[data-seg]:not(.disabled-row)').forEach(seg=>{
       b.classList.add('active');
       const key = seg.dataset.key;
       // 规则页的分段（quality / encoder）自带值，交给 bridge 处理
-      if(!key || seg.id === 'seg-quality' || seg.id === 'seg-encoder') return;
+      if(!key || seg.id === 'seg-quality' || seg.id === 'seg-encoder' || seg.id === 'seg-sample') return;
       if(typeof applySetting === 'function'){
         applySetting(key, b.dataset.value, b.textContent.trim());
       }

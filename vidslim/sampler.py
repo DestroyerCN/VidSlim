@@ -38,7 +38,11 @@ class SampleResult:
 
 def _pick_positions(duration: float, count: int, clip_len: float,
                     fractions: Optional[List[float]] = None) -> List[float]:
-    """挑采样起点，避开片头片尾（那里常是纯黑或标题）。"""
+    """挑采样起点，避开片头片尾（那里常是纯黑或标题）。
+
+    会按顺序从左到右放点；某个点放不下（累计时长超出视频长度）就跳过它。
+    一个都放不下时，至少保留第一个点（尽量缩短时长去采）。
+    """
     if duration <= 0:
         return []
 
@@ -47,13 +51,19 @@ def _pick_positions(duration: float, count: int, clip_len: float,
         return [0.0]
 
     max_start = max(0.0, duration - clip_len)
+    fracs = (fractions or list(config.SAMPLE_POSITIONS))[:max(1, count)]
     positions: List[float] = []
-    for frac in (fractions or list(config.SAMPLE_POSITIONS))[:max(1, count)]:
+    used = 0.0
+    for frac in fracs:
         start = min(duration * frac, max_start)
         # 与已选位置太近就跳过（短片时几个采样点可能撞一起）
         if any(abs(start - p) < clip_len * 0.8 for p in positions):
             continue
+        # 累计已采时长 + 这一段会不会超出视频长度 → 放下一个就跳过它
+        if positions and used + clip_len > duration + 1e-6:
+            continue
         positions.append(start)
+        used += clip_len
 
     if not positions:
         positions.append(min(duration * 0.5, max_start))

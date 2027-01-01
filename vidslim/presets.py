@@ -116,6 +116,40 @@ QUALITY_LABELS = {
 }
 
 
+# 采样方案预设：界面上的分段按钮对应这几组。
+# 顺序即界面顺序；最后一项是「自定义」。
+# 相邻采样点的最小间距（比例）：防止两点贴在一起采到同一段
+SAMPLE_MIN_GAP = 0.08
+
+SAMPLE_PRESETS = (
+    ("2 点", 2, 20.0, [0.15, 0.85]),
+    ("3 点", 3, 20.0, [0.15, 0.5, 0.85]),
+    ("1 点", 1, 20.0, [0.5]),
+)
+
+
+def sample_preset_of(rule: "Rule") -> str:
+    """当前规则的采样设置命中哪个预设；不命中返回 "custom"。"""
+    clips = int(rule.sample_clips)
+    dur = float(rule.sample_duration)
+    pos = [round(float(p), 4) for p in (rule.sample_positions or [])]
+    for key, c, d, ps in SAMPLE_PRESETS:
+        if clips == c and abs(dur - d) < 1e-9 and pos == [round(x, 4) for x in ps]:
+            return key
+    return "custom"
+
+
+def apply_sample_preset(rule: "Rule", key: str) -> bool:
+    """把预设的采样方案写进规则。未知 key 返回 False。"""
+    for k, c, d, ps in SAMPLE_PRESETS:
+        if k == key:
+            rule.sample_clips = c
+            rule.sample_duration = d
+            rule.sample_positions = list(ps)
+            return True
+    return False
+
+
 def _build_quality_table() -> Dict[str, Dict[str, int]]:
     """
     三档 CQ 查表。
@@ -217,6 +251,8 @@ class Rule:
     skip_action: str = "skip"      # 跳过后：skip 不生成 / copy 原样复制 / remux 转 MP4
 
     # ---- 采样 ----
+    # 三个字段绑定成「采样方案」：段数 / 每段时长 / 点位比例。
+    # 段数 1~5，时长 5~25 秒，点位互不重叠且按升序存。
     sample_clips: int = 2
     sample_duration: float = 20.0
     sample_positions: List[float] = field(default_factory=lambda: [0.15, 0.85])
@@ -536,23 +572,32 @@ def sanitize(rule: Rule) -> Tuple[Rule, List[str]]:
         note("跳过处理", rule.skip_action, config.SKIP_ACTION)
         rule.skip_action = str(config.SKIP_ACTION)
 
-    clips = int(_clamp(int(rule.sample_clips), 1, 3))
+    clips = int(_clamp(int(rule.sample_clips), 1, 5))
     if clips != rule.sample_clips:
         note("采样段数", rule.sample_clips, clips)
         rule.sample_clips = clips
 
-    duration = float(_clamp(float(rule.sample_duration), 5.0, 60.0))
+    duration = float(_clamp(float(rule.sample_duration), 5.0, 25.0))
     if abs(duration - rule.sample_duration) > 1e-9:
         note("每段时长", rule.sample_duration, duration)
         rule.sample_duration = duration
 
-    positions = [float(_clamp(float(p), 0.02, 0.98))
-                 for p in (rule.sample_positions or [])][:rule.sample_clips]
+    positions = sorted(float(_clamp(float(p), 0.02, 0.98))
+                       for p in (rule.sample_positions or []))[:rule.sample_clips]
     if len(positions) < rule.sample_clips:
         # 段数比位置多：按现有位置均匀补齐（别拒绝，用户只是改了个数字）
-        fallback = [0.15, 0.5, 0.85][:rule.sample_clips]
-        positions = (positions + fallback[len(positions):])[:rule.sample_clips]
-    positions.sort()
+        fallback = [0.15, 0.5, 0.85, 0.3, 0.7][:rule.sample_clips]
+        positions = sorted((positions + fallback[len(positions):])[:rule.sample_clips])
+    # 采样点互不重叠：相邻两点至少留 MIN_GAP，太近就把后面那个往外推
+    gap = SAMPLE_MIN_GAP
+    for i in range(1, len(positions)):
+        if positions[i] - positions[i - 1] < gap:
+            positions[i] = min(0.98, positions[i - 1] + gap)
+    if len(positions) > 1:
+        # 推完可能越界，从后往前再收一遍
+        for i in range(len(positions) - 2, -1, -1):
+            if positions[i + 1] - positions[i] < gap:
+                positions[i] = max(0.02, positions[i + 1] - gap)
     if positions != rule.sample_positions:
         note("采样点位置", rule.sample_positions, positions)
         rule.sample_positions = positions

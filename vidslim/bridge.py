@@ -122,6 +122,7 @@ _RULE_EDITABLE = {
     "short_side", "fps_cap",
     "audio_bitrate", "audio_channels", "subtitle",
     "skip_factor", "min_saving", "skip_action",
+    "sample_clips", "sample_duration", "sample_positions",
     "vmaf_every", "retries",
     "output_mode", "output_dir",
 }
@@ -2318,6 +2319,14 @@ class Bridge:
             return float(value)
         if isinstance(current, str):
             return str(value)
+        if isinstance(current, list):
+            # 采样点位置等列表字段（前端传 JSON 数组）
+            if isinstance(value, str):
+                import json as _json
+                value = _json.loads(value)
+            if not isinstance(value, (list, tuple)):
+                raise ValueError("需要数组")
+            return [float(v) for v in value]
         return value
 
     def _rule_payload(self, rule) -> Dict[str, Any]:
@@ -2337,6 +2346,7 @@ class Bridge:
             enc, config.CUSTOM_CQ_RANGE["av1"]))
         data["cq_slider_range"] = list(config.SLIDER_RANGE.get(
             enc, config.SLIDER_RANGE["av1"]))
+        data["sample_preset"] = presets.sample_preset_of(rule)
         return data
 
     def _rules_payload(self) -> Dict[str, Any]:
