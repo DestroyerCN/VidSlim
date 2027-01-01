@@ -808,10 +808,10 @@
   }
 
   /* ============ 采样方案（轨道控件） ============
-     行内点轨道：点空白新建 / 拖圆点移动 / 拖出轨道移除。
-     读写的是规则字段 sample_clips / sample_duration / sample_positions。
-     预设命中时（sample_preset !== 'custom'）整个控件锁定只读。 */
-  var SAMPLE_MIN = 1, SAMPLE_MAX = 5, SAMPLE_DUR_MIN = 5, SAMPLE_DUR_MAX = 25;
+     预设只决定点数与点位（sample_clips / sample_positions）；
+     每段时长 sample_duration 独立设置，与点数无关。
+     预设命中时轨道锁定只读，时长仍可调。 */
+  var SAMPLE_MIN = 1, SAMPLE_MAX = 5, SAMPLE_DUR_MIN = 5, SAMPLE_DUR_MAX = 25, SAMPLE_DUR_DEFAULT = 15;
   var SAMPLE_GAP = 0.08;
   function clampN(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
 
@@ -837,7 +837,7 @@
     }
 
     var pos = (rule.sample_positions || []).map(function (x) { return Number(x); });
-    var dur = Number(rule.sample_duration != null ? rule.sample_duration : 20);
+    var dur = Number(rule.sample_duration != null ? rule.sample_duration : SAMPLE_DUR_DEFAULT);
     var clips = Number(rule.sample_clips != null ? rule.sample_clips : pos.length);
 
     // 轨道上的点
@@ -866,8 +866,20 @@
     var durInput = document.getElementById('sample-dur-input');
     if (durInput && document.activeElement !== durInput) {
       durInput.value = String(Math.round(dur));
-      durInput.disabled = locked;
     }
+    var dec = document.getElementById('sample-dur-dec');
+    var inc = document.getElementById('sample-dur-inc');
+    if (dec) dec.disabled = Math.round(dur) <= SAMPLE_DUR_MIN;
+    if (inc) inc.disabled = Math.round(dur) >= SAMPLE_DUR_MAX;
+  }
+
+  /* 每段时长 ± 1 秒（夹在 5~25），与预设无关，任何状态下都可调 */
+  function stepSampleDuration(delta) {
+    var rule = (RULE_STATE && RULE_STATE.rule) || {};
+    var cur = Number(rule.sample_duration != null ? rule.sample_duration : SAMPLE_DUR_DEFAULT);
+    var next = clampN(Math.round(cur) + delta, SAMPLE_DUR_MIN, SAMPLE_DUR_MAX);
+    if (next === Math.round(cur)) { renderSampleBlock(rule); return; }
+    window.applyRuleField('sample_duration', next, String(next));
   }
 
   /* 点轨道空白：在点击位置新建一个采样点（上限 5 个） */
@@ -1003,15 +1015,14 @@
       return;
     }
     window.__samplePresetLocal = '';
+    // 预设只决定点数与点位，不改每段时长（时长独立设置）
     var MAP = {
-      '2 点': { clips: 2, dur: 20, pos: [0.15, 0.85] },
-      '3 点': { clips: 3, dur: 20, pos: [0.15, 0.5, 0.85] },
-      '1 点': { clips: 1, dur: 20, pos: [0.5] }
+      '2 点': { clips: 2, pos: [0.15, 0.85] },
+      '4 点': { clips: 4, pos: [0.1, 0.37, 0.63, 0.9] }
     };
     var v = MAP[key];
     if (!v) return;
     window.applyRuleField('sample_clips', v.clips, String(v.clips));
-    window.applyRuleField('sample_duration', v.dur, String(v.dur));
     window.applyRuleField('sample_positions', v.pos, 'pred');
   };
 
@@ -1038,17 +1049,28 @@
       durInput.dataset.bound = '1';
       durInput.addEventListener('change', function () {
         var rule = (RULE_STATE && RULE_STATE.rule) || {};
-        if ((rule.sample_preset || 'custom') !== 'custom') return;
         var n = parseInt(durInput.value, 10);
         if (isNaN(n)) { renderSampleBlock(rule); return; }
         var next = clampN(n, SAMPLE_DUR_MIN, SAMPLE_DUR_MAX);
-        if (String(next) === String(rule.sample_duration)) { renderSampleBlock(rule); return; }
+        if (String(next) === String(Math.round(Number(rule.sample_duration)))) {
+          renderSampleBlock(rule); return;
+        }
         window.applyRuleField('sample_duration', next, String(next));
       });
       durInput.addEventListener('blur', function () {
         var rule = (RULE_STATE && RULE_STATE.rule) || {};
         renderSampleBlock(rule);   // 失焦时把越界输入回填成合法值
       });
+    }
+    var dec = document.getElementById('sample-dur-dec');
+    if (dec && !dec.dataset.bound) {
+      dec.dataset.bound = '1';
+      dec.addEventListener('click', function () { stepSampleDuration(-1); });
+    }
+    var inc = document.getElementById('sample-dur-inc');
+    if (inc && !inc.dataset.bound) {
+      inc.dataset.bound = '1';
+      inc.addEventListener('click', function () { stepSampleDuration(1); });
     }
   }
 
@@ -1505,14 +1527,10 @@
       // 而且拖动时每松手一次就提交一次，会连弹好几条（用户反馈）。
       // 只有手打数字框（值可能超出合法范围）才值得提示。
       const fromSlider = (key.indexOf('custom_cq_') === 0 && window.__cqFromSlider);
-      const isSample = (key === 'sample_positions' || key === 'sample_clips');
-      if (!fromSlider && r.notes && r.notes.length) {
-        if (isSample) {
-          // 采样点：只给一句「已调整采样点位置」，不列前后坐标
-          toast(t('web.rules.sample_adjusted'));
-        } else {
-          toast(t('web.rules.adjusted', { detail: r.notes.join(lang() === 'en' ? '; ' : '；') }));
-        }
+      const isSample = (key === 'sample_positions' || key === 'sample_clips'
+                        || key === 'sample_duration');
+      if (!fromSlider && r.notes && r.notes.length && !isSample) {
+        toast(t('web.rules.adjusted', { detail: r.notes.join(lang() === 'en' ? '; ' : '；') }));
       }
       window.__cqFromSlider = false;
       if (key === 'encoder' || key === 'encoder_mode') {

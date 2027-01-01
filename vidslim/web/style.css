@@ -1197,8 +1197,11 @@ tr.sub-row.collapsed{display:none}
 .sample-block{display:flex;flex-direction:column;gap:10px;margin-bottom:16px}
 .sample-head{display:flex;align-items:center;gap:6px}
 .sample-title{font-size:12px;color:var(--text-2)}
-.sample-block .seg{display:flex;flex:none}
-.sample-block .seg button{flex:1 1 0}
+/* 预设分段与每段时长同一行：分段占满左侧，时长固定宽度靠右 */
+.sample-row{display:flex;align-items:center;gap:12px}
+.sample-row .seg{display:flex;flex:1 1 auto;min-width:0}
+.sample-row .seg button{flex:1 1 0;min-width:0}
+.sample-row .sample-duration{flex:none}
 .sample-track-wrap{position:relative;padding:18px 0 4px}
 .sample-track{position:relative;height:28px;cursor:pointer;user-select:none}
 .sample-line{position:absolute;left:0;right:0;top:50%;height:4px;margin-top:-2px;border-radius:2px;background:var(--card-2)}
@@ -1214,8 +1217,11 @@ tr.sub-row.collapsed{display:none}
 .sample-count{font-size:11.5px;color:var(--text-3)}
 .sample-duration{display:flex;align-items:center;gap:8px;font-size:11.5px;color:var(--text-3)}
 .sample-dur-label{color:var(--text-3)}
-.sample-dur-step{display:inline-flex;align-items:center;gap:5px}
-.sample-dur-input{width:46px;height:24px;padding:0 6px;border-radius:5px;border:1px solid var(--border);background:var(--card);color:var(--text);font-size:12px;text-align:center;font-variant-numeric:tabular-nums;-moz-appearance:textfield}
+.sample-dur-step{display:inline-flex;align-items:center;gap:4px}
+.sample-dur-btn{width:22px;height:22px;border-radius:5px;border:1px solid var(--border);background:var(--card);color:var(--text-2);cursor:pointer;line-height:1;font-size:13px;padding:0}
+.sample-dur-btn:hover{background:var(--card-2)}
+.sample-dur-btn:disabled{opacity:.4;cursor:not-allowed}
+.sample-dur-input{width:40px;height:22px;padding:0 2px;border-radius:5px;border:1px solid var(--border);background:var(--card);color:var(--text);font-size:12px;text-align:center;font-variant-numeric:tabular-nums;-moz-appearance:textfield}
 .sample-dur-input::-webkit-outer-spin-button,
 .sample-dur-input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
 .sample-dur-input:disabled{opacity:.45;cursor:not-allowed}

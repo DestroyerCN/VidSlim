@@ -54,8 +54,9 @@ check("跳过门槛 1.15", abs(rule.skip_factor - config.SKIP_FACTOR) < 1e-9)
 check("最小收益 5%", abs(rule.min_saving - config.MIN_SAVING_RATIO) < 1e-9)
 check("音频 192k", rule.audio_bitrate == config.AUDIO_BITRATE)
 check("字幕内封", rule.subtitle == config.SUBTITLE_MODE)
-check("采样 2 段 20 秒", rule.sample_clips == config.SAMPLE_CLIPS
-      and abs(rule.sample_duration - config.SAMPLE_DURATION) < 1e-9)
+check("采样 2 段 15 秒", rule.sample_clips == config.SAMPLE_CLIPS
+      and abs(rule.sample_duration - config.SAMPLE_DURATION) < 1e-9
+      and abs(rule.sample_duration - 15.0) < 1e-9)
 check("采样点 15%/85%",
       [round(p, 2) for p in rule.sample_positions] ==
       [round(p, 2) for p in config.SAMPLE_POSITIONS])
@@ -144,6 +145,22 @@ tight = presets.Rule(id="t", name="t", sample_clips=2, sample_positions=[0.5, 0.
 tf, _ = presets.sanitize(tight)
 check("过近点只留一个", len(tf.sample_positions) == 1 and tf.sample_clips == 1,
       f"{len(tf.sample_positions)} / {tf.sample_clips}")
+
+# 预设只决定点数与点位，不绑定时长：命中预设时单独改时长仍算命中预设
+pr = presets.default_rule()
+check("默认命中 2 点预设", presets.sample_preset_of(pr) == "2 点",
+      presets.sample_preset_of(pr))
+pr.sample_duration = 10.0
+check("改时长后仍命中 2 点预设", presets.sample_preset_of(pr) == "2 点",
+      presets.sample_preset_of(pr))
+check("套 4 点预设", presets.apply_sample_preset(pr, "4 点")
+      and pr.sample_clips == 4 and pr.sample_duration == 10.0
+      and pr.sample_positions == [0.1, 0.37, 0.63, 0.9],
+      f"clips={pr.sample_clips} dur={pr.sample_duration} pos={pr.sample_positions}")
+check("套预设不改时长", presets.apply_sample_preset(pr, "2 点")
+      and abs(pr.sample_duration - 10.0) < 1e-9
+      and pr.sample_positions == [0.15, 0.85])
+check("预设表不含时长列", all(len(p) == 3 for p in presets.SAMPLE_PRESETS))
 check("只降不升强制开", fixed.no_upscale is True)
 check("帧率策略强制减半", fixed.fps_mode == "halve")
 check("每次夹取都有说明", len(notes) >= 10, f"只有 {len(notes)} 条")

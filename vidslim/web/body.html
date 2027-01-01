@@ -500,11 +500,21 @@
                   <span class="sample-title" data-i18n="rules.sample.title">采样方案</span>
                   <span class="info-dot" data-tip="tip.sample"><svg class="i i-xs"><use href="#i-info"/></svg></span>
                 </div>
-                <div class="seg" id="seg-sample" data-seg data-key="sample_preset">
-                  <button data-value="2 点" data-i18n="rules.sample.2">2 点</button>
-                  <button data-value="3 点" data-i18n="rules.sample.3">3 点</button>
-                  <button data-value="1 点" data-i18n="rules.sample.1">1 点</button>
-                  <button data-value="custom" data-i18n="rules.sample.custom">自定义</button>
+                <div class="sample-row">
+                  <div class="seg" id="seg-sample" data-seg data-key="sample_preset">
+                    <button data-value="2 点" data-i18n="rules.sample.2">2 点</button>
+                    <button data-value="4 点" data-i18n="rules.sample.4">4 点</button>
+                    <button data-value="custom" data-i18n="rules.sample.custom">自定义</button>
+                  </div>
+                  <span class="sample-duration">
+                    <span class="sample-dur-label" data-i18n="rules.sample.duration">每段</span>
+                    <span class="sample-dur-step" id="sample-dur-step">
+                      <button type="button" class="sample-dur-btn" id="sample-dur-dec">−</button>
+                      <input class="sample-dur-input" id="sample-dur-input" type="number" min="5" max="25" step="1" value="15">
+                      <button type="button" class="sample-dur-btn" id="sample-dur-inc">+</button>
+                      <span class="sample-dur-unit">s</span>
+                    </span>
+                  </span>
                 </div>
                 <div class="sample-track-wrap" id="sample-track-wrap">
                   <div class="sample-track" id="sample-track">
@@ -514,13 +524,6 @@
                 </div>
                 <div class="sample-meta">
                   <span class="sample-count" id="sample-count"></span>
-                  <span class="sample-duration">
-                    <span class="sample-dur-label" data-i18n="rules.sample.duration">每段</span>
-                    <span class="sample-dur-step" id="sample-dur-step">
-                      <input class="sample-dur-input" id="sample-dur-input" type="number" min="5" max="25" step="1" value="20">
-                      <span class="sample-dur-unit">s</span>
-                    </span>
-                  </span>
                 </div>
               </div>
               <div class="form-row"><div class="label"><span data-i18n="rules.skip_action">跳过处理</span><span class="info-dot" data-tip="tip.skip_action"><svg class="i i-xs"><use href="#i-info"/></svg></span></div>

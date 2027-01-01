@@ -116,35 +116,32 @@ QUALITY_LABELS = {
 }
 
 
-# 采样方案预设：界面上的分段按钮对应这几组。
-# 顺序即界面顺序；最后一项是「自定义」。
+# 采样方案预设：界面上的分段按钮对应这几组，最后一项是「自定义」。
 # 相邻采样点的最小间距（比例）：防止两点贴在一起采到同一段
 SAMPLE_MIN_GAP = 0.08
 
+# 预设只决定点数与点位，不含时长：每段时长独立设置，与点数无关。
 SAMPLE_PRESETS = (
-    ("2 点", 2, 20.0, [0.15, 0.85]),
-    ("3 点", 3, 20.0, [0.15, 0.5, 0.85]),
-    ("1 点", 1, 20.0, [0.5]),
+    ("2 点", 2, [0.15, 0.85]),
+    ("4 点", 4, [0.1, 0.37, 0.63, 0.9]),
 )
 
 
 def sample_preset_of(rule: "Rule") -> str:
-    """当前规则的采样设置命中哪个预设；不命中返回 "custom"。"""
+    """当前规则的采样点数与点位命中哪个预设；不命中返回 "custom"。"""
     clips = int(rule.sample_clips)
-    dur = float(rule.sample_duration)
     pos = [round(float(p), 4) for p in (rule.sample_positions or [])]
-    for key, c, d, ps in SAMPLE_PRESETS:
-        if clips == c and abs(dur - d) < 1e-9 and pos == [round(x, 4) for x in ps]:
+    for key, c, ps in SAMPLE_PRESETS:
+        if clips == c and pos == [round(x, 4) for x in ps]:
             return key
     return "custom"
 
 
 def apply_sample_preset(rule: "Rule", key: str) -> bool:
-    """把预设的采样方案写进规则。未知 key 返回 False。"""
-    for k, c, d, ps in SAMPLE_PRESETS:
+    """把预设的点数与点位写进规则（不改每段时长）。未知 key 返回 False。"""
+    for k, c, ps in SAMPLE_PRESETS:
         if k == key:
             rule.sample_clips = c
-            rule.sample_duration = d
             rule.sample_positions = list(ps)
             return True
     return False
@@ -254,7 +251,7 @@ class Rule:
     # 三个字段绑定成「采样方案」：段数 / 每段时长 / 点位比例。
     # 段数 1~5，时长 5~25 秒，点位互不重叠且按升序存。
     sample_clips: int = 2
-    sample_duration: float = 20.0
+    sample_duration: float = 15.0
     sample_positions: List[float] = field(default_factory=lambda: [0.15, 0.85])
     coarse: bool = True
 
