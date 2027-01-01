@@ -517,10 +517,8 @@
                   <span class="sample-duration">
                     <span class="sample-dur-label" data-i18n="rules.sample.duration">每段</span>
                     <span class="sample-dur-step" id="sample-dur-step">
-                      <button type="button" class="sample-dur-btn" id="sample-dur-dec">−</button>
-                      <span class="sample-dur-val" id="sample-dur-val">20</span>
+                      <input class="sample-dur-input" id="sample-dur-input" type="number" min="5" max="25" step="1" value="20">
                       <span class="sample-dur-unit">s</span>
-                      <button type="button" class="sample-dur-btn" id="sample-dur-inc">+</button>
                     </span>
                   </span>
                 </div>
@@ -530,7 +528,7 @@
                   <div class="select-menu">
                     <div class="opt" data-value="skip" data-i18n="state.skipped">跳过</div>
                     <div class="opt" data-value="copy" data-i18n="web.skip_action.copy_to_output">复制到输出目录</div>
-                    <div class="opt" data-value="remux" data-i18n="web.skip_action.copy">仅转封装</div>
+                    <div class="opt" data-value="remux" data-i18n="web.skip_action.copy">转为 MP4</div>
                   </div></div></div>
               <div class="form-grid">
                 <div class="form-row" style="grid-template-columns:1fr"><div class="label"><span data-i18n="rules.min_est">最小预估节省</span><span class="info-dot" data-tip="tip.skip_factor"><svg class="i i-xs"><use href="#i-info"/></svg></span></div>

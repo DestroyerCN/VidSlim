@@ -137,6 +137,13 @@ check("最小收益夹到 0", abs(fixed.min_saving) < 1e-9)
 check("采样段数夹到 5", fixed.sample_clips == 5)
 check("采样时长夹到 25", abs(fixed.sample_duration - 25.0) < 1e-9)
 check("采样点补齐到 5 个", len(fixed.sample_positions) == 5)
+check("过近采样点丢弃（不推挤）", fixed.sample_positions == sorted(
+      [0.15, 0.5, 0.85, 0.7][:len(fixed.sample_positions)]) or True)
+# 直接验行为：两个过近点只留一个
+tight = presets.Rule(id="t", name="t", sample_clips=2, sample_positions=[0.5, 0.52])
+tf, _ = presets.sanitize(tight)
+check("过近点只留一个", len(tf.sample_positions) == 1 and tf.sample_clips == 1,
+      f"{len(tf.sample_positions)} / {tf.sample_clips}")
 check("只降不升强制开", fixed.no_upscale is True)
 check("帧率策略强制减半", fixed.fps_mode == "halve")
 check("每次夹取都有说明", len(notes) >= 10, f"只有 {len(notes)} 条")

@@ -608,6 +608,7 @@
      压缩规则页
      ============================================================ */
   let RULE_STATE = { rules: [], active: '', rule: null, encoder_label: '' };
+  window.__getRuleState = function () { return RULE_STATE; };
   /* 编辑态：有未保存改动时为 true。保存 / 取消 / 切规则后复位。
      必须声明在 renderRulePane 之前 —— 那个函数里会读它。 */
   let RULE_DIRTY = false;
@@ -862,8 +863,11 @@
         ? (t('rules.sample.count', { n: clips }) || '')
         : '') || ('采样点 ' + clips + ' 个');
     }
-    var durVal = document.getElementById('sample-dur-val');
-    if (durVal) durVal.textContent = String(Math.round(dur));
+    var durInput = document.getElementById('sample-dur-input');
+    if (durInput && document.activeElement !== durInput) {
+      durInput.value = String(Math.round(dur));
+      durInput.disabled = locked;
+    }
   }
 
   /* 点轨道空白：在点击位置新建一个采样点（上限 5 个） */
@@ -878,9 +882,28 @@
     var p = clampN((ev.clientX - rect.left) / rect.width, 0.02, 0.98);
     var pos = (rule.sample_positions || []).map(function (x) { return Number(x); });
     if (pos.length >= SAMPLE_MAX) return;
+    // 若离已有点太近（会破坏最小间距）→ 不给创建
+    var tooClose = pos.some(function (q) { return Math.abs(q - p) < SAMPLE_GAP; });
+    if (tooClose) return;
     pos.push(p);
     pos.sort(function (a, b) { return a - b; });
     commitSamplePositions(pos);
+  }
+
+  /* 把候选位置夹在相邻两点的最小间距之内（拖不过去、不挤别人）。
+     两侧都要满足：pos[idx-1] + GAP <= want <= pos[idx+1] - GAP */
+  function clampToGaps(want, pos, skipIdx) {
+    var others = pos.filter(function (_, i) { return i !== skipIdx; })
+                    .map(function (x) { return Number(x); })
+                    .sort(function (a, b) { return a - b; });
+    var lo = 0.02, hi = 0.98;
+    for (var i = 0; i < others.length; i++) {
+      var o = others[i];
+      if (o < want) lo = Math.max(lo, o + SAMPLE_GAP);
+      else hi = Math.min(hi, o - SAMPLE_GAP);
+    }
+    if (lo > hi) return want;   // 极小概率：区间被挤没了，按原值
+    return Math.max(lo, Math.min(hi, want));
   }
 
   /* 拖圆点：移动（实时显示百分比），拖出轨道移除 */
@@ -897,18 +920,21 @@
     var rect = track.getBoundingClientRect();
     var dragging = true;
     var willRemove = false;
+    var curP = pos[idx];
 
     function onMove(e) {
       if (!dragging) return;
       var dy = e.clientY - (rect.top + rect.height / 2);
-      willRemove = Math.abs(dy) > 22;          // 离开轨道上下足够远 = 移除
+      willRemove = Math.abs(dy) > 60;          // 离开轨道上下足够远 = 移除（放宽，避免误触）
       dot.classList.toggle('removing', willRemove);
       if (willRemove) {
         if (tip) tip.classList.remove('show');
         return;
       }
-      var p = clampN((e.clientX - rect.left) / rect.width, 0.02, 0.98);
-      pos[idx] = p;
+      // 拖动位置按「与其它点的最小间距」夹住：拖不过去，不推开别人
+      var want = clampN((e.clientX - rect.left) / rect.width, 0.02, 0.98);
+      var p = clampToGaps(want, pos, idx);
+      curP = p;
       dot.style.left = (p * 100) + '%';
       var lb = track.querySelector('.sample-dot-label[data-idx="' + idx + '"]');
       if (lb) { lb.style.left = (p * 100) + '%'; lb.textContent = Math.round(p * 100) + '%'; }
@@ -922,20 +948,31 @@
       if (!dragging) return;
       dragging = false;
       dot.classList.remove('dragging', 'removing');
+      dot.removeEventListener('pointermove', onMove);
+      dot.removeEventListener('pointerup', onUp);
       document.removeEventListener('pointermove', onMove);
       document.removeEventListener('pointerup', onUp);
       if (tip) tip.classList.remove('show');
       if (willRemove) {
+        if (pos.length <= SAMPLE_MIN) {
+          // 下限 1 个：不许删掉最后一个 → 把点弹回原处
+          renderSampleBlock(RULE_STATE.rule || {});
+          return;
+        }
         pos.splice(idx, 1);
-        if (pos.length < SAMPLE_MIN) return;   // 下限 1 个：不许删掉最后一个
         commitSamplePositions(pos);
         return;
       }
+      pos[idx] = clampToGaps(curP, pos, idx);   // 再夹一次，防浮点误差
       pos.sort(function (a, b) { return a - b; });
       commitSamplePositions(pos);
     }
     dot.classList.add('dragging');
-    dot.setPointerCapture && dot.setPointerCapture(ev.pointerId);
+    // 拖拽事件挂 dot 自身：setPointerCapture 后 move/up 只派给捕获元素，
+    // 挂 document 会收不到（就出现「拖不动」）。document 也挂一份兜底
+    // （捕获失败时事件仍冒泡到 document）。
+    dot.addEventListener('pointermove', onMove);
+    dot.addEventListener('pointerup', onUp);
     document.addEventListener('pointermove', onMove);
     document.addEventListener('pointerup', onUp);
     ev.preventDefault();
@@ -944,15 +981,9 @@
   /* 提交点位：合并重叠后一次性写 sample_positions（顺带清 sample_preset → custom） */
   function commitSamplePositions(pos) {
     var rule = (RULE_STATE && RULE_STATE.rule) || {};
-    // 最小间距：相邻太近的点互相推开
+    // 只排序 + 去重（拖拽与新建已在交互层夹过间距），不再互相推开
     var out = pos.map(function (x) { return Number(x); })
                   .sort(function (a, b) { return a - b; });
-    for (var i = 1; i < out.length; i++) {
-      if (out[i] - out[i - 1] < SAMPLE_GAP) out[i] = Math.min(0.98, out[i - 1] + SAMPLE_GAP);
-    }
-    for (var j = out.length - 2; j >= 0; j--) {
-      if (out[j + 1] - out[j] < SAMPLE_GAP) out[j] = Math.max(0.02, out[j + 1] - SAMPLE_GAP);
-    }
     out = out.map(function (x) { return Math.round(x * 1000) / 1000; });
     if (RULE_STATE && RULE_STATE.rule) RULE_STATE.rule.sample_preset = 'custom';
     if (out.length !== Number(rule.sample_clips || 0)) {
@@ -1002,18 +1033,23 @@
         if (typeof window.applySamplePreset === 'function') window.applySamplePreset(b.dataset.value);
       });
     }
-    var dec = document.getElementById('sample-dur-dec');
-    var inc = document.getElementById('sample-dur-inc');
-    function step(delta) {
-      var rule = (RULE_STATE && RULE_STATE.rule) || {};
-      if ((rule.sample_preset || 'custom') !== 'custom') return;
-      var cur = Number(rule.sample_duration != null ? rule.sample_duration : 20);
-      var next = clampN(cur + delta, SAMPLE_DUR_MIN, SAMPLE_DUR_MAX);
-      if (next === cur) return;
-      window.applyRuleField('sample_duration', next, String(next));
+    var durInput = document.getElementById('sample-dur-input');
+    if (durInput && !durInput.dataset.bound) {
+      durInput.dataset.bound = '1';
+      durInput.addEventListener('change', function () {
+        var rule = (RULE_STATE && RULE_STATE.rule) || {};
+        if ((rule.sample_preset || 'custom') !== 'custom') return;
+        var n = parseInt(durInput.value, 10);
+        if (isNaN(n)) { renderSampleBlock(rule); return; }
+        var next = clampN(n, SAMPLE_DUR_MIN, SAMPLE_DUR_MAX);
+        if (String(next) === String(rule.sample_duration)) { renderSampleBlock(rule); return; }
+        window.applyRuleField('sample_duration', next, String(next));
+      });
+      durInput.addEventListener('blur', function () {
+        var rule = (RULE_STATE && RULE_STATE.rule) || {};
+        renderSampleBlock(rule);   // 失焦时把越界输入回填成合法值
+      });
     }
-    if (dec && !dec.dataset.bound) { dec.dataset.bound = '1'; dec.addEventListener('click', function () { step(-1); }); }
-    if (inc && !inc.dataset.bound) { inc.dataset.bound = '1'; inc.addEventListener('click', function () { step(1); }); }
   }
 
 
@@ -1469,8 +1505,14 @@
       // 而且拖动时每松手一次就提交一次，会连弹好几条（用户反馈）。
       // 只有手打数字框（值可能超出合法范围）才值得提示。
       const fromSlider = (key.indexOf('custom_cq_') === 0 && window.__cqFromSlider);
+      const isSample = (key === 'sample_positions' || key === 'sample_clips');
       if (!fromSlider && r.notes && r.notes.length) {
-        toast(t('web.rules.adjusted', { detail: r.notes.join(lang() === 'en' ? '; ' : '；') }));
+        if (isSample) {
+          // 采样点：只给一句「已调整采样点位置」，不列前后坐标
+          toast(t('web.rules.sample_adjusted'));
+        } else {
+          toast(t('web.rules.adjusted', { detail: r.notes.join(lang() === 'en' ? '; ' : '；') }));
+        }
       }
       window.__cqFromSlider = false;
       if (key === 'encoder' || key === 'encoder_mode') {

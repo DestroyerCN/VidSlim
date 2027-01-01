@@ -588,16 +588,26 @@ def sanitize(rule: Rule) -> Tuple[Rule, List[str]]:
         # 段数比位置多：按现有位置均匀补齐（别拒绝，用户只是改了个数字）
         fallback = [0.15, 0.5, 0.85, 0.3, 0.7][:rule.sample_clips]
         positions = sorted((positions + fallback[len(positions):])[:rule.sample_clips])
-    # 采样点互不重叠：相邻两点至少留 MIN_GAP，太近就把后面那个往外推
+        # 补齐后若仍有过近点，改为在 0.02~0.98 之间均匀铺 n 个（保证互不重叠）
+        if len(positions) > 1 and any(
+                positions[i] - positions[i - 1] < SAMPLE_MIN_GAP
+                for i in range(1, len(positions))):
+            n = len(positions)
+            span = 0.98 - 0.02
+            positions = [round(0.02 + span * i / (n - 1), 4)
+                         for i in range(n)] if n > 1 else positions
+    # 采样点互不重叠：相邻两点至少留 MIN_GAP。
+    # 夹取时不能"把后面的往外推"——那会影响用户没动过的点，而且可能仍分不开。
+    # 做法：过近的点删掉（留先出现的那个），而不是挪动别人的位置。
     gap = SAMPLE_MIN_GAP
-    for i in range(1, len(positions)):
-        if positions[i] - positions[i - 1] < gap:
-            positions[i] = min(0.98, positions[i - 1] + gap)
-    if len(positions) > 1:
-        # 推完可能越界，从后往前再收一遍
-        for i in range(len(positions) - 2, -1, -1):
-            if positions[i + 1] - positions[i] < gap:
-                positions[i] = max(0.02, positions[i + 1] - gap)
+    kept = []
+    for p in positions:
+        if kept and p - kept[-1] < gap:
+            continue
+        kept.append(p)
+    if len(kept) != len(positions):
+        positions = kept
+        rule.sample_clips = len(kept)
     if positions != rule.sample_positions:
         note("采样点位置", rule.sample_positions, positions)
         rule.sample_positions = positions
