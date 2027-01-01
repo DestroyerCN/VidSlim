@@ -2,7 +2,7 @@
 """
 FolderJob 的统计口径（encode_count / skip_count）。
 
-2026-12-11 用户报"任务无法开始"：界面显示还有 1 个待压缩，点开始什么都不发生。
+"任务无法开始"回归：界面显示还有 1 个待压缩，点开始什么都不发生。
 根因是这两个属性只看 `plan.will_encode`（扫描时的计划），不看 `status`
 （实际状态）。复用输出目录里的成品时，status 被改成 DONE/SKIPPED，
 但 plan 没同步 —— 于是界面一直说"还有 1 个待压"，而 start() 只找
@@ -85,7 +85,7 @@ def main():
     check("plan=None 时跳过数也是 0", job2.skip_count == 0)
 
     print("\n[5] 「可压缩」不能用 files - skip 去减")
-    # 2026-12-11 用户截图：界面显示「可压缩 1」，实际 0 个待处理。
+    # 界面显示「可压缩 1」，实际 0 个待处理。
     # 因为页面拿 files(54) - skip(53) = 1，而那个 1 是**复用的成品** ——
     # 它既不在 skip 里、也不是待压。必须用后端按状态算出的 encode。
     job3 = FolderJob(path=r"G:\t")
@@ -134,7 +134,7 @@ def main():
           "job_by_path" in bridge_py and "_encode_of" in bridge_py)
 
     print("\n[7] 报告页：引擎里没 job 时要从 state 兜底")
-    # 2026-12-11 用户报「查看报告」点了没反应。原因：任务已完成 + 重启过，
+    # 「查看报告」点了没反应。原因：任务已完成 + 重启过，
     # queue.json 恢复了任务但 engine.jobs 是内存对象、重启后是空的，
     # report_rows 找不到 job 就返回 ok:false，前端静默什么都不显示。
     # 2026-12-13 起多传一个 task_id（批次 id），同路径多批次才能分开看

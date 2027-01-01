@@ -26,8 +26,8 @@ the program contains no code path that deletes, renames or overwrites them.
 - **Quality over size** — encoding parameters are calibrated against VMAF, not against minimum output size.
 - **不可逆操作前先验证** — 输出文件只有在完整写入并通过校验后才获得正式文件名。
 - **Verify before commit** — an output file only gets its final name after it is fully written and checked.
-- **参数可解释** — 每个默认值都有实测依据，改动前先看 `README.md` 与 `docs/`。
-- **Explainable defaults** — every default value has a measured basis; check `README.md` and `docs/` before changing one.
+- **参数可解释** — 每个默认值都有依据，改动前先看 `README.md` 与 `docs/`。
+- **Explainable defaults** — every default value has a documented basis; check `README.md` and `docs/` before changing one.
 
 **技术选型 | Technology choices**
 
@@ -47,10 +47,10 @@ the program contains no code path that deletes, renames or overwrites them.
 **核心思路 | Core approach**
 
 先用 `ffprobe` 探测每个文件的时长、分辨率、帧率、码率，再按规则决定目标分辨率与帧率，
-然后用两段 20 秒采样估算压后体积与耗时。确认值得压之后才真正编码。
+然后用若干段短片段（默认 2 点、每段 15 秒）采样估算压后体积与耗时。确认值得压之后才真正编码。
 
 Each file is first probed with `ffprobe` for duration, resolution, frame rate and bit rate.
-Rules then decide the target resolution and frame rate, and two 20-second samples estimate
+Rules then decide the target resolution and frame rate, and a few short clips (default: 2 points × 15 s) estimate
 the output size and processing time. Encoding starts only when the estimate justifies it.
 
 ## 环境要求 | Prerequisites
@@ -153,7 +153,7 @@ ffmpeg version 2026-09-24-git-5253641e62-full_build (gyan.dev)
 
 遇到「参数无效」「编码器不存在」时，先换回这个版本验证 ——
 `_dev/test_encoder_args_exist.py` 会直接问 ffmpeg 要参数表，
-能立刻看出是版本问题还是我们写错了 flag。
+能立刻看出是版本问题还是命令行参数写错。
 
 ---
 
@@ -161,8 +161,8 @@ ffmpeg version 2026-09-24-git-5253641e62-full_build (gyan.dev)
 
 ```bash
 # 克隆仓库 | Clone repository
-git clone https://github.com/DestroyerCN/Vidslim.git
-cd Vidslim
+git clone https://github.com/DestroyerCN/VidSlim.git
+cd VidSlim
 
 # 建虚拟环境（目录名固定为 _dev/venv313，脚本按此路径查找解释器）
 # Create the virtual environment (path is fixed, scripts look for it there)
@@ -261,7 +261,7 @@ The JSON files record real source paths — committing them leaks the folder lay
 ### 目录结构 | Project structure
 
 ```
-Vidslim/
+VidSlim/
 ├── vidslim/                    # 源代码 | Source code
 │   ├── config.py               # 全部标定参数 | All calibrated parameters
 │   ├── engine.py               # 调度核心：扫描 / 采样 / 编码 / 队列 | Scheduling core
@@ -271,7 +271,7 @@ Vidslim/
 │   ├── ffmpeg.py               # 子进程管理与 PID 登记 | Subprocess management
 │   ├── probe.py                # ffprobe 探测 | Media probing
 │   ├── rules.py                # 分辨率 / 帧率决策 | Resolution and frame-rate rules
-│   ├── sampler.py              # 两段采样估算 | Sampling estimator
+│   ├── sampler.py              # 采样估算 | Sampling estimator
 │   ├── presets.py              # 压缩规则存储（rules.json） | Compression profiles
 │   ├── runtime.py              # 应用配置存储（runtime.json） | Application settings
 │   ├── jobstore.py             # 任务队列持久化 | Queue persistence
@@ -303,8 +303,6 @@ Vidslim/
 │   ├── 规则配置方案.md           # 压缩规则设计稿 | Compression profile design
 │   ├── 运行配置方案.md           # 应用配置设计稿 | Application settings design
 │   ├── 前端改造-方案对齐.md      # 界面改版需求来源 | UI redesign requirements
-│   ├── 文件分类方案.md           # 早期目录清理依据 | Early cleanup rationale
-│   └── 失败处理方案.md           # 失败分类设计（已过时） | Failure design (outdated)
 ├── bin/                        # ffmpeg / ffprobe，自行下载 | Download separately
 ├── CHANGELOG.md                # 更新日志（用户可感知的变化） | Changelog
 ├── USER_GUIDE.md               # 使用说明 | User guide

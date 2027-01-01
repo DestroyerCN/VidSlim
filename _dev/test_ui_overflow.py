@@ -189,7 +189,7 @@ SCAN_JS = """
     });
     // 表头折行：队列表头 / 报告表头等，文字超过一行高度就是折了。
     // 日语「ファイル総数」这种 6 个全角字在 58px 列里会折成两行（2026-12-14
-    // 用户报的），这条守着它 —— 靠列宽 minmax(...,max-content) + nowrap 解决。
+    // ），这条守着它 —— 靠列宽 minmax(...,max-content) + nowrap 解决。
     const wraps = [];
     document.querySelectorAll('.qg-head > div, .report-head > *, .r-list-head > *').forEach(el => {
       const st = getComputedStyle(el);

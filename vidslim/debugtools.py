@@ -241,9 +241,8 @@ def install(engine) -> int:
     except Exception:
         pass
 
-    # 报告批次记录**写入缓存**。用户明确要求落盘：
-    # "报告是否落盘我觉得可以落，不然可能有些逻辑跑不到"。
-    # 确实如此 —— 报告列表的时间、硬件指标、同路径多批次，全靠这条记录。
+    # 报告批次记录**写入缓存**：报告列表的时间、硬件指标、同路径多批次，
+    # 全靠这条记录。
     _write_batches(engine, jobs)
 
     return len(jobs)

@@ -1,4 +1,4 @@
-"""浅色模式的配色不能写死（2026-12-13 用户报）。
+"""浅色模式的配色不能写死。
 
 三处：
 ① 说明气泡（.info-pop-floating）背景写死深灰 —— 浅色下是突兀的黑疙瘩
@@ -96,7 +96,7 @@ def main():
     check("用 --surface 派生", "var(--surface)" in th, th[:250])
 
     print("\n[3b] 强调色本身绝不改，只调「当文字用」的那一版")
-    # 2026-12-13 用户指出：之前"对比不够就把 --accent 压深"，导致用户
+    # 之前"对比不够就把 --accent 压深"，导致用户
     # 选的亮色被压成暗色，自定义等于白选。正确做法是引入 --accent-ink。
     code_t = strip_comments(theme)
     check("有 --accent-ink 概念", "--accent-ink" in code_t)
@@ -157,7 +157,7 @@ def main():
           css_code.count("--bg-base:"))
 
     print("\n[6] 侧栏「处理报告」不再挂失败计数角标")
-    # 用户 2026-12-13 要求去掉：失败信息在报告页看得更全，
+    # 失败标记已去掉：失败信息在报告页看得更全，
     # 侧栏常驻一个红角标只是噪音，看着像出事。
     body = open(os.path.join(ROOT, "vidslim", "web", "body.html"),
                 encoding="utf-8").read()

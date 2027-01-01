@@ -4,7 +4,7 @@
 覆盖：
   · check() 返回结构完整、有 i18n 键
   · 「移除安装文件」只删 ffmpeg.exe / ffprobe.exe，不动 bin/ 下其它文件
-    —— 用户 2026-12-27 明确要求：删整个 bin/ 等于把用户自己的东西也删了
+    —— 删整个 bin/ 等于把用户自己的东西也删了
   · _collect_exes 能在 gyan 那种打包结构里找到两个 exe
 """
 import os

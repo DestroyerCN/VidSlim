@@ -1,6 +1,6 @@
 """加入顺序不能把"有活的任务"挤到"无事可做"后面。
 
-2026-12-12 用户指出：先加无活的 A、B（各自沉底），再加有活的 C，
+场景：先加无活的 A、B（各自沉底），再加有活的 C，
 C 直接 append 就跑到 A、B 后面 —— 真正要干活的排在了无事可做的后面。
 
 修法：有活的任务插到「最后一个有活任务」后面；一个都没有就放最前。
@@ -35,7 +35,7 @@ def main():
     tmp = tempfile.mkdtemp(prefix="ord_")
     sp = os.path.join(tmp, "queue.json")
 
-    print("[1] 用户报的场景：无活A → 无活B → 有活C")
+    print("[1] 场景：无活A → 无活B → 有活C")
     st = J.JobStore(sp)
     a = st.add_task(r"G:\p\2D", "", "r")
     a.file_count, a.skip_count = 5, 5          # 无活

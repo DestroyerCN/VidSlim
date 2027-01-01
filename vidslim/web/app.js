@@ -206,14 +206,14 @@ function renderReportList(){
     /* 空状态与「添加路径」页保持同一套观感：
        虚线框（由 .rlist.is-empty 提供）+ 图标 / 标题 / 说明竖排居中。
        图标尺寸也从 34 提到 38，与 draft-empty 那个一致 ——
-       之前报告页图标偏小，两页切换时能看出差别（用户 2026-12-13）。 */
+       之前报告页图标偏小，两页切换时能看出差别。 */
     box.innerHTML = `<div class="report-empty">
         <div class="drop"><svg class="i" style="width:38px;height:38px;stroke-width:1.3"><use href="#i-report"/></svg></div>
         <div class="big">${title}</div>
         <div class="empty-line">${note}</div>
       </div>`;
     /* 空状态让容器撑满（.rlist 平时按行数收缩，没行时会缩成一条，
-       边框只包住上半截 —— 用户 2026-12-13 指出） */
+       边框只包住上半截） */
     box.classList.add('is-empty');
     return;
   }
@@ -233,14 +233,13 @@ function renderReportList(){
     /* 路径放 data-id，不拼进 onclick。
        内联 onclick="openReport('${p.id}')" 会把 Windows 路径里的
        反斜杠当 JS 转义符吃掉：'G:\Videos\folder-c' 求值成 'G:Videos\u0002D'，
-       DATA.find 永远匹配不上 → 点了没反应（踩过，用户 2026-12-10 报）。
+       DATA.find 永远匹配不上 → 点了没反应。
        事件委托挂在容器上，id 从 dataset 取，原样传递不经任何转义。 */
     /* 时间放在路径下面第二行，不挤在右侧那排数字里 ——
        右侧要放 4 个计数，再加时间会把路径压得很短。
        后端给的是 "2026-12-12 19:58:27"，这里保留年月日时分、去掉秒：
        秒对"认出这是哪一批报告"没用，但**年份要留** ——
-       报告是长期留存的，跨年之后只写 12-12 分不清是哪一年
-       （用户 2026-12-12 问"能有年吗"）。 */
+       报告是长期留存的，跨年之后只写 12-12 分不清是哪一年。 */
     const when = (p.last_done_at || '').slice(0, 16);
     return `<div class="rrow" data-report-id="${escapeHtml(p.id)}">
       <span class="rmain">
@@ -353,8 +352,8 @@ function _fmtBytes(n){
 }
 
 /* 摘要行：文件总数 / 成功 / 跳过 / 失败 +（有数据时）压缩前 / 压缩后 / 减少%。
-   每一段都是固定的格子、固定宽度 —— 数字位数变化时不会把后面的文字挤走
-   （用户 2026-12-24 要求）。体积三格只在后端给了 before_bytes 时出现。 */
+   每一段都是固定的格子、固定宽度 —— 数字位数变化时不会把后面的文字挤走。
+   体积三格只在后端给了 before_bytes 时出现。 */
 function _renderSummary(s){
   const box = document.getElementById('summary-cards');
   if(!box) return;
@@ -379,7 +378,7 @@ function _renderSummary(s){
 }
 
 /* 规则摘要行（「本次规则」）：把 8 个字段按固定顺序拼成一句话，
-   每个字段独立成一个 span，不因数字位数变化而错位（用户 2026-12-24 要求）。
+   每个字段独立成一个 span，不因数字位数变化而错位。
    放在「运行指标」标题的右侧。没给规则（老批次 / 没跑完）就留空。 */
 function _ruleLabels(rule){
   const enc = String(rule.encoder || '');
@@ -454,7 +453,7 @@ function renderMetrics(finished, hw){
      编码的任务，谷值永远是 0 或个位数，只是噪音），2026-12-23 用户
      要求去掉，平均列左移补位，右侧腾出空间画曲线。
      数值列固定 96px 而不是 1fr：'1fr' 会把三列拉成等分整个面板，
-     一旦某个值是 "—"，三个短横线隔着老远（用户 2026-12-13 指出）。 */
+     一旦某个值是 "—"，三个短横线隔着老远。 */
   grid.innerHTML =
     `<span class="k">${t("web.hw.item")}</span>` +
     `<span class="k">${t("web.hw.peak")}</span>` +
@@ -852,7 +851,7 @@ function closeAllSelect(){
 
    为什么不靠 position:fixed 解决：Chromium 里只要祖先有
    overflow:hidden（表格单元格就是），fixed 子元素照样被裁 ——
-   实测菜单只露出 7px（用户反馈的"被行截断"）。
+   菜单只露出 7px（被行截断）。
    唯一可靠的办法是让菜单脱离那一串祖先，直接挂在 body 上。 */
 function adoptMenu(menu){
   if (menu.dataset.adopted) return;
@@ -1132,7 +1131,7 @@ function bindEdgeResize(){
          落地，看起来就是闪 + 抖。
        - 只做「等返回」：IPC 一快就退化成每个 mousemove 都发一次。
      合起来：攒到下一帧取最新坐标，上一次没回来就先压着，回来立刻补发。
-     拖顶边时 y 和 h 同时变，最容易暴露这个乱序问题（用户只报顶边闪）。 */
+     拖顶边时 y 和 h 同时变，最容易暴露这个乱序问题。 */
   let inFlight = false;
   let queued = false;
 
@@ -1202,8 +1201,8 @@ function applySetting(key, value, label){
     }
     /* 写回 bridge 那份设置快照。
        切语言时 applyLanguage 会拿快照重跑 applySettingsToUi，不同步的话
-       切一次语言就把这边刚改的值回退成启动时那份（用户 2026-12-10 报的
-       "变回启动时的模式"就是这个）。用 res.value 而不是 value ——
+       切一次语言就把这边刚改的值回退成启动时那份
+       （"变回启动时的模式"就是这个）。用 res.value 而不是 value ——
        后端会做校验和归一化，存的可能不是原样传过去的值。 */
     if(typeof window.vsPatchCfg === 'function'){
       var patch = {};
@@ -1345,7 +1344,7 @@ function cleanCount(){
 
 /* ============================================================
    调试工具 —— 默认隐藏，隐藏手势解锁
-   —— 用户 2026-12-13 定的方案：
+   —— 方案：
       · 启动时一定隐藏，**状态不持久化**（解锁只存在于本次会话）
       · 解锁手势：侧栏 Logo 连点 5 次，然后小键盘依次按 1 3 5 7 9 0，
         **顺序必须对，且整串要在 10 秒内完成**
@@ -1355,7 +1354,7 @@ function cleanCount(){
    ============================================================ */
 
 /* 解锁状态。故意是模块级变量而不是 localStorage ——
-   重启就必须重新解锁（用户明确要求"启动时一定是隐藏的"）。 */
+   重启就必须重新解锁（启动时一定是隐藏的）。 */
 let DEBUG_UNLOCKED = false;
 
 /* 手势参数。改这两个数就是改解锁方式。 */
@@ -1393,13 +1392,13 @@ function _unlockDone(){
      下面的 notify 永远执行不到。
      能走到这里说明后端许可位本来就是 true，直接给一个等价的 cfg 即可。 */
   applyDebugToolsUI({ debug_tools: true });
-  /* 提示用一句最无害的话。用户 2026-12-13 定：任何语言都显示 helloworld，
+  /* 提示用一句最无害的话：任何语言都显示 helloworld，
      不含任何暗示 —— 别人瞥到屏幕也看不出发生了什么。 */
   if(typeof notify === 'function') notify('helloworld', 'ok');
 }
 
 /* 解锁前的前置状态校验。
-   用户 2026-12-13 定的方案：必须**处在这一屏**才能开始手势 ——
+   方案要求必须**处在这一屏**才能开始手势 ——
      ① 当前在「应用设置」页
      ② 内边栏选中的是「外观」
      ③ 主题模式是「浅色」
@@ -1715,7 +1714,7 @@ function debugTapClear(){
 /* 清理所选数据：两段式确认，与任务队列的移除按钮同款。
    第一次点「清理所选数据」→ 按钮变成 √ / × 两个；
    √（红色）= 真的清，× = 放弃。
-   不可逆操作必须有这道关（用户 2026-12-14 要求）。 */
+   不可逆操作必须有这道关。 */
 var _cleanArmed = false;
 var _cleanArmedWidth = 0;
 
@@ -1975,7 +1974,7 @@ window.renderTable = renderTable;
 
 /* ============ 通用确认框 ============
    替代浏览器原生 confirm。原生框的标题是 "127.0.0.1:端口 显示"，
-   和软件样式完全脱节，用户明确要求统一。
+   和软件样式完全脱节，需要统一。
 
    返回 Promise<boolean>，用法：
      jsConfirm({ title, body, okText, danger }).then(ok => { if (!ok) return; ... })

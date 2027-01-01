@@ -174,7 +174,7 @@ try:
     check("坏源：out_written 保持 False", not getattr(t, "out_written", False))
     check("坏源：提示里写了失败原因", bool(t.note), t.note)
 
-    # 源文件正常、但压缩失败 → 同样不产出文件（2026-11-27 用户定的）
+    # 源文件正常、但压缩失败 → 同样不产出文件
     src_good = os.path.join(job_dir, "好源.mp4")
     make_good(src_good)
     t2 = engine.FileTask(src_path=src_good, folder=job_dir, out_dir=out_dir,

@@ -1,4 +1,4 @@
-"""调试工具隐藏手势解锁（2026-12-13 用户要求）。
+"""调试工具隐藏手势解锁。
 
 方案：侧栏 Logo 连点 5 次 + 小键盘依次 135790，顺序正确且 10 秒内完成。
 · 启动时一定隐藏，状态不持久化
@@ -90,7 +90,7 @@ def main():
     # 只查 notify 的实参，注释里出现"调试"二字没关系（那不给用户看）
     m = re.search(r"notify\(([^)]*)\)", seg_d)
     arg = m.group(1) if m else ""
-    check("提示是 helloworld（用户 2026-12-13 定）",
+    check("提示是 helloworld",
           "helloworld" in arg, arg)
     check("提示不提「调试」", "调试" not in arg, arg)
     check("提示不提「解锁」", "解锁" not in arg, arg)
@@ -115,7 +115,7 @@ def main():
     check("LAST_CFG 定义在 bridge 闭包内", "let LAST_CFG" in brj)
     check("没有导出到 window", "window.LAST_CFG" not in brj)
 
-    print("\n[5c] 解锁前的前置状态（2026-12-13 用户要求加深）")
+    print("\n[5c] 解锁前的前置状态")
     # 必须处在：应用设置页 + 内边栏选中「外观」+ 主题选「浅色」
     code_no_c = strip_comments(app)
     body_pre = func_body(code_no_c, "_unlockPreconditionMet")

@@ -1,4 +1,4 @@
-"""底栏：定宽防横跳 + 多路标签 + 磁盘写入（2026-12-13 用户要求）。
+"""底栏：定宽防横跳 + 多路标签 + 磁盘写入。
 
 用户提了四件事：
 1. "留的宽度还是会导致左右横跳，因为数字位数增多会顶，按最大值固定宽度"
@@ -86,7 +86,7 @@ def main():
     check("3 秒", m and int(m.group(1)) == 3000,
           m.group(1) if m else "")
 
-    print("\n[5b] 顺序：磁盘写入放末尾（用户 2026-12-13）")
+    print("\n[5b] 顺序：磁盘写入放末尾")
     body = io.open(os.path.join(ROOT, "vidslim", "web", "body.html"),
                    encoding="utf-8").read()
     gi = body.find('class="hw-group"')
@@ -99,7 +99,7 @@ def main():
     # 「磁盘写入」四个字最长，放中间显得突兀，要排最后
     check("磁盘写入在最后", order and order[-1] == "hw-io", order)
 
-    print("\n[5c] 空值不显示横杠（用户 2026-12-13）")
+    print("\n[5c] 空值不显示横杠")
     # 渲染时不能回落到 '—'
     seg3 = brj[brj.find("const setHw = "):brj.find("const setHw = ") + 240]
     check("setHw 回落成空串", "v || ''" in seg3, seg3[:120])

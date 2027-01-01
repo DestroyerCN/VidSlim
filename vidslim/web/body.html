@@ -181,7 +181,7 @@
        拖起来会先跳一下，所以不用它。 -->
   <div class="titlebar" id="titlebar">
     <!-- 左侧不放图标和名称：正下方紧跟着侧边栏的 Logo + 软件名，
-         同一屏出现两次是重复的（用户 2026-12-05 要求去掉）。
+         同一屏出现两次是重复的。
          这里只保留拖拽区和右侧窗口按钮。 -->
     <div class="tb-spacer"></div>
     <div class="win-btns">
@@ -196,7 +196,7 @@
     <aside class="sidebar">
       <div class="side-brand">
         <!-- Logo 直接用位图：与 exe 图标是同一份图，不再手描 SVG。
-             手描的曲线和原图总有偏差（用户 2026-12-05 反馈）。
+             手描的曲线和原图总有偏差。
              图来自 _dev/vidslim.ico 的 128px 档，缩到 96px 后内联 ——
              打包只带 index.html 一份文件，内联才不用额外管资源。 -->
         <img class="brand-ico" aria-label="VidSlim" alt=""
@@ -240,7 +240,7 @@
           <!-- 草稿列表用 Grid 而不是 table：
                路径行和展开的文件行是**两套独立的列宽**。
                之前用同一张表 + colgroup，为了给文件名腾地方把「文件」「体积」
-               压窄了，主表自己先变形（用户截图指出）。
+               压窄了，主表自己先变形。
                现在路径行一套模板、文件行另一套，互不影响。 -->
           <div class="draft-grid" id="draft-grid">
             <div class="dg-head">
@@ -696,7 +696,7 @@
                 <h3 style="margin-top:20px" data-i18n="web.settings.concurrency">并发</h3>
                 <!-- 三个并发放一行：它们是同一类参数，并排才好横向比较。
                      原来两列排，第四个（进程优先级）被迫和采样并发并排，
-                     右边空一截，看着别扭（用户反馈）。 -->
+                     右边空一截，看着别扭。 -->
                 <div class="conc-row">
                   <div class="form-row stack"><div class="label" data-i18n="settings.parallel">并行编码数</div>
                     <div class="select" data-select data-key="encode_concurrency"><div class="select-box"><span>4</span><span class="chev">▼</span></div>
@@ -736,7 +736,7 @@
                 <!-- 「（推荐）」标记不写死：由 JS 按本机显卡推算出的值来标
                      （见 bridge.js 的 markSuggestedConc）。
                      原来是把 "4【推荐】" 直接写在这儿 —— 那是在 RTX 4070 Ti
-                     上标定的值，贴给所有用户并不成立（用户 2026-12-13 指出）。 -->
+                     上标定的值，贴给所有用户并不成立。 -->
                 <div class="conc-note" data-i18n="settings.conc.note">并发默认值按本机显卡与 CPU 自动推算，可随时调整。</div>
               </div>
             </section>
@@ -762,7 +762,7 @@
                 </div>
                 <!-- 关机确认提示：勾了「不再提示」之后，得有个地方改回来。
                      之前只存在 localStorage，界面里没有任何入口，
-                     勾一次就再也取消不了（用户反馈）。 -->
+                     勾一次就再也取消不了。 -->
                 <div class="form-row">
                   <div class="label"><span data-i18n="web.settings.ui.shutdown_confirm">关机确认提示</span></div>
                   <div>
@@ -876,7 +876,7 @@
               <div class="sec-title"><svg class="i"><use href="#i-bug"/></svg><span>调试工具</span></div>
               <!-- 制造假数据：和下面的「调试通道」并列成独立小节。
                    原来它是散在板块顶部的一块按钮，没有标题，
-                   和下面带 h3 的通道不像一类东西（用户 2026-12-13 指出）。 -->
+                   和下面带 h3 的通道不像一类东西。 -->
               <div class="group-card" style="padding:14px 18px">
                 <h3 style="margin:0 0 6px">制造假数据</h3>
                 <div class="hint" style="margin-bottom:10px">
@@ -1165,14 +1165,13 @@
         <span class="hw-item">NVDEC <b id="hw-dec"></b></span>
         <!-- 顺序：两个显卡单元 → 倍速 → 磁盘速率。
              「磁盘速率」四个字比别的长一截，夹在中间显得突兀；
-             放到末尾，前面三项都是短标签，视觉上更整齐
-             （用户 2026-12-13 要求换序）。 -->
+             放到末尾，前面三项都是短标签，视觉上更整齐。 -->
         <span class="hw-item"><span data-i18n="hw.speed">倍速</span> <b id="hw-speed"></b></span>
         <span class="hw-item"><span data-i18n="hw.disk_write">磁盘速率</span> <b id="hw-io"></b></span>
       </div>
       <!-- 底栏中段：正在压缩 / 正在采样。
            **只有一行**：压缩优先 —— 有在压的显示压缩，否则显示采样，
-           都没有就整块隐藏（用户 2026-12-12 明确要求，不要双行）。
+           都没有就整块隐藏（保持单行，不要双行）。
 
            宽度策略：不用 spacer，改成 flex:1 吃掉左右之间的全部剩余空间，
            左侧数字变宽时自动让位（左侧和右侧都锁 flex:none 不被压缩）。 -->
@@ -1289,7 +1288,7 @@
 </div>
 
 <!-- 通用确认框：由 jsConfirm() 动态填充，替代浏览器原生 confirm。
-     原生 confirm 的标题是 127.0.0.1:端口，样式也和软件无关（用户反馈）。
+     原生 confirm 的标题是 127.0.0.1:端口，样式也和软件无关。
      结构固定在这里，文案和按钮由 JS 写进去。 -->
 <!-- 选子目录：父目录下有含视频的子目录时弹出来，让用户勾选加哪几个。
     只勾哪几个就加哪几个，每个各占一条路径，跟手动一个个加完全等价。 -->

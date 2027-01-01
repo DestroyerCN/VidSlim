@@ -209,7 +209,7 @@ VidSlim 不自带 ffmpeg，需自行配置，仅首次需要。
 
 ### 关于画质档位
 
-五档数值基于 NVIDIA 硬件编码器实测标定。AMD、Intel 硬件编码与软件编码沿用同一组数值，但各编码器的量化刻度不完全等价，观感可能存在偏差，可按需调整档位。
+五档数值以 NVIDIA 硬件编码器为基准设定，AMD、Intel 硬件编码与软件编码沿用同一组数值；各编码器的量化刻度不完全等价，观感可能存在偏差，可按需调整档位。
 
 ### 两道门槛的区别
 
@@ -516,7 +516,7 @@ VidSlim 不写注册表、不安装服务、不向系统目录写入文件。
 3. 问题源文件的基本信息（分辨率、码率、编码格式）
 4. 显卡型号与驱动版本
 
-Issue 地址：<https://github.com/DestroyerCN/Vidslim/issues>
+Issue 地址：<https://github.com/DestroyerCN/VidSlim/issues>
 
 ---
 

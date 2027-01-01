@@ -1065,7 +1065,7 @@ class Engine:
             job.scan_done = 0
             job.scan_total = 0
             # 规则快照：这次扫描从头到尾用同一套参数。
-            # 用户要换规则得走 apply_rule()，那会重新扫描 —— 不允许
+            # 换规则得走 apply_rule()，那会重新扫描 —— 不允许
             # "扫到一半换参数"，否则同一个路径里会混着两套结果。
             # 编码器和并发同理（改编码器要走 apply_runtime()，也会重扫）。
             job.rule = self._rule_for(job)
@@ -2325,7 +2325,7 @@ class Engine:
 
             # 批次级报告数据：耗时 + 硬件指标。以前只活在内存里，
             # 重启就没了 —— 报告只剩"改了什么"，缺了"跑得怎么样"，
-            # 而后者恰恰是看报告的主要目的（用户 2026-12-13 指出）。
+            # 而后者恰恰是看报告的主要目的。
             # 正常跑完时 _advance_queue 已经为最后一条任务写过（_batch_persisted），
             # 这里只兜底「没走 _advance_queue 就退出」的情况（如取消）。
             if not getattr(self, "_batch_persisted", False):
@@ -2504,7 +2504,7 @@ class Engine:
     def _process_one(self, task: FileTask) -> None:
         """处理一个文件（在工作线程中执行）。"""
         # 这里**不建输出目录**。全跳过的任务根本不产出文件，
-        # 提前 makedirs 会留下一个空文件夹（用户 2026-12-13 指出）。
+        # 提前 makedirs 会留下一个空文件夹。
         # 真正要写的时候由 _write_output 里的 makedirs 兜住 ——
         # 那句在各个 _place_output 分支之前，覆盖所有写出路径。
         # 别处的 isdir 判断（_collect_reusable_outputs / 清理）本来就
@@ -2549,7 +2549,7 @@ class Engine:
             # 跳过分三种落地方式（不产出 / 复制 / 重封装），
             # 要不要建目录、要不要写文件都由 _skip 自己判断 ——
             # 纯跳过时它直接 return，不留空文件夹
-            # （用户 2026-12-13 指出：全跳过的任务不该创建 out）。
+            # （全跳过的任务不该创建 out）。
             self._skip(task)
 
         # ---- 自动重试 ----

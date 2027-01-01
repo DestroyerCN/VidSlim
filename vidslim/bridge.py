@@ -411,8 +411,7 @@ class Bridge:
             "paused": bool(raw.get("paused")),
             "sleep_blocked": bool(raw.get("sleep_blocked")),
             # 「在动」= 跑批 or 某条路径还在扫描/探测。
-            # 底栏的正在压缩/正在采样据此显示，都不动时两块一起隐藏
-            # （用户 2026-12-12 要求）。
+            # 底栏的正在压缩/正在采样据此显示，都不动时两块一起隐藏。
             "busy": bool(raw.get("running")) or any(
                 j.get("scan_stage") for j in raw.get("jobs") or []),
             # 底栏「正在压缩 / 正在采样」用的正在处理的文件列表。
@@ -482,7 +481,7 @@ class Bridge:
 
         数据源两级：
         1. **batches**（首选）：每批带耗时和硬件指标，同路径跑两次是两行
-           （用户 2026-12-13 定的：重复压缩时间不一样，可以区分）
+           （重复压缩时间不一样，可以区分）
         2. **completed 按目录聚合**（兜底）：2026-12-13 之前跑的批次没有
            batches 记录，用逐文件记录反推 —— 有时长和计数，但没有指标
 
@@ -718,7 +717,7 @@ class Bridge:
         path 字段保留是为了兼容旧调用点，新代码用 paths。
 
         allow_multiple 必须显式给 True：pywebview 默认单选，
-        换前端之后就是这里漏了，导致一次只能加一个文件夹（用户反馈）。
+        必须显式传 True，否则一次只能选一个文件夹。
         """
         if not self._window:
             return {"paths": [], "path": ""}
@@ -1357,7 +1356,7 @@ class Bridge:
 
             # 拖顶边往上、或拖左边往左时，窗口会被推出屏幕。
             # Windows 虽然会挡住一部分，但**尺寸已经按越界的值算好了**，
-            # 表现为窗口一边被卡住、一边继续拉长（用户截图里就是界面
+            # 表现为窗口一边被卡住、一边继续拉长（界面
             # 只画在上半、下半全空，而且拉不回来）。
             # 所以必须在提交前把位置夹进工作区，**并按夹紧后的位置反算尺寸**。
             if "n" in mode or "w" in mode:
@@ -1549,7 +1548,7 @@ class Bridge:
         #   无活的 → 沉到队尾
         #   有活的 → 插到"最后一个有活任务"后面
         # 只做前者的话，用户依次加"无活 A、无活 B、有活 C"，C 会 append
-        # 到 A、B 后面，变成真正要干活的排在无事可做的后面（用户 2026-12-12 指出）。
+        # 到 A、B 后面，变成真正要干活的排在无事可做的后面。
         no_work = job.encode_count == 0
         if no_work:
             task.checked = False
@@ -1920,7 +1919,7 @@ class Bridge:
         run = [t for t in store.tasks if t.state == jobstore.RUNNING]
         done = [t for t in store.tasks if t.state == jobstore.DONE]
         # 统计条只算勾选的：没勾选的是"等待排队"，不执行也不占空间，
-        # 数进去会和用户看到的"待执行 N"对不上（用户反馈过）。
+        # 数进去会和用户看到的"待执行 N"对不上。
         # 正在跑的那条无论勾没勾都要算 —— 它确实在跑。
         waiting = [t for t in pend + run if getattr(t, "checked", True)]
 
@@ -2053,8 +2052,8 @@ class Bridge:
         暂停。**只暂停，不做切换**。
 
         2026-12-12 之前这里是"点了就翻转"（暂停↔继续），于是同一个按钮
-        点两次就悄悄开始了压缩 —— 用户反馈"这像个开关，不像暂停键，
-        反直觉"。现在暂停和继续是两个明确动作：
+        点两次就悄悄开始了压缩 —— 像个开关，不像暂停键，
+        反直觉。现在暂停和继续是两个明确动作：
         暂停点这里，继续点工具栏的「继续压缩」（btn-start 在暂停态会换文案）。
         重复调用幂等，已经在暂停就直接返回。
         """
@@ -2851,7 +2850,7 @@ class Bridge:
         """
         硬件指标：优先取指定批次，其次该路径最近一批，最后退回本次 session。
 
-        报告要能"回头看"，所以指标必须落盘（用户 2026-12-13 指出）。
+        报告要能"回头看"，所以指标必须落盘。
         老批次没有记录时退回内存统计 —— 至少同一个 session 里还看得到。
         """
         empty = {"enc": None, "io": None, "speed": None}
@@ -3000,7 +2999,7 @@ class Bridge:
             "sample_concurrency": run.sample_concurrency,
             # 本机显卡推算出的建议值。界面上「（推荐）」按它来标，
             # 不写死 —— 4/8/4 是在作者那台 4070 Ti 上标定的，
-            # 贴给所有用户并不成立（用户 2026-12-13 指出）。
+            # 贴给所有用户并不成立。
             "concurrency_suggested": self._concurrency_suggested(),
             # 推算依据（"RTX 4070 Ti · 算力 8.9"），设置页显示给人看
             "gpu_label": self._gpu_label(),

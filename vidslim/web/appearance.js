@@ -24,7 +24,7 @@
   /* 设置改成功后，把新值写回 bridge 那份快照。
      LAST_CFG 是 bridge 的私有变量，切语言时它会被拿来重跑
      applySettingsToUi —— 不同步的话，切一次语言就把刚改的外观
-     回退成启动时那份（用户 2026-12-10 报的那个"变回启动时的模式"）。 */
+     回退成启动时那份（"变回启动时的模式"）。 */
   function _patchCfg(patch) {
     if (typeof window.vsPatchCfg === 'function') window.vsPatchCfg(patch);
   }
@@ -124,7 +124,7 @@
         /* 存成功了要把这份快照同步过去。
            LAST_CFG 是启动时那一份，切语言时 applyLanguage 会拿它重跑
            applySettingsToUi —— 不同步的话，界面会回到"启动时的主题"
-           （用户 2026-12-10 报：启动时浅色，切语言又变回浅色，
+           （启动时浅色，切语言又变回浅色，
            即使中途改过别的模式）。 */
         _patchCfg({theme: choice});
       }).catch(function () {

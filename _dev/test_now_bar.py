@@ -1,4 +1,4 @@
-"""底栏「正在压缩 / 正在采样」（2026-12-12 用户要求）。
+"""底栏「正在压缩 / 正在采样」。
 
 需求原文：
   · 中间划一块 log，固定长度，不影响当前显示的
@@ -45,7 +45,7 @@ def main():
 
     print("[1] 底栏结构：只有一行")
     check("有 now-bar 容器", 'id="now-bar"' in html)
-    # 用户 2026-12-12 明确要求单行：压缩优先，两件事同时发生只显示压缩
+    # 单行：压缩优先，两件事同时发生只显示压缩
     check("只有一行 now-line", html.count('class="now-line"') == 1,
           html.count('class="now-line"'))
     check("不再有独立的两行容器",
@@ -66,7 +66,7 @@ def main():
     check("轮播只看当前类别", "const multi = list.length > 1" in js)
 
     print("\n[2] 宽度：log 吃满剩余空间，左侧数字变宽时自动让位")
-    # 用户要"能多宽就多宽，只要不挤到两侧"。左侧数字会从 — 变到
+    # 宽度"能多宽就多宽，只要不挤到两侧"。左侧数字会从 — 变到
     # 100% / 9999.9 MB/s，宽度是变的，所以左侧按内容自然撑开、log 让位。
     bar = re.search(r"\.now-bar\{[^}]*\}", css)
     check("now-bar 用 flex 弹性", bar and "flex:1" in bar.group(0),

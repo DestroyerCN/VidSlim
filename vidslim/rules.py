@@ -457,7 +457,7 @@ def build_plan(info: MediaInfo, estimated_size: int = 0,
         src_bps = float(first.bit_rate or 0)
 
         if rule.audio_bitrate == "copy":
-            # 用户明确要求"始终复制"：完全不碰音轨
+            # 选「始终复制」时完全不碰音轨
             copy_audio = True
             bitrate = config.AUDIO_BITRATE
         elif (first.should_copy()

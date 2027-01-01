@@ -78,7 +78,7 @@ def main():
     check("列表渲染时间字段", "last_done_at" in app)
     check("时间样式存在", ".rlist .rtime" in css)
     check("路径+时间竖排（rmain）", ".rlist .rmain" in css)
-    # 报告是长期留存的，跨年之后只写 12-12 分不清哪一年（用户 2026-12-12 问）
+    # 报告是长期留存的，跨年之后只写 12-12 分不清哪一年
     check("显示到年（不裁掉年份）", "replace(/^\\d{4}-/" not in app)
     check("裁到分钟（去掉秒）", "slice(0, 16)" in app)
     # 后端索引
@@ -104,7 +104,7 @@ def main():
         check("能构造调试任务", False, repr(exc))
 
     print("\n[2] 状态列：表头和内容都居中")
-    # 上一轮我理解反了：用户要的是"整体居中"，不是"都靠左"。
+    # 要的是"整体居中"，不是"都靠左"。
     # 内容（徽章）本来就是居中的，偏的是表头 —— 全局 thead th 是 left。
     check("表头和单元格一起居中",
           ".report-list th.c-center" in css and ".report-list td.c-center" in css)
@@ -126,11 +126,11 @@ def main():
     check("metric-grid 存在", bool(mg))
     check("三列布局（repeat(2)）", "repeat(2" in mg_code, mg_code[:80])
     check("有 text-align:left", "text-align:left" in mg_code)
-    # 数值列用固定宽度：用 1fr 会把 "—" 摊得东一个西一个（用户 2026-12-13 指出）
+    # 数值列用固定宽度：用 1fr 会把 "—" 摊得东一个西一个
     check("数值列固定宽度", re.search(r"repeat\(2,\s*\d+px\)", mg_code) is not None,
           mg_code[:80])
     check("不靠 1fr 平分", "repeat(2, minmax(88px,1fr))" not in mg_code)
-    # 谷值列去掉（2026-12-23 用户要求）；平均列保留
+    # 谷值列去掉；平均列保留
     check("渲染里有平均", "web.hw.avg" in app)
     check("渲染里不再有谷值列", "web.hw.low" not in app)
     check("不再用 low_avg 拼一格", "'web.hw.low_avg'" not in app)
@@ -140,7 +140,7 @@ def main():
 
     print("\n[2d] 报告表列宽固定，表头不折行")
     # 没有 table-layout:fixed 时 th 的 width 只是建议值，
-    # "6298.1 MB" 会把「原始大小」挤到折行（用户 2026-12-13 截图指出）
+    # "6298.1 MB" 会把「原始大小」挤到折行
     check("table-layout:fixed", ".report-list table{table-layout:fixed}" in css)
     check("表头不折行", ".report-list th{white-space:nowrap}" in css)
     check("单元格超长省略",
@@ -178,7 +178,7 @@ def main():
     # 暂停中禁用暂停键，避免"再点一次就开跑"
     check("暂停时禁用暂停键", "!snap.running || !!snap.paused" in brj)
 
-    print("\n[X] 空状态与「添加路径」页统一（2026-12-13 用户要求）")
+    print("\n[X] 空状态与「添加路径」页统一")
     css = open(os.path.join(ROOT, "vidslim", "web", "style.css"),
                encoding="utf-8").read()
     css_code = re.sub(r"/\*.*?\*/", "", css, flags=re.S)

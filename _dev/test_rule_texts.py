@@ -89,7 +89,7 @@ def main():
 
     print("\n[2b] 浮层宽度 224px，文案不宜过长")
     # 浮层不是常驻元素，超出窗口高度会被裁一点点也还能接受，
-    # 所以这里只挡"明显失控"的文案（用户 2026-12-12 说超过 8 行也无所谓）。
+    # 所以这里只挡"明显失控"的文案。
     LIMIT = 12
     for lang in i18n.LANGUAGES:
         for key in TIPS:
@@ -110,7 +110,7 @@ def main():
         missing = [k for k in VAL_KEYS if "【" not in i18n.t(k, lang=lang)]
         check("%s：7 个下拉选项都有【推荐】" % lang, not missing, missing)
 
-    # 画质是 6 格分段按钮，加推荐会让格子不等宽 —— 用户明确说不加
+    # 画质是 6 格分段按钮，加推荐会让格子不等宽，所以不加
     check("画质预设不加推荐（分段按钮要保持等宽）",
           "【" not in i18n.t("rules.quality.high", lang="zh-CN"),
           i18n.t("rules.quality.high", lang="zh-CN"))

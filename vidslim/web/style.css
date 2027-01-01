@@ -226,8 +226,8 @@ body{
   padding:14px 10px;display:flex;flex-direction:column;gap:4px;
 }
 /* 品牌区：高度写死。
-   英文副标题较长时会折成两行，把整个区块撑高、下面的导航整体下移
-   （用户反馈）。固定高度 + 每行都单行省略，换哪种语言都不会动布局。 */
+   英文副标题较长时会折成两行，把整个区块撑高、下面的导航整体下移。
+   固定高度 + 每行都单行省略，换哪种语言都不会动布局。 */
 .side-brand{
   display:flex;align-items:center;gap:11px;
   padding:2px 10px 18px;height:86px;flex:none;
@@ -349,8 +349,7 @@ tbody tr.path-row:hover{background:var(--panel)}
   /* ---- 行内控件统一高度 ----
      同一行里摆的控件（下拉、按钮、小按钮）高度必须一模一样。
      之前 .select-box.sm 是 28、.btn.sm 是 28、但 [data-tact=remove]
-     硬写 30 —— 一行里三个控件三个高度，看着就有高有低、基线对不齐
-     。
+     硬写 30 —— 一行里三个控件三个高度，看着就有高有低、基线对不齐。
      统一成一个变量，以后要调只改这里。 */
   --row-ctrl-h:28px;
 }
@@ -371,7 +370,7 @@ tr.sub-row.collapsed{display:none}
   min-width:62px;white-space:nowrap}
 /* 报告表的「状态」列整体居中：内容（徽章）本来就是居中的，
    偏的是**表头** —— 全局 thead th 是 text-align:left，于是"状态"
-   两个字贴着左边缘，徽章却在列中，看着就对不上（用户 2026-12-12 反馈）。
+   两个字贴着左边缘，徽章却在列中，看着就对不上。
    这里把这一列的表头和单元格一起居中，两者才在同一条竖中线上。
    ⚠️ 别把徽章改成 justify-content:flex-start（试过）——
    那是把内容也改成左对齐，方向反了。 */
@@ -451,8 +450,7 @@ tr.sub-row.collapsed{display:none}
 /* 数值按**最大可能宽度**固定，不能让它按内容伸缩。
    以前是内容宽度：— / 96% / 1234.5 MB/s 三档宽窄不一，
    每 5 秒刷一次底栏，hw 组宽在 259~384px 之间跳，
-   旁边的 now-bar 跟着左右滑 —— 看着就是"整条底栏在横跳"
-   （用户 2026-12-13 指出）。
+   旁边的 now-bar 跟着左右滑 —— 看着就是"整条底栏在横跳"。
    定宽依据：
      enc/dec  最长 "100%"        → 34px
      io       最长 "1234.5 MB/s" → 78px（写入速率可能上千）
@@ -543,7 +541,7 @@ tr.sub-row.collapsed{display:none}
 }
 /* 空状态三段的间距：图标 → 标题 → 提示行。
    原来是图标 margin-bottom 0、标题 margin-bottom 6px，
-   图标和标题贴在一起、两行文字却被 line-height 拉开（用户反馈）。
+   图标和标题贴在一起、两行文字却被 line-height 拉开。
    改成明确的 16px / 8px 两档。 */
 .empty .drop{
   margin:0 auto 16px;width:96px;height:96px;border-radius:16px;
@@ -713,7 +711,7 @@ tr.sub-row.collapsed{display:none}
 /* 下拉菜单用 fixed 定位、坐标由 JS 算（见 app.js 的 openSelect）。
    原因：菜单原来 absolute 定位在 .select 里，而表格单元格是
    overflow:hidden、表格容器是 overflow:auto —— 两层都会把它裁掉，
-   在列表里点开只能看到一窄条（用户反馈）。
+   在列表里点开只能看到一窄条。
    fixed 相对视口定位，不受任何祖先的 overflow 影响。 */
 .select-menu{
   position:fixed;left:0;top:0;z-index:300;
@@ -928,7 +926,7 @@ tr.sub-row.collapsed{display:none}
 .sum-item.ok .num{color:var(--ok)} .sum-item.skip .num{color:var(--skip)} .sum-item.err .num{color:var(--err)}
 .sum-vsep{width:1px;height:14px;background:var(--border-soft)}
 /* 体积三段（压缩前 / 压缩后 / 减少%）：每段固定宽度，数字位数变化时
-   不会把后面的文字挤走 —— 用户 2026-12-24 要求的"固定文字位置"。 */
+   不会把后面的文字挤走（固定文字位置）。 */
 .sum-item.size{min-width:150px}
 .sum-item.pct{min-width:96px}
 .sum-item.size .lbl,.sum-item.pct .lbl{min-width:46px}
@@ -941,7 +939,7 @@ tr.sub-row.collapsed{display:none}
 .rlist{
   /* 按内容收缩，不撑满 —— flex:1 会把容器拉到页面最底部，
      于是容器的底边框跑到几百像素之外，最后一行下面空一大片，
-     看起来就是"该收口的地方没有线"（用户 2026-12-12 两次反馈）。
+     看起来就是"该收口的地方没有线"。
      这里改成 flex:0 + 高度自适应，容器正好裹住这几行，
      底边框紧贴最后一行。行多到超出屏幕时由 max-height 兜住、内部滚动。 */
   flex:0 1 auto;min-height:0;max-height:100%;
@@ -952,12 +950,12 @@ tr.sub-row.collapsed{display:none}
 /* 空状态：容器撑满，别只包住上半截。
    .rlist 平时是 flex:0 1 auto（按行数收缩，底边框紧贴最后一行），
    但没行的时候它会缩到只有提示文字那么高 —— 边框看着像画了一半，
-   下面一大片空白（用户 2026-12-13 指出）。
+   下面一大片空白。
    空状态本来就是"这块区域没有内容"，容器该占满整块才对。 */
 .rlist.is-empty{
   /* 空状态改成和「添加路径」页一样的观感：虚线框 + 内容居中。
      原来是实线边框 + 居中的图标文字，两页空状态长得不一样，
-     同一套界面上看着割裂（用户 2026-12-13 要求统一）。 */
+     同一套界面上看着割裂。 */
   flex:1 1 auto;
   border:1.5px dashed var(--border);
   background:transparent;
@@ -968,7 +966,7 @@ tr.sub-row.collapsed{display:none}
 .rlist .rrow{
   display:flex;align-items:center;gap:14px;padding:11px 16px;
   /* 分割线用 --border 而不是 --border-soft：soft 太淡，
-     只有一行时几乎看不出有行结构（用户 2026-12-12 反馈）。
+     只有一行时几乎看不出有行结构。
      队列列表也用 soft，但那边行更紧凑、有 hover，观感够；
      报告行更松，同样的线就"消失"了。 */
   border-bottom:1px solid var(--border);
@@ -991,7 +989,7 @@ tr.sub-row.collapsed{display:none}
 .report-list{flex:1;margin:0 22px 16px;overflow:auto;border:1px solid var(--border-soft);border-radius:var(--radius);background:var(--panel)}
 /* 报告表的列宽：文件名列吃掉剩余空间，其余按 th 上的 width 固定。
    没有 table-layout:fixed 时 width 只是"建议值"，"6298.1 MB" 这种长数字
-   会把「原始大小」挤到折行（用户 2026-12-13 截图指出）。
+   会把「原始大小」挤到折行。
    设成 fixed 后列宽严格按表头算，文件名列给 auto 兜住剩余宽度。 */
 .report-list table{table-layout:fixed}
 .report-list th{white-space:nowrap}
@@ -1005,7 +1003,7 @@ tr.sub-row.collapsed{display:none}
    列宽被内容撑得忽宽忽窄 —— 看起来就是"峰值离谷值太远、平均又贴着谷值"。
    数值列用固定宽度而不是 1fr：'1fr' 会把三列拉到等分整个面板，
    一旦某个值是 "—"（历史报告没有本次 session 的采样），
-   三个短横线就被摊得东一个西一个，隔着老远（用户 2026-12-13 指出）。
+   三个短横线就被摊得东一个西一个，隔着老远。
    固定 96px 后数字靠在一起，读起来是一组而不是三根孤立的横线。 */
 .metric-grid{
   display:grid;
@@ -1088,8 +1086,7 @@ tr.sub-row.collapsed{display:none}
   position:absolute;
   top:0;left:0;width:8px;
   border-radius:4px;
-  /* 写死 rgba(190,196,208,…) 是浅灰，浅色模式下压在白底上几乎看不见
-     。改用 --surface 派生 —— 它是"往哪个方向走"
+  /* 写死 rgba(190,196,208,…) 是浅灰，浅色模式下压在白底上几乎看不见。改用 --surface 派生 —— 它是"往哪个方向走"
      的开关：深色往白走、浅色往黑走，两边都保证能看见。
      三档浓度对应 静止 / 悬停 / 拖动，跟原来一样逐级加重。 */
   background:color-mix(in srgb, var(--surface) 30%, transparent);
@@ -1480,7 +1477,7 @@ tr.sub-row.collapsed{display:none}
 }
 /* 让**整块一起滚**，表头用 sticky 固定在顶部。
    之前是表头在外面、#queue-tbody 自己滚，两者宽度差一个滚动条，
-   表头每列都偏 10px（用户截图指出）。同一个滚动容器里就天然对齐，
+   表头每列都偏 10px。同一个滚动容器里就天然对齐，
    也不用 JS 去量滚动条宽度。 */
 #queue-tbody{
   flex:none;
@@ -1503,8 +1500,7 @@ tr.sub-row.collapsed{display:none}
   grid-template-columns:34px 30px minmax(0,1fr) 28px 96px minmax(58px,max-content) minmax(58px,max-content) minmax(54px,max-content) minmax(92px,max-content) 16px 68px 96px;
   align-items:center;
 }
-/* 「已完成」页签：去掉勾选(34) 和序号(30) 两列 —— 只读列表用不上它们
-   （用户 2026-12-13 要求）。表头和行同时换模板，列数才对得上。
+/* 「已完成」页签：去掉勾选(34) 和序号(30) 两列 —— 只读列表用不上它们。表头和行同时换模板，列数才对得上。
    最后那列操作只剩一个图标按钮，宽度从 96 收到 44。
 
    ⚠️ 两件事必须一起做，少一件就整片错位（2026-12-13 踩过：
@@ -1626,7 +1622,7 @@ tr.sub-row.collapsed{display:none}
 
    为什么固定 63：确认态出现/消失时如果宽度变化，整行会抖一下。
    宽度写死之后，垃圾桶态要居中就得跟 √× 那一格左右对齐 ——
-   这也是 63 而不是 26 的原因（用户 2026-12-12 定的）。 */
+   这也是 63 而不是 26 的原因。 */
 .del-slot{
   display:inline-flex;align-items:center;justify-content:center;
   gap:3px;flex:none;
@@ -1696,7 +1692,7 @@ tr.sub-row.collapsed{display:none}
 }
 /* 提起那一下只过渡阴影/描边。
    **transform 绝对不能加过渡** —— 加了之后行会永远慢半拍追着鼠标走，
-   快速拖动时看起来就是"阻尼很大、能拽得离鼠标很远"（用户反馈过）。
+   快速拖动时看起来就是"阻尼很大、能拽得离鼠标很远"。
 
    用 translate3d 提到合成层，走 GPU，每帧都跟得上光标；
    如果哪天觉得还跟不上，先查这条 transition，别去加 will-change。 */
@@ -1760,7 +1756,7 @@ tr.sub-row.collapsed{display:none}
      路径行 → 路径 / 文件数 / 体积 / 规则 / 状态 / 操作
      文件行 → 文件名 / 类型 / 大小 / 分辨率 / 时长
    以前用同一张表 + colgroup 共用列宽，为了给文件名腾地方把「文件」「体积」
-   压到 56/88px，主表自己先变形（用户截图指出）。
+   压到 56/88px，主表自己先变形。
    现在两套 grid-template-columns，互不影响。 */
 
 /* ---- 路径行 ---- */
@@ -1988,8 +1984,7 @@ tr.sub-row.collapsed{display:none}
   opacity:0;
   transition:opacity .12s;
   /* 底色必须跟着主题走。原来写死 rgba(48,52,62,.97)（深灰），
-     浅色模式下就是一个突兀的黑疙瘩，字号又小，看着极难受
-     （用户 2026-12-13 报）。改用与其他浮层同一套 --popup + --border，
+     浅色模式下就是一个突兀的黑疙瘩，字号又小，看着极难受。改用与其他浮层同一套 --popup + --border，
      深浅色自动适配。
      不用半透明 + backdrop-filter：那层模糊只对深色好看，浅色下会把
      背后的浅色糊成一片脏灰，反而更糊。 */
@@ -2311,7 +2306,7 @@ tr.sub-row.collapsed{display:none}
 .sponsor-left{flex:1 1 0;min-width:0}
 .sponsor-div{width:1px;flex:none;background:var(--border-soft)}
 .sponsor-right{
-  /* 按钮控件居中（用户 2026-12-25：控件居中而不是左对齐）；二维码区自己居中 */
+  /* 按钮控件居中（控件居中而不是左对齐）；二维码区自己居中 */
   flex:none;width:312px;display:flex;flex-direction:column;align-items:center;gap:12px;
 }
 

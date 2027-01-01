@@ -1,9 +1,4 @@
-"""制造假数据：覆盖四个页面 + 报告落盘（2026-12-13 用户要求）。
-
-用户原话："把假报告的显示逻辑优化一下，提升成'制造假数据'……也就是
-添加路径、任务待执行、任务已完成、处理报告都进行造假，数据严格符合当前逻辑，
-主要就是看前端效果，至于报告是否落盘我觉得可以落，不然可能有些逻辑跑不到，
-把名字标记好是假就行。"
+"""制造假数据：覆盖四个页面 + 报告落盘。
 
 四处界面对应三条数据链，缺一条就有页面是空的：
   添加路径 / 待执行 / 已完成  →  job_store.tasks（队列）
@@ -79,7 +74,7 @@ def main():
     checked = {t.checked for t in eng.job_store.tasks}
     check("有未勾选的（等待排队样式）", False in checked, checked)
 
-    print("\n[3] 名字带【假】标记（用户要求）")
+    print("\n[3] 名字带【假】标记")
     names = []
     for j in eng.jobs:
         names.extend(os.path.basename(t.src_path) for t in j.tasks)
@@ -197,7 +192,7 @@ def main():
     check("install 没有调 store.save()", "store.save()" not in seg)
     check("注释说明了为什么不落盘", "queue.json" in seg)
 
-    print("\n[10] 清理入口：两条路都能清（用户 2026-12-13 要求）")
+    print("\n[10] 清理入口：两条路都能清")
     # 路线一：点「清除假数据」→ debugtools.clear
     # 路线二：清「处理进度」→ clear_data(['state'])，假数据一并清掉
     from vidslim import engine as EM
@@ -242,7 +237,7 @@ def main():
     check("调了 _drop_fake_jobs", "_drop_fake_jobs" in seg_cd)
     check("回报清了几个假数据", '"fake": fake' in seg_cd)
 
-    print("\n[11] 调试工具藏在包里（用户 2026-12-13 改定的方案）")
+    print("\n[11] 调试工具藏在包里")
     # 方案变更：不再"打包移除"，改为"代码在包里但默认隐藏，
     # 靠手势解锁"。所以 config 恒为 True，显隐由前端控制。
     cfg_py = open(os.path.join(ROOT, "vidslim", "config.py"),

@@ -1,11 +1,4 @@
-"""已完成页签的列（2026-12-13 用户要求）。
-
-用户原话：
-"已完成界面就不需要勾选、序号了，把这四列的表头和列干掉吧。现在已完成
-里面的文件总数显示的应该是实际压缩的数量，这不太准确……已完成的表头
-应该是 路径(保持) / 压缩规则(保持) / 文件总数(改成真正的文件总数) /
-已压缩(原来叫可压缩) / 已跳过(原已跳过) / 实际节省(保持) / 状态(保持)，
-查看报告保持现状没有表头。不过查看报告的按钮从文字改成图标。"
+"""已完成页签的列。
 
 核心 bug：已完成行「文件总数」填的是 done_count（压了几个），
 96 个文件的目录显示成 1，看着像只处理了一个。
@@ -101,7 +94,7 @@ def main():
     check("复用 i-report 图标", 'href="#i-report"' in qjs)
     check("不再渲染文字按钮",
           "esc(t('web.queue.view_report')) + '</button>'" not in qjs)
-    # 图标按钮：用户 2026-12-13 明确不要无障碍描述，所以不带 title/aria-label
+    # 图标按钮：不带无障碍描述（title/aria-label）
     btn = qjs[qjs.find("var reportBtn"):qjs.find("var reportBtn") + 300]
     check("不带 title", 'title="' not in btn, btn[:80])
     check("不带 aria-label", 'aria-label=' not in btn, btn[:80])

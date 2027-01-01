@@ -17,8 +17,8 @@ import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-REMOTE_SSH = "git@github.com:DestroyerCN/Vidslim.git"
-REMOTE_HTTPS = "https://github.com/DestroyerCN/Vidslim.git"
+REMOTE_SSH = "git@github.com:DestroyerCN/VidSlim.git"
+REMOTE_HTTPS = "https://github.com/DestroyerCN/VidSlim.git"
 
 # 提交前必须确认这些文件不在待提交列表里
 FORBIDDEN = [

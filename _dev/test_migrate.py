@@ -101,7 +101,7 @@ def main():
 
         print()
         print("=" * 56)
-        print("⑤ 已完成任务的老路径不再迁移（2026-12-21 用户报）")
+        print("⑤ 已完成任务的老路径不再迁移")
         print("=" * 56)
         # 老 version 的 state.folders 里留着一批已经完成（state=done）的路径。
         # 按 has_task_for 判断时 —— 它只认"未完成" —— 会把这些路径再 add_folder

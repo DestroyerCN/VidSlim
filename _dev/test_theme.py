@@ -254,7 +254,7 @@ def main():
               "%d vs %d" % (p2, p3))
 
     print("\n[路径不能拼进内联 onclick]")
-    # 2026-12-10 用户报"报告点不开"：路径被拼进 onclick="openReport('G:\Videos\folder-c')"，
+    # "报告点不开"：路径被拼进 onclick="openReport('G:\Videos\folder-c')"，
     # JS 解析字符串字面量时把 \毛 吃成 毛、\2 吃成 \u0002，DATA.find 匹配不上，
     # 于是静默 return —— 点了完全没反应，连报错都没有。
     # 正确做法是放 data-* 属性（HTML 属性不解析转义），靠事件委托取。
@@ -273,7 +273,7 @@ def main():
           "data-report-id]" in app_src and ".dataset.reportId" in app_src)
 
     print("\n[外观设置改完要同步到设置快照]")
-    # 2026-12-10 用户报：启动时浅色，中途改成深色/自定义，一换语言又变回
+    # 启动时浅色，中途改成深色/自定义，一换语言又变回
     # 启动时那个模式。根因是 LAST_CFG 只在启动时赋值一次，切语言时
     # applyLanguage 拿它重跑 applySettingsToUi，改过的设置没同步回去就被覆盖了。
     # 这条盯住"每个写入设置的地方都要回写快照"。
