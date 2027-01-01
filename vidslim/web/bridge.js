@@ -1005,7 +1005,7 @@
     // 手动发请求而不用 applyRuleField：切到预设时 sample_preset 字段本身没变
     // 也要发（点位会变），且要按 requestId 只认最后一次回包。
     if (!RULE_STATE || !RULE_STATE.active) return;
-    if (key !== '2 点' && key !== '4 点' && key !== 'custom') return;
+    if (key !== '2 点' && key !== '3 点' && key !== '4 点' && key !== 'custom') return;
     var cur = RULE_STATE.rule || {};
     if (key === 'custom' && cur.sample_preset === 'custom') return;   // 已在自定义
     var reqId = (window.__sampleReqId = (window.__sampleReqId || 0) + 1);

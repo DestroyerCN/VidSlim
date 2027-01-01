@@ -153,6 +153,10 @@ check("默认命中 2 点预设", presets.sample_preset_of(pr) == "2 点",
 pr.sample_duration = 10.0
 check("改时长后仍命中 2 点预设", presets.sample_preset_of(pr) == "2 点",
       presets.sample_preset_of(pr))
+check("套 3 点预设", presets.apply_sample_preset(pr, "3 点")
+      and pr.sample_clips == 3 and pr.sample_positions == [0.15, 0.5, 0.85]
+      and abs(pr.sample_duration - 10.0) < 1e-9
+      and presets.sample_preset_of(pr) == "3 点")
 check("套 4 点预设", presets.apply_sample_preset(pr, "4 点")
       and pr.sample_clips == 4 and pr.sample_duration == 10.0
       and pr.sample_positions == [0.1, 0.37, 0.63, 0.9],
