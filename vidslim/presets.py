@@ -127,8 +127,17 @@ SAMPLE_PRESETS = (
 )
 
 
+SAMPLE_PRESET_MAP = {key: (c, list(ps)) for key, c, ps in SAMPLE_PRESETS}
+
+
 def sample_preset_of(rule: "Rule") -> str:
-    """当前规则的采样点数与点位命中哪个预设；不命中返回 "custom"。"""
+    """当前规则的采样方案处于哪个预设；自定义模式返回 "custom"。
+
+    只认 sample_custom 开关：自定义下恰好摆成 2 点预设的位置，仍算「自定义」，
+    否则切回自定义时会被误认成预设、钉死在预设上。
+    """
+    if bool(rule.sample_custom):
+        return "custom"
     clips = int(rule.sample_clips)
     pos = [round(float(p), 4) for p in (rule.sample_positions or [])]
     for key, c, ps in SAMPLE_PRESETS:
@@ -143,6 +152,7 @@ def apply_sample_preset(rule: "Rule", key: str) -> bool:
         if k == key:
             rule.sample_clips = c
             rule.sample_positions = list(ps)
+            rule.sample_custom = False
             return True
     return False
 
@@ -253,6 +263,12 @@ class Rule:
     sample_clips: int = 2
     sample_duration: float = 15.0
     sample_positions: List[float] = field(default_factory=lambda: [0.15, 0.85])
+    # 判定模式：True = 用户自定义点数与点位，False = 跟随采样预设（2 点 / 4 点）。
+    # 切换预设时，自定义的点数/点位暂存在 custom_clips / custom_positions 里
+    # （实际生效的采样只看 sample_*）；切回自定义时再恢复。
+    sample_custom: bool = False
+    custom_clips: int = 0
+    custom_positions: List[float] = field(default_factory=list)
     coarse: bool = True
 
     # ---- 输出位置 ----
@@ -579,35 +595,86 @@ def sanitize(rule: Rule) -> Tuple[Rule, List[str]]:
         note("每段时长", rule.sample_duration, duration)
         rule.sample_duration = duration
 
-    positions = sorted(float(_clamp(float(p), 0.02, 0.98))
-                       for p in (rule.sample_positions or []))[:rule.sample_clips]
-    if len(positions) < rule.sample_clips:
-        # 段数比位置多：按现有位置均匀补齐（别拒绝，用户只是改了个数字）
-        fallback = [0.15, 0.5, 0.85, 0.3, 0.7][:rule.sample_clips]
-        positions = sorted((positions + fallback[len(positions):])[:rule.sample_clips])
-        # 补齐后若仍有过近点，改为在 0.02~0.98 之间均匀铺 n 个（保证互不重叠）
-        if len(positions) > 1 and any(
-                positions[i] - positions[i - 1] < SAMPLE_MIN_GAP
-                for i in range(1, len(positions))):
-            n = len(positions)
-            span = 0.98 - 0.02
-            positions = [round(0.02 + span * i / (n - 1), 4)
-                         for i in range(n)] if n > 1 else positions
-    # 采样点互不重叠：相邻两点至少留 MIN_GAP。
-    # 夹取时不能"把后面的往外推"——那会影响用户没动过的点，而且可能仍分不开。
-    # 做法：过近的点删掉（留先出现的那个），而不是挪动别人的位置。
-    gap = SAMPLE_MIN_GAP
-    kept = []
-    for p in positions:
-        if kept and p - kept[-1] < gap:
-            continue
-        kept.append(p)
-    if len(kept) != len(positions):
-        positions = kept
-        rule.sample_clips = len(kept)
-    if positions != rule.sample_positions:
-        note("采样点位置", rule.sample_positions, positions)
-        rule.sample_positions = positions
+    def _sanitize_positions(raw_positions, fill_to: int) -> list:
+        """夹取一组点位：clamp 到 [0.02, 0.98]、排序、过近的丢掉（留先出现的）；
+        不足 fill_to 个时按 0.02~0.98 均匀铺 fill_to 个（保证互不重叠）。"""
+        source = list(raw_positions or [])
+        kept = []
+        for p in sorted(float(_clamp(float(p), 0.02, 0.98)) for p in source):
+            if kept and p - kept[-1] < SAMPLE_MIN_GAP:
+                continue
+            kept.append(p)
+        n = max(1, int(fill_to))
+        if len(kept) < n:
+            if not source:
+                # 手改 JSON 把点位整个删了：铺满 n 个
+                if n == 1:
+                    kept = [0.5]
+                else:
+                    span = 0.98 - 0.02
+                    kept = [round(0.02 + span * i / (n - 1), 4) for i in range(n)]
+            elif not (len(source) > 1 and len(kept) < len(source)):
+                # 点位给得不够（没被过近删掉过）：把缺的补进空隙，但不返回来改
+                # 已留下的点。补点用固定锚点表（和界面新建点互不影响），过近的跳过。
+                need = n - len(kept)
+                for anchor in (0.15, 0.5, 0.85, 0.3, 0.7, 0.65, 0.05, 0.95):
+                    if need <= 0:
+                        break
+                    if all(abs(anchor - k) >= SAMPLE_MIN_GAP for k in kept):
+                        kept.append(round(anchor, 4))
+                        need -= 1
+                kept = sorted(kept)
+        return kept
+
+    # 采样方案有两份存档：
+    #  · 生效份 = sample_clips / sample_positions
+    #  · 自定义存档 = custom_clips / custom_positions（只记用户自己摆的点，预设不覆盖）
+    # sample_custom=True 时两份同源；False（预设）时各管各的，互不改写。
+    raw_clips = int(_clamp(int(rule.sample_clips), 1, 5))
+    raw_positions = list(rule.sample_positions or [])
+    # 自定义存档的「点数」就是存档里已经摆出来的点数（手改 JSON 时以长度为准）
+    _cpos = list(getattr(rule, "custom_positions", None) or [])
+
+    if bool(rule.sample_custom):
+        # 自定义模式：点位个数说了算（点位可独立于点数增删），补齐到至少 1 个
+        fill = len(_cpos) if _cpos else raw_clips
+        if not _cpos and raw_positions:
+            # 旧规则（存档为空）首次进自定义：以当前生效点位为起点
+            _cpos = list(raw_positions)
+            fill = raw_clips
+        fixed = _sanitize_positions(_cpos, fill)
+        rule.custom_clips = len(fixed)
+        rule.custom_positions = list(fixed)
+        rule.sample_clips = len(fixed)
+        rule.sample_positions = list(fixed)
+    elif str(getattr(rule, "sample_preset", "") or "") == "custom":
+        # 从预设切回自定义的过渡态：界面已显示「自定义」，点位还是预设那份
+        # （还没写回存档）。此时不能拿预设点位按 raw_clips 去算点数，否则
+        # 「先改点数再加点」的第一次请求会被拉回去。
+        if _cpos:
+            fixed = _sanitize_positions(_cpos, len(_cpos))
+            rule.custom_positions = list(fixed)
+            rule.custom_clips = len(fixed)
+        else:
+            fixed = _sanitize_positions(raw_positions, raw_clips)
+            rule.sample_clips = len(fixed)
+            rule.sample_positions = list(fixed)
+    else:
+        fixed = _sanitize_positions(raw_positions, raw_clips)
+        if fixed != list(rule.sample_positions or []):
+            note("采样点位置", rule.sample_positions, fixed)
+        rule.sample_clips = len(fixed)
+        rule.sample_positions = list(fixed)
+        if _cpos:
+            # 自定义存档不随预设变化：只挡明显写坏的值（越界、顺序、过近），
+            # 点数与位置原样保留（切回自定义时再按自定义规则补齐）。
+            _cf = []
+            for p in sorted(float(_clamp(float(q), 0.02, 0.98)) for q in _cpos):
+                if _cf and p - _cf[-1] < SAMPLE_MIN_GAP:
+                    continue
+                _cf.append(p)
+            rule.custom_positions = _cf
+            rule.custom_clips = len(_cf)
 
     every = int(_clamp(int(rule.vmaf_every), 0, 100))
     if every != rule.vmaf_every:

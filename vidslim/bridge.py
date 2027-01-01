@@ -114,7 +114,7 @@ def _human_eta(seconds: float) -> str:
 
 # 规则页允许改的字段。不在表里的字段界面上没有入口，也不该被写。
 # 刻意排除：preset / tune（固定项）、no_upscale / fps_mode（永远不变）、
-# sample_* / coarse（采样策略，属工程调优，不该给终端用户调）。
+# coarse（粗算判定，属工程调优）。
 _RULE_EDITABLE = {
     "name",
     "encoder", "encoder_mode",
@@ -122,10 +122,54 @@ _RULE_EDITABLE = {
     "short_side", "fps_cap",
     "audio_bitrate", "audio_channels", "subtitle",
     "skip_factor", "min_saving", "skip_action",
-    "sample_clips", "sample_duration", "sample_positions",
+    "sample_clips", "sample_duration", "sample_positions", "sample_custom",
+    "sample_preset", "custom_clips", "custom_positions",
     "vmaf_every", "retries",
     "output_mode", "output_dir",
 }
+
+
+def _split_custom_sample(rule):
+    """属于「自定义」那一份的点数/点位，以及是否已存档。
+
+    规律：sample_custom=True 时 sample_* 就是自定义那份（与存档同步）；
+    在预设下 sample_* 是预设点位，自定义那份在 custom_clips / custom_positions。
+    存档为空表示从未自定义过，调用方以当前点数与点位为起点。
+    """
+    if bool(rule.sample_custom):
+        return int(rule.sample_clips), [float(p) for p in (rule.sample_positions or [])], True
+    clips = int(getattr(rule, "custom_clips", 0) or 0)
+    pos = [float(p) for p in (getattr(rule, "custom_positions", None) or [])]
+    if pos:
+        return clips, pos, True
+    return int(rule.sample_clips), [float(p) for p in (rule.sample_positions or [])], False
+
+
+def _save_custom_sample(rule) -> None:
+    """把当前点数/点位存进自定义存档（切去预设前调用）。
+
+    已在预设下且已有存档时不动存档 —— 存档是「自定义自己的」，预设不覆盖它。
+    """
+    if bool(rule.sample_custom):
+        rule.custom_clips = int(rule.sample_clips)
+        rule.custom_positions = [float(p) for p in (rule.sample_positions or [])]
+        return
+    clips = int(getattr(rule, "custom_clips", 0) or 0)
+    pos = getattr(rule, "custom_positions", None) or []
+    if pos:
+        return
+    rule.custom_clips = int(rule.sample_clips)
+    rule.custom_positions = [float(p) for p in (rule.sample_positions or [])]
+
+
+def _apply_custom_sample(rule) -> None:
+    """把自定义存档写回规则（切回自定义时调用）；没有存档则沿用当前。"""
+    clips = int(getattr(rule, "custom_clips", 0) or 0)
+    pos = [float(p) for p in (getattr(rule, "custom_positions", None) or [])]
+    if pos:
+        rule.sample_clips = clips if clips >= 1 else len(pos)
+        rule.sample_positions = list(pos)
+    rule.sample_custom = True
 
 
 class Bridge:
@@ -2122,12 +2166,35 @@ class Bridge:
                     "rejected": True,
                 }
 
+        # 采样方案：先处理「切到预设 / 切回自定义」，再写字段。
+        # 切到预设：规则本体写入预设的点位，自定义存档原样保留（若还没有存档，
+        # 先把当前这份记下来，切回时有处可回）。
+        # 切回自定义：把存档写回规则；没有存档就沿用当前点位，不被刚离开的预设顶掉。
+        if field_name == "sample_preset":
+            _save_custom_sample(rule)
+            _key = str(value)
+            if _key == "custom":
+                _apply_custom_sample(rule)
+            elif _key in presets.SAMPLE_PRESET_MAP:
+                presets.apply_sample_preset(rule, _key)
+
         # 内置默认规则允许改，但不允许删（见 RuleStore.remove）
         try:
             setattr(rule, field_name, self._coerce_rule_value(field_name, value))
         except Exception:
             logger.warn("set_rule_field failed: " + traceback.format_exc(limit=3))
             return {"ok": False, "message": "值不合法"}
+
+        # 只改点数/点位/时长时自动进入自定义（sample_preset / sample_custom
+        # 两个字段的开关已在上面处理完毕，不再动）。
+        # 注意：自定义模式下 custom_clips / custom_positions 是权威来源，
+        # 只改 sample_clips 不更新它的话会被 sanitize 拉回旧值 —— 这里同步过去。
+        if field_name in ("sample_clips", "sample_positions", "sample_duration"):
+            rule.sample_custom = True
+            if field_name == "sample_clips":
+                rule.custom_clips = int(rule.sample_clips)
+            elif field_name == "sample_positions":
+                rule.custom_positions = [float(p) for p in (rule.sample_positions or [])]
 
         # 必须走一遍 sanitize：它在夹取非法值（比如 short_side 写成 99999）。
         # 不夹的话坏值会进 rules.json，下次压缩时才炸，排查起来很远。
@@ -2347,6 +2414,12 @@ class Bridge:
         data["cq_slider_range"] = list(config.SLIDER_RANGE.get(
             enc, config.SLIDER_RANGE["av1"]))
         data["sample_preset"] = presets.sample_preset_of(rule)
+        if data["sample_preset"] == "custom":
+            # 预设下（sample_custom=False）规则本体已是预设点位，自定义那份在
+            # custom_* 存档里；界面要显示的是自定义那份。
+            clips, pos, _ = _split_custom_sample(rule)
+            data["sample_clips"] = clips
+            data["sample_positions"] = pos
         return data
 
     def _rules_payload(self) -> Dict[str, Any]:

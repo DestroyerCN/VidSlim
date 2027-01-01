@@ -161,6 +161,23 @@ check("套预设不改时长", presets.apply_sample_preset(pr, "2 点")
       and abs(pr.sample_duration - 10.0) < 1e-9
       and pr.sample_positions == [0.15, 0.85])
 check("预设表不含时长列", all(len(p) == 3 for p in presets.SAMPLE_PRESETS))
+# 自定义存档：切去预设再切回，恢复的是自定义自己的点位/点数
+pr.sample_custom = True
+pr.custom_clips = 3
+pr.custom_positions = [0.1, 0.5, 0.9]
+presets.sanitize(pr)
+check("自定义存档同步生效值", pr.sample_clips == 3
+      and pr.sample_positions == [0.1, 0.5, 0.9])
+presets.apply_sample_preset(pr, "4 点")
+presets.sanitize(pr)
+check("切到预设有生效值且存档不动",
+      pr.sample_custom is False and pr.sample_clips == 4
+      and pr.sample_positions == [0.1, 0.37, 0.63, 0.9]
+      and pr.custom_clips == 3 and pr.custom_positions == [0.1, 0.5, 0.9])
+pr.sample_custom = True
+presets.sanitize(pr)
+check("切回自定义恢复自定义点位",
+      pr.sample_clips == 3 and pr.sample_positions == [0.1, 0.5, 0.9])
 check("只降不升强制开", fixed.no_upscale is True)
 check("帧率策略强制减半", fixed.fps_mode == "halve")
 check("每次夹取都有说明", len(notes) >= 10, f"只有 {len(notes)} 条")

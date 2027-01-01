@@ -640,7 +640,6 @@
     RULE_STATE = data;
     const rule = data.rule || {};
     // 切规则 / 整包刷新时清掉采样预设的本地覆盖，跟随后端判定
-    window.__samplePresetLocal = '';
 
     // 左侧规则列表：只往 #rule-list 里写，按钮和计数固定在底部不参与重排
     const list = document.getElementById('rule-list');
@@ -821,11 +820,6 @@
     var track = document.getElementById('sample-track');
     if (!block || !track) return;
     var preset = rule.sample_preset || 'custom';
-    // 本地状态覆盖：用户刚点了「自定义」/ 拖了点，后端 snapshot 里还是旧 preset
-    if (window.__samplePresetLocal && window.__samplePresetLocal !== '') {
-      preset = window.__samplePresetLocal;
-      rule.sample_preset = preset;
-    }
     var locked = preset !== 'custom';
     block.classList.toggle('locked', locked);
 
@@ -997,7 +991,6 @@
     var out = pos.map(function (x) { return Number(x); })
                   .sort(function (a, b) { return a - b; });
     out = out.map(function (x) { return Math.round(x * 1000) / 1000; });
-    if (RULE_STATE && RULE_STATE.rule) RULE_STATE.rule.sample_preset = 'custom';
     if (out.length !== Number(rule.sample_clips || 0)) {
       window.applyRuleField('sample_clips', out.length, String(out.length));
     }
@@ -1006,24 +999,27 @@
 
   /* 点预设按钮：把预设的三元组一次写进规则；「自定义」不写值 */
   window.applySamplePreset = function (key) {
-    if (key === 'custom') {
-      // 自定义：只切本地状态（后端没有这个字段），不改点位
-      if (RULE_STATE && RULE_STATE.rule) RULE_STATE.rule.sample_preset = 'custom';
-      window.__samplePresetLocal = 'custom';
-      renderSampleBlock((RULE_STATE && RULE_STATE.rule) || {});
-      setRuleDirty(true);
-      return;
-    }
-    window.__samplePresetLocal = '';
-    // 预设只决定点数与点位，不改每段时长（时长独立设置）
-    var MAP = {
-      '2 点': { clips: 2, pos: [0.15, 0.85] },
-      '4 点': { clips: 4, pos: [0.1, 0.37, 0.63, 0.9] }
-    };
-    var v = MAP[key];
-    if (!v) return;
-    window.applyRuleField('sample_clips', v.clips, String(v.clips));
-    window.applyRuleField('sample_positions', v.pos, 'pred');
+    // 采样方案只有一个后端字段：sample_preset（"2 点" / "4 点" / "custom"）。
+    // 切到预设：后端写入预设点位，同时把自定义那份存档保留；
+    // 切到自定义：后端把自定义存档写回，界面显示的是自定义自己的点位。
+    // 手动发请求而不用 applyRuleField：切到预设时 sample_preset 字段本身没变
+    // 也要发（点位会变），且要按 requestId 只认最后一次回包。
+    if (!RULE_STATE || !RULE_STATE.active) return;
+    if (key !== '2 点' && key !== '4 点' && key !== 'custom') return;
+    var cur = RULE_STATE.rule || {};
+    if (key === 'custom' && cur.sample_preset === 'custom') return;   // 已在自定义
+    var reqId = (window.__sampleReqId = (window.__sampleReqId || 0) + 1);
+    call('set_rule_field', RULE_STATE.active, 'sample_preset', key).then(r => {
+      if (reqId !== window.__sampleReqId) return;   // 已被更晚的一次点击取代
+      if (!r || !r.ok) {
+        toast((r && r.message) || t('web.rules.fail_edit'));
+        refreshRules();
+        return;
+      }
+      RULE_STATE.rule = r.rule;
+      setRuleDirty(r.dirty !== false);
+      renderSampleBlock(r.rule);
+    });
   };
 
   /* 每段时长 +/- 按钮（1 秒步进，5~25） */
