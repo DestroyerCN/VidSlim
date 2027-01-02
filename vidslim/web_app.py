@@ -663,7 +663,11 @@ class WebApp:
                 pass
 
     def _do_quit(self) -> None:
-        """托盘退出：先停托盘，再关窗口。"""
+        """托盘菜单「退出」：先停托盘，再关窗口。
+
+        也会被 single.py 的「正常退出」口令回调（契约脚本用），
+        两条路共用这里的清理步骤：记住窗口几何、停托盘、Destroy 窗口。
+        """
         self._remember_geometry()
         try:
             if getattr(self, "_tray_stop", None):
@@ -997,6 +1001,9 @@ def main() -> int:
         return 1
 
     guard.set_handler(app.bring_to_front)
+    # 迭代/测试脚本发「正常退出」口令时走真正的退出流程，而不是被强杀。
+    # 回调与托盘「退出」复用同一条路径（_do_quit）。
+    guard.set_quit_handler(app._do_quit)
     try:
         app.run()
     except Exception as exc:

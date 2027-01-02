@@ -24,6 +24,8 @@ import sys
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if ROOT not in sys.path:
+    sys.path.insert(0, ROOT)
 EXE = os.path.join(ROOT, "VidSlim.exe")
 LOG = os.path.join(ROOT, "logs", "stderr.log")
 
@@ -58,12 +60,28 @@ u32.GetWindowThreadProcessId.restype = ctypes.c_ulong
 
 def close_gracefully(proc) -> bool:
     """
-    给主窗口发 WM_CLOSE，让它自己走正常退出流程。
+    让 exe 走正常退出流程（不到非发 WM_CLOSE 不可时不用它）。
 
-    **没法用**：本程序点 × 是"隐藏到托盘"（任务继续跑），只有托盘菜单里的
-    "退出"才真的退 —— 那个菜单外部驱动不了。所以这条路必然超时，
-    留着只是作为"万一以后改成 × 直接退出"的保险。
+    优先发「VIDSLIM/QUIT」口令：进程收到后走托盘菜单「退出」同一条清理
+    路径，写 clean 标记，不会被下次启动判成闪退。口令没被确认
+    （实例还没监听、或端口被别的程序占了）才退回 PostMessage WM_CLOSE
+    那套——但本程序点 × 是"隐藏到托盘"，WM_CLOSE 基本不会让进程退出。
     """
+    try:
+        from vidslim import single as single_mod
+        if single_mod.SingleInstance.send_quit():
+            try:
+                proc.wait(timeout=15)
+                return True
+            except subprocess.TimeoutExpired:
+                pass
+    except Exception:
+        pass
+    return _wm_close(proc)
+
+
+def _wm_close(proc) -> bool:
+    """旧的 WM_CLOSE 退路：点 × 只会隐藏到托盘，多半超时。"""
     hwnds = []
 
     def _cb(hwnd, _l):
@@ -166,10 +184,22 @@ def kill_leftovers():
     为什么必须先清：程序有**单实例保护**，已经有实例在跑时新的那个会
     立刻正常退出（退出码 0）。不清的话每一轮都会被记成"启动就崩" ——
     上一版脚本就因为这个误报了 4 次。
+
+    优先发「正常退出」口令（不产生崩溃归档），确认关不掉才硬杀。
     """
     leftovers = other_instances()
     if not leftovers:
         return 0
+    try:
+        from vidslim import single as single_mod
+        if single_mod.SingleInstance.send_quit():
+            deadline = time.time() + 15
+            while time.time() < deadline and other_instances():
+                time.sleep(0.5)
+            if not other_instances():
+                return len(leftovers)
+    except Exception:
+        pass
     subprocess.run(["taskkill", "/F", "/IM", "VidSlim.exe"],
                    capture_output=True, timeout=20)
     time.sleep(1.5)
@@ -214,16 +244,15 @@ def main():
             print(f"  第 {i:2d} 轮：✓ 活着（pid {proc.pid}）、没有黑窗")
 
         if alive:
-            # 先试一试优雅关闭（目前 × 是隐藏到托盘，会失败）；
-            # 关不掉就强杀，然后**立刻**把心跳标成正常退出，
-            # 免得下一轮启动把这次强杀当成闪退归档。
+            # 先发「正常退出」口令（进程自己走清理路径）；没确认就强杀，
+            # 强杀之后立刻把心跳标成正常退出，免得下一轮误判成闪退归档。
             if not close_gracefully(proc):
                 proc.terminate()
                 try:
                     proc.wait(timeout=5)
                 except subprocess.TimeoutExpired:
                     proc.kill()
-            reset_heartbeat("启动验证：本轮结束")
+                reset_heartbeat("启动验证：本轮结束")
         time.sleep(1.0)
 
     # 句柄到底有效吗 —— 程序自己把结论写进日志了
@@ -240,9 +269,9 @@ def main():
             print("   （日志里没有新的启动记录 —— 说明进程没能走到写日志那一步）")
             FAILED += 1
 
-    # 兜底复位（正常路径每轮结束就复位过了）
-    reset_heartbeat("启动验证：收尾")
-    print("\n心跳已复位")
+    # 只有最后一轮走了强杀路径才会留下脏心跳，那一步已经复位过了；
+    # 正常退出时这里不能再写 —— 会把程序写的正常退出标记覆盖掉。
+    print("\n退出方式：优先走正常退出口令（单实例端口），未确认才强杀")
 
     print(f"\n结果：{'全部通过' if not FAILED else f'{FAILED} 项失败'}")
     return 1 if FAILED else 0

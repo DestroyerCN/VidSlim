@@ -27,6 +27,11 @@ from typing import Callable, Optional
 # 随便挑的冷门端口，遇到冲突会自动降级，不影响使用
 DEFAULT_PORT = 51823
 HANDSHAKE = b"VIDSLIM/SHOW\n"
+# 「正常退出」口令：给测试/迭代脚本用的关闭通道。
+# 进程收到后走与托盘菜单「退出」相同的清理路径（记住窗口几何、停托盘、
+#  Destroy 窗口、logger.shutdown 写 clean 标记），不会被判成闪退。
+# 它只是让进程自己走正常退出，不杀进程。
+QUIT = b"VIDSLIM/QUIT\n"
 ACK = b"VIDSLIM/OK\n"
 # 实测：连一个**没有监听**的本地端口时，Windows 给的是超时而不是立即拒绝，
 # 所以这个值直接决定"没有实例在跑"时的启动开销（× 尝试次数）。
@@ -124,6 +129,7 @@ class SingleInstance:
     def __init__(self, port: int = DEFAULT_PORT):
         self.port = port
         self._on_show: Optional[Callable[[], None]] = None
+        self._on_quit: Optional[Callable[[], None]] = None
         self._server: Optional[socket.socket] = None
         self._thread: Optional[threading.Thread] = None
         self._primary = False
@@ -139,6 +145,14 @@ class SingleInstance:
         即便漏掉一次也无妨 —— 用户再点一次就好。
         """
         self._on_show = on_show
+
+    def set_quit_handler(self, on_quit: Callable[[], None]) -> None:
+        """注册"请正常退出"回调。
+
+        和 set_handler 一样允许在 acquire() 之后设置；回调必须走程序
+        真正的退出路径（与托盘菜单「退出」一致），不能直接杀进程。
+        """
+        self._on_quit = on_quit
 
     @property
     def is_primary(self) -> bool:
@@ -270,13 +284,26 @@ class SingleInstance:
             try:
                 conn.settimeout(_CONNECT_TIMEOUT)
                 data = conn.recv(64)
-                if data.strip() == HANDSHAKE.strip():
+                stripped = data.strip()
+                if stripped == HANDSHAKE.strip():
                     # 先应答再回调：让后来者尽快退出，不必等窗口显示完
                     try:
                         conn.sendall(ACK)
                     except OSError:
                         pass
                     handler = self._on_show
+                    if handler is not None:
+                        try:
+                            handler()
+                        except Exception:
+                            pass
+                elif stripped == QUIT.strip():
+                    # 正常退出口令：先应答，再走与托盘「退出」相同的清理路径
+                    try:
+                        conn.sendall(ACK)
+                    except OSError:
+                        pass
+                    handler = self._on_quit
                     if handler is not None:
                         try:
                             handler()
@@ -289,6 +316,34 @@ class SingleInstance:
                     conn.close()
                 except OSError:
                     pass
+
+    @staticmethod
+    def send_quit(port: int = DEFAULT_PORT, timeout: float = 6.0) -> bool:
+        """
+        向正在监听的 VidSlim 实例发「正常退出」口令，返回是否被确认。
+
+        只发口令、不杀进程；对方自己走退出流程。没人在监听或口令没被
+        认出来（端口被别的程序占了）返回 False，调用方可以自行退回
+        原来的处理方式。超时取 6 秒：Windows 上连一个正在监听的本地
+        端口，connect 本身就要 1~2 秒才返回可写，2 秒会在连接建立前
+        就超时，口令根本送不到。
+        """
+        try:
+            conn = socket.create_connection(("127.0.0.1", port), timeout=timeout)
+        except OSError:
+            return False
+        try:
+            conn.settimeout(timeout)
+            conn.sendall(QUIT)
+            reply = conn.recv(64)
+            return reply.strip() == ACK.strip()
+        except OSError:
+            return False
+        finally:
+            try:
+                conn.close()
+            except OSError:
+                pass
 
     def close(self) -> None:
         self._stopped = True
