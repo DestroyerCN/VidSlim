@@ -926,11 +926,14 @@ tr.sub-row.collapsed{display:none}
 .sum-item.ok .num{color:var(--ok)} .sum-item.skip .num{color:var(--skip)} .sum-item.err .num{color:var(--err)}
 .sum-vsep{width:1px;height:14px;background:var(--border-soft)}
 /* 体积三段（压缩前 / 压缩后 / 减少%）：每段固定宽度，数字位数变化时
-   不会把后面的文字挤走（固定文字位置）。 */
+   不会把后面的文字挤走（固定文字位置）。
+   数值与标签同左起笔：标签用固定宽，数值紧跟其后并且左对齐 ——
+   数值的起笔点 = 标签左缘 + 标签宽 + 6px 间隔，三段一致。
+   标签固定同宽（"压缩前/压缩后" 3 字、"减少" 2 字），否则数值起点会错开。 */
 .sum-item.size{min-width:150px}
 .sum-item.pct{min-width:96px}
 .sum-item.size .lbl,.sum-item.pct .lbl{min-width:46px}
-.sum-item.size .num,.sum-item.pct .num{min-width:84px;text-align:right}
+.sum-item.size .num,.sum-item.pct .num{min-width:84px;text-align:left}
 
 /* ===== 报告列表（点侧边栏直接进入时显示） ===== */
 /* 底部不留 border：最后一行自己带 border-bottom，
