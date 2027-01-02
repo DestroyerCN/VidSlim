@@ -122,6 +122,15 @@
     var wrap = document.getElementById('draft-wrap');
     if (!tbody) return;
 
+    // 「全部加入」按钮：有可加入（非扫描中）的草稿才可用 —— 没有可做的事
+    // 时保持禁用，比点了才提示"没有可加入的路径"更清楚
+    var addAllBtn = document.getElementById('btn-draft-add-all');
+    if (addAllBtn) {
+      addAllBtn.disabled = !state.drafts.some(function (d) {
+        return d.state !== 'scanning';
+      });
+    }
+
     if (!state.drafts.length) {
       tbody.innerHTML = '';
       if (empty) empty.style.display = '';

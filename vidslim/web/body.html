@@ -234,6 +234,9 @@
           <div><h2 data-i18n="web.nav.drafts">添加路径</h2><div class="sub" data-i18n="web.drafts.hint">选择文件夹和压缩规则，加入任务队列后才会开始扫描</div></div>
           <div class="spacer"></div>
           <button class="btn" id="btn-draft-add" onclick="VSACT.addFolder()"><svg class="i i-sm"><use href="#i-plus"/></svg><span data-i18n="toolbar.add">添加文件夹</span></button>
+          <!-- 全部加入：把草稿区所有待加入的路径一起送进队列。
+               防止误点，点击后走 jsConfirm 二次确认，确认后才发请求。 -->
+          <button class="btn" id="btn-draft-add-all" onclick="VSACT.enqueueAllDrafts()"><svg class="i i-sm"><use href="#i-tasks"/></svg><span data-i18n="web.drafts.enqueue_all">全部加入压缩任务</span></button>
         </div>
 
         <div class="table-wrap" id="draft-wrap">

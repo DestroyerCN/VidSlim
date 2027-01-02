@@ -1483,6 +1483,33 @@ class Bridge:
         self.engine.enqueue_scan([job], on_done=lambda j: self._finish_enqueue(j, rule))
         return {"ok": True}
 
+    def enqueue_drafts(self, paths: Optional[List[str]] = None) -> Dict[str, Any]:
+        """
+        批量「全部加入压缩任务」：把多条草稿依次送进扫描，行为与逐条点击等价。
+
+        paths 显式给出时只处理这些路径；省略 = 当前全部待加入（非"正在创建…"）
+        的草稿。正在扫描的跳过，不重复入队也不报错 —— 前端已经会二次确认，
+        网络/双击造成的重入靠这里的逐条校验兜住。
+        """
+        store = self.engine.job_store
+        if paths is None:
+            paths = [d.path for d in store.drafts
+                     if d.state != jobstore.DRAFT_SCANNING]
+        paths = [p for p in (paths or []) if p]
+
+        queued = 0
+        skipped = 0
+        for path in paths:
+            r = self.enqueue_draft(path)
+            if r.get("ok"):
+                queued += 1
+            else:
+                # 未成功的都是「重复 / 已在队列 / 正在扫描 / 加不进去」，
+                # 逐条原因不打断整批，统一算跳过
+                skipped += 1
+        return {"ok": True, "queued": queued, "skipped": skipped,
+                "total": len(paths)}
+
     def _finish_enqueue(self, job, rule) -> Optional[str]:
         """扫描结束（不管成功失败）后建任务或退回草稿。
 

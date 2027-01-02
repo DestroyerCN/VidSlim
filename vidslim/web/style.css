@@ -2133,6 +2133,18 @@ tr.sub-row.collapsed{display:none}
 .vs-modal-foot{display:flex;align-items:center;gap:10px}
 .vs-modal-foot .spacer{flex:1}
 .vs-modal-foot .btn{height:32px;padding:0 18px}
+/* 弹窗底是 --card，普通按钮常态底色也是 --card（靠描边区分），
+   通用 .btn:hover 换成 --card-2 只差 1 档（浅色约 1.07:1），几乎看不见。
+   这里给弹窗里的次按钮（取消/关闭类）换一档更明显的悬停：往 --surface
+   方向混 8%（深色主题提亮、浅色主题压暗，两个主题都会翻对方向），
+   同时文字对比仍保持在 4.5:1 以上。 */
+.vs-modal-foot .btn:not(.confirm-light):not(.primary):not(.danger-soft):hover{
+  background:color-mix(in srgb,var(--card) 80%,var(--surface));
+  border-color:var(--border);
+}
+.vs-modal-foot .btn:not(.confirm-light):not(.primary):not(.danger-soft):active{
+  background:color-mix(in srgb,var(--card) 72%,var(--surface));
+}
 /* 「不再提示」：方框勾选，和右侧按钮同一行左对齐 */
 .modal-check{display:flex;align-items:center;gap:7px;cursor:pointer;color:var(--text-3);font-size:12.5px}
 .modal-check input{
@@ -2149,8 +2161,29 @@ tr.sub-row.collapsed{display:none}
    危险操作仍用 .btn.danger，别混 */
 .btn.confirm-light{
   background:var(--text);border-color:var(--text);color:var(--bg-base);font-weight:600;
+  /* 悬停态在深色/浅色主题下都要和底色拉开：原来 hover 换成 --card，
+     深色下按钮几乎融进弹窗底色、浅色下几乎消失（对比度 1.26:1）。
+     改为在实底色上混一档可辨认的偏移：深色主题提亮、浅色主题压暗。 */
+  transition:background-color .15s,border-color .15s,color .15s;
 }
-.btn.confirm-light:hover{background:var(--card);border-color:var(--card)}
+.btn.confirm-light:hover{
+  background:color-mix(in srgb,var(--text) 86%,var(--bg-base));
+  border-color:color-mix(in srgb,var(--text) 86%,var(--bg-base));
+}
+.btn.confirm-light:active{
+  background:color-mix(in srgb,var(--text) 78%,var(--bg-base));
+  border-color:color-mix(in srgb,var(--text) 78%,var(--bg-base));
+}
+/* 危险确认（#confirm-modal.danger）的按钮同样处理：悬停保持同色系、只压深一档，
+   不要退回到 --err 原色（那里文字与底色对比跟着变低） */
+#confirm-modal.danger #confirm-ok:hover{
+  background:color-mix(in srgb,var(--err) 84%,var(--bg-base));
+  border-color:color-mix(in srgb,var(--err) 84%,var(--bg-base));
+}
+#confirm-modal.danger #confirm-ok:active{
+  background:color-mix(in srgb,var(--err) 76%,var(--bg-base));
+  border-color:color-mix(in srgb,var(--err) 76%,var(--bg-base));
+}
 
 
 /* ============ 关于页 ============

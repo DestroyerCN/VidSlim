@@ -3079,6 +3079,48 @@
       return call('enqueue_draft', path);
     },
 
+    /* 全部加入压缩任务：先把草稿区里所有「待加入」的路径一起送进扫描。
+       防误点：先弹确认框，确认后才发请求；没有可加入的路径时只提示。
+       结果汇总成一条 toast（成功 N 条 / 跳过 M 条），不逐条弹。 */
+    enqueueAllDrafts: function () {
+      var q = (window.LAST_SNAP && window.LAST_SNAP.queue) || {};
+      var pending = (q.drafts || []).filter(function (d) {
+        return d.state !== 'scanning';
+      });
+      if (!pending.length) {
+        toast(t('web.drafts.enqueue_all_none') || t('web.drafts.enqueue_failed'), 'info');
+        return Promise.resolve(null);
+      }
+      var ask = (typeof jsConfirm === 'function')
+        ? jsConfirm({
+            title: t('web.drafts.enqueue_all'),
+            body: t('web.drafts.enqueue_all_confirm'),
+            okText: t('btn.confirm'),
+            cancelText: t('btn.cancel'),
+            danger: true
+          })
+        : Promise.resolve(window.confirm(t('web.drafts.enqueue_all_confirm')));
+      return ask.then(function (ok) {
+        if (!ok) return null;
+        return call('enqueue_drafts', pending.map(function (d) { return d.path; }))
+          .then(function (r) {
+            if (!r || !r.ok) {
+              toast((r && r.message) || t('web.drafts.enqueue_failed'), 'err');
+              return r;
+            }
+            var queued = r.queued || 0, skipped = r.skipped || 0;
+            if (skipped > 0 && queued === 0) {
+              toast(t('web.drafts.enqueue_all_skipped', { n: skipped }), 'warn');
+            } else if (skipped > 0) {
+              toast(t('web.drafts.enqueue_all_partial', { queued: queued, skipped: skipped }), 'info');
+            } else {
+              toast(t('web.drafts.enqueue_all_done', { n: queued }), 'ok');
+            }
+            return r;
+          });
+      });
+    },
+
     cancelEnqueue: function (path) {
       return call('cancel_enqueue', path);
     },

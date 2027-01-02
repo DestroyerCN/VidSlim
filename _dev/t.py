@@ -51,7 +51,9 @@ ENGINE = ["test_engine.py", "test_engine_parallel.py", "test_encode.py",
           "test_progress_total.py"]
 # 队列链路
 QUEUE = ["test_queue_flow.py", "test_queue_run.py", "test_job_rule.py",
-         "test_scan_cancel.py"]
+         "test_scan_cancel.py",
+         # 全部加入压缩任务（批量入队）
+         "test_enqueue_all_drafts.py"]
 # 环境检查（2026-12-27）：check() 结构 + 移除只删两个 exe + 解压找 exe
 ENVCHECK = ["test_envcheck.py"]
 # 进程/崩溃：最慢，只在动 logger / 启动流程时跑
