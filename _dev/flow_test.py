@@ -45,7 +45,8 @@ def p(*a):
 
 
 def main() -> int:
-    from vidslim import (cache as cache_mod, engine as engine_mod, presets,
+    from vidslim import (cache as cache_mod, engine as engine_mod,
+                         jobstore as jobstore_mod, presets,
                          runtime as runtime_mod, web_app)
 
     web_app._ensure_sta()
@@ -83,6 +84,7 @@ def main() -> int:
         state=cache_mod.TaskState(state_file),
         rule_store=st,
         runtime_store=rt,
+        job_store=jobstore_mod.JobStore(os.path.join(os.path.dirname(cache_file), "q.json")),
     )
 
     from vidslim import bridge as bridge_mod

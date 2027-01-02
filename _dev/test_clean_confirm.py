@@ -35,8 +35,8 @@ def check(name, ok, detail=""):
 
 def main():
     from vidslim import (bridge as bridge_mod, cache as cache_mod,
-                         engine as engine_mod, presets,
-                         runtime as runtime_mod, web_app)
+                         engine as engine_mod, jobstore as jobstore_mod,
+                         presets, runtime as runtime_mod, web_app)
 
     web_app._ensure_sta()
     tmp = tempfile.mkdtemp(prefix="cln_")
@@ -45,7 +45,8 @@ def main():
     eng = engine_mod.Engine(
         sample_cache=cache_mod.SampleCache(os.path.join(tmp, "c.json")),
         state=cache_mod.TaskState(os.path.join(tmp, "s.json")),
-        rule_store=st, runtime_store=rt)
+        rule_store=st, runtime_store=rt,
+        job_store=jobstore_mod.JobStore(os.path.join(tmp, "q.json")))
     app = web_app.WebApp.__new__(web_app.WebApp)
     app.engine = eng
     app.bridge = bridge_mod.Bridge(eng)

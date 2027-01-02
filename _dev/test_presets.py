@@ -318,11 +318,14 @@ print("\n[G] 引擎侧：忙碌时拒绝换规则")
 
 from vidslim import engine as engine_mod    # noqa: E402
 
+from vidslim import jobstore as jobstore_mod   # noqa: E402
+
 eng = engine_mod.Engine(
     sample_cache=cache_mod.SampleCache(temp_path("c2.json")),
     state=cache_mod.TaskState(temp_path("s2.json")),
     rule_store=presets.RuleStore(temp_path("r2.json")),
     runtime_store=runtime.RuntimeStore(temp_path("rt2.json")),
+    job_store=jobstore_mod.JobStore(temp_path("q2.json")),
 )
 eng._running = True
 ok, why = eng.apply_rule(presets.DEFAULT_ID)

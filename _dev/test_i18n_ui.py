@@ -113,8 +113,8 @@ SCAN = r"""
 def main():
     tmp = tempfile.mkdtemp(prefix="shot_")
     from vidslim import (bridge as bridge_mod, cache as cache_mod,
-                         engine as engine_mod, presets,
-                         runtime as runtime_mod, web_app)
+                         engine as engine_mod, jobstore as jobstore_mod,
+                         presets, runtime as runtime_mod, web_app)
 
     web_app._ensure_sta()
     st = presets.RuleStore(os.path.join(tmp, "r.json"))
@@ -122,7 +122,8 @@ def main():
     eng = engine_mod.Engine(
         sample_cache=cache_mod.SampleCache(os.path.join(tmp, "c.json")),
         state=cache_mod.TaskState(os.path.join(tmp, "s.json")),
-        rule_store=st, runtime_store=rt)
+        rule_store=st, runtime_store=rt,
+        job_store=jobstore_mod.JobStore(os.path.join(tmp, "q.json")))
 
     app = web_app.WebApp.__new__(web_app.WebApp)
     app.engine = eng

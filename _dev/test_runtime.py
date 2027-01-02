@@ -20,6 +20,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 from vidslim import cache as cache_mod          # noqa: E402
+from vidslim import jobstore as jobstore_mod      # noqa: E402
 from vidslim import config, engine as engine_mod, presets, runtime  # noqa: E402
 
 PASS = 0
@@ -119,6 +120,7 @@ def make_engine(tag: str):
         state=cache_mod.TaskState(temp_path(f"s_{tag}.json")),
         rule_store=presets.RuleStore(temp_path(f"r_{tag}.json")),
         runtime_store=runtime.RuntimeStore(temp_path(f"rt_{tag}.json")),
+        job_store=jobstore_mod.JobStore(temp_path(f"q_{tag}.json")),
     )
 
 
