@@ -323,6 +323,13 @@
             <svg class="i i-sm"><use href="#i-trash"/></svg>
             <span data-i18n="web.queue.clear_done">清理已完成</span>
           </button>
+          <!-- 清空未勾选：只在「待执行」页签、且存在未勾选任务时出现。
+               和「清理已完成」对称放在页签行右端。 -->
+          <button class="qtab-clear" id="qtab-clear-unchecked" style="display:none"
+                  onclick="openClearUncheckedModal()">
+            <svg class="i i-sm"><use href="#i-trash"/></svg>
+            <span data-i18n="web.queue.clear_unchecked">清空未勾选</span>
+          </button>
         </div>
 
         <!-- 队列用 Grid：拖拽排序需要整行浮动、留占位，表格的 tr 做这些很别扭。
@@ -1266,6 +1273,27 @@
       <div class="spacer"></div>
       <button class="btn" onclick="closeClearDoneModal(false)" data-i18n="btn.cancel">取消</button>
       <button class="btn danger" onclick="closeClearDoneModal(true)" data-i18n="clear_done.confirm">确认清理</button>
+    </div>
+  </div>
+</div>
+
+<!-- 清空未勾选（待执行页）的二次确认。结构与 clear-done-modal 对称，
+     确认键用红色 danger（会删任务） -->
+<div class="vs-modal-mask" id="clear-unchecked-modal">
+  <div class="vs-modal" role="dialog" aria-modal="true">
+    <div class="vs-modal-head">
+      <svg class="i i-sm"><use href="#i-trash"/></svg>
+      <span class="vs-modal-title" data-i18n="clear_unchecked.title">清空未勾选任务</span>
+      <button class="vs-modal-close" onclick="closeClearUncheckedModal(false)" aria-label="关闭">✕</button>
+    </div>
+    <div class="vs-modal-body">
+      <p data-i18n="clear_unchecked.body">将删除所有未勾选的待执行任务。</p>
+      <p class="modal-sub" id="clear-unchecked-count"></p>
+    </div>
+    <div class="vs-modal-foot">
+      <div class="spacer"></div>
+      <button class="btn" onclick="closeClearUncheckedModal(false)" data-i18n="btn.cancel">取消</button>
+      <button class="btn danger" onclick="closeClearUncheckedModal(true)" data-i18n="clear_unchecked.confirm">确认清空</button>
     </div>
   </div>
 </div>

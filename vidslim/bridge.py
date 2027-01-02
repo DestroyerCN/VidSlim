@@ -3249,6 +3249,30 @@ class Bridge:
             "batches": counts.get("batches", 0),
         }
 
+    def clear_unchecked(self) -> Dict[str, Any]:
+        """
+        批量清空「待执行」页里所有未勾选的任务。
+
+        界面上未勾选 = 等待排队、不参与执行的那批。只删这些（状态为待执行的），
+        正在跑的、已勾选的、已完成的都不动。与逐条删除行为一致：
+        同时把引擎里的 job 摘掉，避免统计条数字残留。
+        """
+        store = self.engine.job_store
+        try:
+            gone = store.remove_unchecked()
+        except Exception:
+            logger.warn("clear_unchecked failed: " + traceback.format_exc(limit=2))
+            return {"ok": False, "tasks": 0}
+
+        for t in gone:
+            # 与 remove_task 一致：按路径摘 job（同一路径不会有第二条待执行任务，
+            # has_task_for 保证过），采样缓存保留，重新加回来免重采。
+            self.engine.remove_folder(t.path)
+
+        store.save()
+        self._mark_dirty()
+        return {"ok": True, "tasks": len(gone)}
+
     def clear_data(self, kinds: List[str]) -> Dict[str, Any]:
         """
         清理勾选的数据类型。

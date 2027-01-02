@@ -523,6 +523,15 @@
       var show = (state.tab === 'done') && (state.stats.done > 0);
       clearBtn.style.display = show ? 'inline-flex' : 'none';
     }
+    /* 「清空未勾选」只在"待执行"页签、且存在未勾选的待执行任务时出现。 */
+    var clearUcBtn = document.getElementById('qtab-clear-unchecked');
+    if (clearUcBtn) {
+      var unchecked = (state.tasks || []).filter(function (v) {
+        return v.state === 'pending' && v.checked === false;
+      }).length;
+      clearUcBtn.style.display = (state.tab !== 'done' && unchecked > 0)
+        ? 'inline-flex' : 'none';
+    }
 
     // 待执行页才有顺序调整；已完成的只读
     var operatable = state.tab !== 'done';
@@ -1191,6 +1200,44 @@
   // onclick 里要用，必须挂到 window
   window.openClearDoneModal = openClearDoneModal;
   window.closeClearDoneModal = closeClearDoneModal;
+
+  /* ============================================================
+     清空未勾选（待执行页）的二次确认弹窗
+     ============================================================ */
+  function uncheckedCount() {
+    return (state.tasks || []).filter(function (v) {
+      return v.state === 'pending' && v.checked === false;
+    }).length;
+  }
+
+  function openClearUncheckedModal() {
+    var m = document.getElementById('clear-unchecked-modal');
+    if (!m) return;
+    var sub = document.getElementById('clear-unchecked-count');
+    if (sub) sub.textContent = t('clear_unchecked.count', { n: uncheckedCount() });
+    m.classList.add('show');
+  }
+
+  function closeClearUncheckedModal(ok) {
+    var m = document.getElementById('clear-unchecked-modal');
+    if (m) m.classList.remove('show');
+    if (!ok) return;
+    if (typeof VSACT === 'undefined' || !VSACT.clearUnchecked) return;
+    VSACT.clearUnchecked().then(function (res) {
+      if (!res || !res.ok) {
+        if (typeof notify === 'function') {
+          notify(t('clear_unchecked.failed'), 'err');
+        }
+        return;
+      }
+      if (typeof notify === 'function') {
+        notify(t('clear_unchecked.done', { n: res.tasks || 0 }), 'ok');
+      }
+    });
+  }
+
+  window.openClearUncheckedModal = openClearUncheckedModal;
+  window.closeClearUncheckedModal = closeClearUncheckedModal;
 
   window.QUEUE = { apply: apply, forceApply: forceApply, fmtBytes: fmtBytes };
   window.renderDrafts = renderDrafts;

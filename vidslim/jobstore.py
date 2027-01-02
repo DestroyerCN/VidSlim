@@ -383,6 +383,23 @@ class JobStore:
                 self.tasks = [t for t in self.tasks if t.state != DONE]
             return gone
 
+    def remove_unchecked(self) -> List[QueueTask]:
+        """
+        删掉所有**未勾选**（checked=False）的待执行任务，返回被删的那些。
+
+        界面上「未勾选」= 不参与排队、不会被执行的那样（等待排队）。
+        只动待执行的（PENDING）未勾选条目：正在跑的（RUNNING）哪怕被
+        取消勾选也不删（引擎正拿着它），已完成的（DONE）不算"待执行"、
+        由「清理已完成」处理。理由同 remove_done：调用方要拿路径去摘 job。
+        """
+        with self._lock:
+            gone = [t for t in self.tasks
+                    if t.state == PENDING and not getattr(t, "checked", True)]
+            if gone:
+                ids = {t.id for t in gone}
+                self.tasks = [t for t in self.tasks if t.id not in ids]
+            return gone
+
     def move_task(self, task_id: str, delta: int) -> bool:
         """
         调整顺序。delta = -1 上移，+1 下移。

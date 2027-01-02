@@ -3204,6 +3204,11 @@
       return call('clear_completed', !!withReports);
     },
 
+    /* 批量清空待执行页里未勾选的任务。不可逆，调用方必须先走二次确认。 */
+    clearUnchecked: function () {
+      return call('clear_unchecked');
+    },
+
     /* ---- 调试工具（config.DEBUG_TOOLS 关掉后整块界面消失）---- */
     /* ---- 环境检查（2026-12-27）---- */
     envDownload: function () { return call('env_download'); },
