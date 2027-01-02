@@ -2304,6 +2304,10 @@ class Bridge:
 
         重新载入整份文件而不是只回滚单条 —— 编辑期间规则列表本身
         可能已经被删/加过（保存过的新建、删除），整份重读最不容易出错。
+
+        取消后要停在用户原本正在编辑的那条规则上：load() 会把 active_id
+        恢复成上次保存时的值，而切换规则（select_rule）不落盘，
+        所以这里重读后要把 active 还原成 rule_id（仍在磁盘上时）。
         """
         try:
             self.engine.rules.load()
@@ -2316,6 +2320,10 @@ class Bridge:
         if target is None:
             # 这条规则在磁盘上已经不存在了（比如建了没保存就取消）
             target = self.engine.rules.active()
+        else:
+            # 停在用户正在编辑的这条上（切换规则不落盘，load() 会把它
+            # 退回上次保存时的 active）
+            self.engine.rules.set_active(target.id)
         self._mark_dirty()
         return {"ok": True, "rule": self._rule_payload(target),
                 "active": target.id}

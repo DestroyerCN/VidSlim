@@ -1861,7 +1861,9 @@ tr.sub-row.collapsed{display:none}
 
 /* 「确认移除」：实色红，和普通按钮区分开 */
 .btn.danger{background:var(--err);border-color:var(--err);color:var(--on-accent)}
-.btn.danger:hover{background:var(--err);border-color:var(--err)}
+/* 红色实底按钮悬停：仍保持红色系，只压深一档做反馈（与浅色/深色主题同时成立） */
+.btn.danger:hover{background:color-mix(in srgb,var(--err) 86%,var(--bg-base));border-color:color-mix(in srgb,var(--err) 86%,var(--bg-base))}
+.btn.danger:active{background:color-mix(in srgb,var(--err) 78%,var(--bg-base));border-color:color-mix(in srgb,var(--err) 78%,var(--bg-base))}
 
 /* 行内「移除 / 确认移除」按钮两态尺寸必须一样。
    文案从 2 字变 4 字会把整行挤动，看起来在跳。
@@ -2138,11 +2140,11 @@ tr.sub-row.collapsed{display:none}
    这里给弹窗里的次按钮（取消/关闭类）换一档更明显的悬停：往 --surface
    方向混 8%（深色主题提亮、浅色主题压暗，两个主题都会翻对方向），
    同时文字对比仍保持在 4.5:1 以上。 */
-.vs-modal-foot .btn:not(.confirm-light):not(.primary):not(.danger-soft):hover{
+.vs-modal-foot .btn:not(.confirm-light):not(.primary):not(.danger-soft):not(.danger):hover{
   background:color-mix(in srgb,var(--card) 80%,var(--surface));
   border-color:var(--border);
 }
-.vs-modal-foot .btn:not(.confirm-light):not(.primary):not(.danger-soft):active{
+.vs-modal-foot .btn:not(.confirm-light):not(.primary):not(.danger-soft):not(.danger):active{
   background:color-mix(in srgb,var(--card) 72%,var(--surface));
 }
 /* 「不再提示」：方框勾选，和右侧按钮同一行左对齐 */

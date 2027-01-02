@@ -24,7 +24,7 @@ import tempfile
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
-from vidslim import bridge, cache, engine, presets, runtime  # noqa: E402
+from vidslim import bridge, cache, engine, jobstore, presets, runtime  # noqa: E402
 
 PASS = 0
 FAIL = 0
@@ -49,7 +49,8 @@ def main() -> int:
     eng = engine.Engine(
         sample_cache=cache.SampleCache(os.path.join(tmp, "c.json")),
         state=cache.TaskState(os.path.join(tmp, "s.json")),
-        rule_store=st, runtime_store=rt)
+        rule_store=st, runtime_store=rt,
+        job_store=jobstore.JobStore(os.path.join(tmp, "q.json")))
     bd = bridge.Bridge(eng)
 
     def on_disk() -> dict:
@@ -124,7 +125,8 @@ def main() -> int:
     eng2 = engine.Engine(
         sample_cache=cache.SampleCache(os.path.join(tmp, "c2.json")),
         state=cache.TaskState(os.path.join(tmp, "s2.json")),
-        rule_store=st2, runtime_store=rt2)
+        rule_store=st2, runtime_store=rt2,
+        job_store=jobstore.JobStore(os.path.join(tmp, "q2.json")))
     bd2 = bridge.Bridge(eng2)
     bd2.set_rule_field("default", "quality", "low")
     bd2.cancel_rule("default")
@@ -172,6 +174,22 @@ def main() -> int:
     check("恢复后名字保留", fresh.name == "我的规则", fresh.name)
     check("恢复后仍是非内置", fresh.builtin is False)
     check("恢复后还没落盘", disk_of(new_id).get("quality") == "low")
+
+    print()
+    print("=" * 60)
+    print("F. 取消编辑后停在本条规则上（不跳回默认）")
+    print("=" * 60)
+
+    # 切到自定义规则后改字段，再取消：active 必须仍是它
+    bd.select_rule(new_id)
+    bd.set_rule_field(new_id, "short_side", 720)
+    check("改前 active 是自定义", st.active().id == new_id, st.active().id)
+    r = bd.cancel_rule(new_id)
+    check("取消成功", r.get("ok"), str(r))
+    check("取消后 active 仍是这条自定义规则",
+          st.active().id == new_id, st.active().id)
+    check("取消后 active_id 也还原",
+          st.active_id == new_id, st.active_id)
 
     shutil.rmtree(tmp, ignore_errors=True)
     print()

@@ -265,7 +265,7 @@
         body: fmtShortGroups(groups),
         okText: t('web.disk.got_it'),
         cancelText: '',
-        danger: false
+        danger: true
       });
     },
 
@@ -683,7 +683,8 @@
           jsConfirm({
             title: t('dialog.discard_changes'),
             body: t('web.rules.confirm_switch'),
-            okText: t('btn.confirm')
+            okText: t('btn.confirm'),
+            danger: true
           }).then(function (ok) { if (ok) go(); });
         });
         list.appendChild(div);
@@ -1406,7 +1407,8 @@
     });
     if (typeof jsConfirm === 'function') {
       jsConfirm({ title: t('common.confirm'), body: msg, okText: t('common.ok'),
-                  cancelText: t('common.cancel') }).then(ok => { if (ok) go(); });
+                  cancelText: t('common.cancel'), danger: true })
+        .then(ok => { if (ok) go(); });
     } else {
       go();
     }
@@ -1637,7 +1639,8 @@
       jsConfirm({
         title: t('dialog.discard_changes'),
         body: t('web.rules.confirm_new'),
-        okText: t('btn.confirm')
+        okText: t('btn.confirm'),
+        danger: true
       }).then(function (ok) { if (ok) go(); });
     },
     clone: () => {
@@ -1652,7 +1655,8 @@
       jsConfirm({
         title: t('dialog.discard_changes'),
         body: t('web.rules.confirm_clone'),
-        okText: t('btn.confirm')
+        okText: t('btn.confirm'),
+        danger: true
       }).then(function (ok) { if (ok) go(); });
     },
     del: () => {
@@ -1731,7 +1735,7 @@
         title: t('dialog.confirm'),
         body: what,
         okText: t('btn.confirm'),
-        danger: !rule.builtin
+        danger: true
       }).then(function (ok) {
         if (!ok) return;
         call('restore_default_rule', id).then(r => {
