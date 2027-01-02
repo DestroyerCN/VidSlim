@@ -2431,6 +2431,17 @@ tr.sub-row.collapsed{display:none}
 }
 
 /* ============ 通用确认框 ============ */
+/* 非危险确认（jsConfirm 传 primary: true）的主按钮走主题强调色 */
+#confirm-modal.primary:not(.danger) #confirm-ok{
+  background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:600;
+}
+#confirm-modal.primary:not(.danger) #confirm-ok:hover{
+  background:var(--accent-hover);border-color:var(--accent-hover);
+}
+#confirm-modal.primary:not(.danger) #confirm-ok:active{
+  background:color-mix(in srgb,var(--accent) 84%,var(--bg-base));
+  border-color:color-mix(in srgb,var(--accent) 84%,var(--bg-base));
+}
 /* 危险操作（删除）时图标和主按钮转红，其余保持中性 */
 #confirm-modal.danger .vs-modal-head .i{color:var(--err)}
 #confirm-modal.danger #confirm-ok{

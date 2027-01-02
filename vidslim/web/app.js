@@ -2011,6 +2011,9 @@ function jsConfirm(opts) {
   // 只告知的框：✕ 也不该像"放弃"，统一走确定
   if (xBtn) xBtn.style.display = hideCancel ? 'none' : '';
   mask.classList.toggle('danger', !!opts.danger);
+  // 非危险确认（如「全部加入压缩任务」）主操作走主题强调色 primary；
+  // 危险操作仍是红色（#confirm-modal.danger 规则优先），清理由调用方传 false/不传。
+  mask.classList.toggle('primary', !!opts.primary);
 
   mask.classList.add('show');
 

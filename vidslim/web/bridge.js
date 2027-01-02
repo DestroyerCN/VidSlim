@@ -3097,7 +3097,8 @@
             body: t('web.drafts.enqueue_all_confirm'),
             okText: t('btn.confirm'),
             cancelText: t('btn.cancel'),
-            danger: true
+            // 只是批量入队、不是危险操作：主按钮走主题强调色
+            primary: true
           })
         : Promise.resolve(window.confirm(t('web.drafts.enqueue_all_confirm')));
       return ask.then(function (ok) {
