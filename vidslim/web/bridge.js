@@ -178,6 +178,8 @@
        必须放在 applySettingsToUi 之后 —— 那一步会按 cfg 重设下拉，
        放前面会被它覆盖掉（踩过：切了语言，下拉还显示"简体中文"）。 */
     renderLanguageSelect();
+    // 环境检查明细是 JS 拼的，也要按新语言重画（它不是 [data-i18n]）。
+    if (typeof rerenderEnvCheck === 'function') rerenderEnvCheck();
     // reportFor 定义在 app.js 顶层（let），这里用 typeof 保护
     if (typeof showReportList === 'function'
         && typeof reportFor !== 'undefined' && reportFor === null) {
@@ -1382,6 +1384,15 @@
     });
   }
   window.refreshEnvCheck = refreshEnvCheck;
+
+  /* 切语言时把已经渲染出来的环境检查明细按新词表重画一遍。
+     条目里的 label/detail 是 JS 用 t() 拼的，不是 [data-i18n]，
+     applyLanguage 的批量替换覆盖不到；之前只在下一次 refreshEnvCheck()
+     时才换，偶发会出现旧语言残留（界面切到英文、卡片还是日语）。 */
+  function rerenderEnvCheck() {
+    if (ENV_LAST_CHECK) renderEnvCheck(ENV_LAST_CHECK);
+  }
+  window.rerenderEnvCheck = rerenderEnvCheck;
 
   /* 「移除安装文件」：要用户确认一下，然后调后端删两个 exe。
      只删 bin/ 下的 ffmpeg.exe / ffprobe.exe，不动其它文件。 */
